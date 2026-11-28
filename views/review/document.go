@@ -323,7 +323,7 @@ func unitBlock(meaning extract.LabelMeaning, u store.Unit) (string, string) {
 	case extract.BlockQuote:
 		return quoted(marker + " " + literalBlock(u.Text)), block.Kind
 	case extract.BlockCode:
-		return marker + "\n\n" + fenced(u.Text, cmp.Or(block.Language, extract.BlockCode)), block.Kind
+		return marker + "\n\n" + markdown.Fence(cmp.Or(block.Language, extract.BlockCode), u.Text), block.Kind
 	}
 	return marker + " " + literalBlock(u.Text), block.Kind
 }
@@ -343,25 +343,6 @@ func indentedAfterFirst(text, indent string) string {
 // quoted is text as a block quote, each line behind its bar.
 func quoted(text string) string {
 	return "> " + strings.ReplaceAll(text, "\n", "\n> ")
-}
-
-// fenced is code as a fenced block that names info. Its fence is a run of backticks longer than any
-// in the code, so no line of it can close the fence. info is a language or a kind that ingestion
-// names, so it holds no backtick or space. Every terminal control is taken out, as literalBlock
-// takes it out.
-func fenced(code, info string) string {
-	code = strings.TrimRight(strings.ReplaceAll(terminalcontrol.Strip(code), "\r", ""), "\n")
-	longest, run := 0, 0
-	for _, r := range code {
-		if r == '`' {
-			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
-		}
-	}
-	fence := strings.Repeat("`", max(3, longest+1))
-	return fence + info + "\n" + code + "\n" + fence
 }
 
 // literalLine is text as one line of markdown that reads as typed: every terminal control taken
