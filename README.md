@@ -762,6 +762,9 @@ than these three, a connector that runs `once`, and a zone other than `outside`.
   writes ahead of the next page, and the last page ends before the index's footer. The cursor
   keeps the first 8 bytes of the SHA-256 of each page's URL and of its text. When a page leaves the
   index, nothing lands. Nothing lands either when it returns unchanged.
+- **The Claude Code docs item leaves out the site's changelog page.** That page changes with every
+  release and runs past a megabyte. The `releases` item already holds the same notes from
+  `CHANGELOG.md`.
 - **A docs poll reads a site once a week**, on the first poll after the site's week has ended. The
   item compares the pages with the read before it. Where a week's read was missed, the item of the
   week that ended last holds every change since the read in its `since` week.

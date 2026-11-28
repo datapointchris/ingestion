@@ -26,6 +26,11 @@ Source: https://code.claude.com/docs/en/third-test-page
 
 Text of the third test page.
 
+# Changelog
+Source: https://code.claude.com/docs/en/changelog
+
+Text of the stand-in changelog.
+
 # Second test page
 Source: https://code.claude.com/docs/en/second-test-page
 

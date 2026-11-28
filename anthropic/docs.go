@@ -27,14 +27,20 @@ type docsSite struct {
 	index, home string
 	// site is who published the pages, the host that serves them.
 	site string
+	// passOver names each page by its URL that the poll leaves out, because another index lands it.
+	passOver []string
 }
 
 // docsSites are the sites that a docs connector reads. docs.claude.com's
-// index redirects to platform.claude.com's, which serves its pages.
+// index redirects to platform.claude.com's, which serves its pages. The code
+// site's changelog page changes with every release and runs past a megabyte.
+// The releases index lands the same notes from CHANGELOG.md, so the docs poll
+// passes it over.
 var docsSites = []docsSite{
 	{
 		series: "claude-code-docs", title: "Claude Code docs", site: "code.claude.com",
 		index: "https://code.claude.com/docs/llms-full.txt", home: "https://code.claude.com/docs",
+		passOver: []string{"https://code.claude.com/docs/en/changelog"},
 	},
 	{
 		series: "claude-platform-docs", title: "Claude Developer Platform docs", site: "platform.claude.com",
@@ -69,6 +75,8 @@ const (
 	// countPageRepeated is a second copy of a page in one index, which the
 	// poll passes over.
 	countPageRepeated = "page_repeated"
+	// countPagePassedOver is a page that its site's passOver names.
+	countPagePassedOver = "page_passed_over"
 )
 
 // docsCursor is a docs connector's position, one entry per site by its
@@ -342,6 +350,13 @@ func (p Poller) readDocsSite(ctx context.Context, keep func(context.Context, []b
 		return docsSiteCursor{}, nil, fmt.Errorf("%s: %s holds no page in either layout that the poll reads", site.site, site.index)
 	}
 	counts[countPageRepeated] += repeated
+	pages = slices.DeleteFunc(pages, func(pg docsPage) bool {
+		passed := slices.Contains(site.passOver, pg.url)
+		if passed {
+			counts[countPagePassedOver]++
+		}
+		return passed
+	})
 	current := make(map[id]id, len(pages))
 	for _, pg := range pages {
 		current[idOf([]byte(pg.url))] = idOf(pg.text)

@@ -212,6 +212,7 @@ func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAndEachNewPost(t *
 	stand.addRelease(t, "v9.0.4", time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC))
 	stand.edit(t, anthropicCodeDocs, "Text of the second test page.", "Text of the second test page, changed.")
 	stand.edit(t, anthropicCodeDocs, "# Third test page\nSource: https://code.claude.com/docs/en/third-test-page\n\nText of the third test page.\n\n", "")
+	stand.edit(t, anthropicCodeDocs, "Text of the stand-in changelog.", "Text of the stand-in changelog, changed.")
 	stand.edit(t, anthropicPlatformDocs, "Text of the second platform page,", "Changed text of the second platform page,")
 	stand.edit(t, anthropicPlatformDocs, "Last generated: 2026-11-25T00:00:00.000Z", "Last generated: 2026-11-26T00:00:00.000Z")
 	stand.edit(t, anthropicPlatformDocs, "### Test first steps", "### Test first steps, renamed")
@@ -245,8 +246,8 @@ func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAndEachNewPost(t *
 	text := p.blobText(t, docs.Item.BlobSHA256)
 	if docs.Item.MediaType != extract.MediaTypeMarkdown || docs.Sightings[0].Fields[anthropic.FieldPagesChanged] != "1" ||
 		docs.Sightings[0].Fields[anthropic.FieldPagesNew] != "0" || !strings.Contains(text, "Text of the second test page, changed.") ||
-		strings.Contains(text, "third test page") || strings.Contains(text, "first test page") {
-		t.Errorf("the week's docs item is %s holding %q, want the changed page alone", jsonOf(docs), text)
+		strings.Contains(text, "third test page") || strings.Contains(text, "first test page") || strings.Contains(text, "changelog") {
+		t.Errorf("the week's docs item is %s holding %q, want the changed page alone, with the changelog passed over", jsonOf(docs), text)
 	}
 
 	if n := p.run(t, extractors.Handlers(p.worker, stand.reader(), quiet)...); n != 5 {
