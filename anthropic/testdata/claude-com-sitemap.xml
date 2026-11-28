@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://claude.com/</loc>
+  </url>
+  <url>
+    <loc>https://claude.com/resources/articles/test-article</loc>
+  </url>
+  <url>
+    <loc>https://claude.com/resources/guides/test-guide</loc>
+  </url>
+  <url>
+    <loc>https://claude.com/resources/guides/test-guide/test-chapter</loc>
+  </url>
+  <url>
+    <loc>https://claude.com/ja/resources/articles/test-article</loc>
+  </url>
+  <url>
+    <loc>https://claude.com/marketplace/test-listing</loc>
+  </url>
+  <url>
+    <loc>https://claude.com/customers/test-customer</loc>
+  </url>
+</urlset>

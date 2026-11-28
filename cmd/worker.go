@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,22 +101,21 @@ type openedSources struct {
 	comments comments.Readers
 }
 
-// openSources opens one client for each registered source whose
-// [source.<name>] table cfg holds, with every scope the source asks, or as
-// the login that the table names for a source that signs in as a person. It
-// answers the handler of each stage the source serves through it, and its
-// reader of comments. issuer is the file's, which a table takes where it
-// names none. A poll keeps the bytes that its arrivals carry through blobs. A
-// registered source with no table, or whose table cannot open, is logged and
-// left out, so the worker's other stages run on and its tasks wait queued for
-// a worker that opens it.
+// openSources opens one client for each registered source, as its Reach
+// says, and answers the handler of each stage the source serves through it,
+// and its reader of comments. issuer is the file's, which a table takes where
+// it names none. A poll keeps the bytes that its arrivals carry through
+// blobs. Where a source needs a [source.<name>] table and cfg holds none, or
+// its table cannot open, the source is logged and left out. So the worker's
+// other stages run on, and the source's tasks wait queued for a worker that
+// opens it.
 func openSources(ctx context.Context, cfg fileConfig, issuer string, blobs worker.BlobWriter, log *slog.Logger) openedSources {
 	out := openedSources{comments: comments.Readers{}}
 	for _, name := range sources.Names() {
 		r, _ := sources.Lookup(name)
 		claimsNone := "so the worker claims no " + strings.Join(r.Capabilities(), " or ") + " task"
 		table, ok := cfg.Sources[name]
-		if !ok {
+		if !ok && r.Reach != sources.ReachPublicWeb {
 			log.Warn("the config holds no [source."+name+"] table, "+claimsNone, "source", name)
 			continue
 		}
@@ -132,16 +132,26 @@ func openSources(ctx context.Context, cfg fileConfig, issuer string, blobs worke
 	return out
 }
 
-// sourceHTTPClient is the client that the [source.<name>] table opens for r:
-// a service client with r's scopes, or where r signs in as a person, the
-// client that r's Login opens as the table's login, with the password in
-// sourcePasswordEnv.
+// sourceHTTPClient is the client that r's Reach opens from its
+// [source.<name>] table: a service client with r's scopes, the client that
+// r's Login opens as the table's login with the password in
+// sourcePasswordEnv, or the public web's client, which takes an empty table
+// or none.
 func sourceHTTPClient(ctx context.Context, name string, r sources.Registration, table sourceTable, issuer string) (*http.Client, error) {
-	if r.Login == nil {
+	switch r.Reach {
+	case sources.ReachPublicWeb:
+		if !reflect.ValueOf(table).IsZero() {
+			return nil, fmt.Errorf("it names a way to reach %s, which reads the public web alone and takes none", name)
+		}
+		return publicweb.Client(), nil
+	case sources.ReachServiceClient:
 		if table.Login != "" {
 			return nil, fmt.Errorf("it names login %s, and %s signs in as a service client", table.Login, name)
 		}
 		return serviceHTTPClient(ctx, table.serviceClient, sourceSecretEnv(name), issuer, r.Scopes)
+	case sources.ReachPersonLogin:
+	default:
+		return nil, fmt.Errorf("%s names a reach that this worker does not open", name)
 	}
 	switch {
 	case table.API == "":
@@ -160,16 +170,22 @@ func sourceHTTPClient(ctx context.Context, name string, r sources.Registration, 
 
 // sourcesHelp lists each registered source: its name and the variable that
 // holds its client's secret or its login's password on one line, and its
-// client's scopes below, then each deliverer that writes through it.
+// client's scopes below, then each deliverer that writes through it. A source
+// that reads the public web alone takes one line saying so.
 func sourcesHelp() string {
 	var b strings.Builder
 	for _, name := range sources.Names() {
 		r, _ := sources.Lookup(name)
 		pad := strings.Repeat(" ", len(name))
-		if r.Login != nil {
+		switch r.Reach {
+		case sources.ReachPublicWeb:
+			fmt.Fprintf(&b, "  %s  reads the public web, so it takes no table and no secret\n", name)
+		case sources.ReachPersonLogin:
 			fmt.Fprintf(&b, "  %s  %s\n  %s  signs in as the table's login\n", name, sourcePasswordEnv(name), pad)
-		} else {
+		case sources.ReachServiceClient:
 			fmt.Fprintf(&b, "  %s  %s\n  %s  %s\n", name, sourceSecretEnv(name), pad, strings.Join(r.Scopes, " "))
+		default:
+			fmt.Fprintf(&b, "  %s  names a reach that this worker does not open\n", name)
 		}
 		for _, d := range r.Deliverers {
 			fmt.Fprintf(&b, "  %s  deliverer %s\n", pad, d.Name)
@@ -381,9 +397,10 @@ var workerRunCmd = &cobra.Command{
 		"The table takes api, client_id, token_command and issuer as a\n" +
 		"[deliver.<name>] table does. A source that signs in as a person, such as\n" +
 		"FreshRSS's Google Reader API, takes api and login instead, and reads the\n" +
-		"login's password from the variable it names. Each source this build\n" +
-		"registers, with the variable that holds its client's secret or its login's\n" +
-		"password, and the scopes its client needs:\n" +
+		"login's password from the variable it names. A source that reads the public\n" +
+		"web alone, such as Anthropic's indexes, runs with no table. Each source this\n" +
+		"build registers, with the variable that holds its client's secret or its\n" +
+		"login's password, and the scopes its client needs:\n" +
 		"\n" +
 		sourcesHelp() +
 		"\n" +

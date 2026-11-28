@@ -3,9 +3,11 @@
 // one item. A caller never prepares the input this package hashes.
 //
 // The keys are reddit/<fullname>, youtube/<video id>, url/<16 hex>, file/<16
-// hex> and memo/<16 hex>, and <parent key>#<n> for a child. A url key is the
-// first 16 hex of the SHA-256 of the canonical URL, a file key of the bytes,
-// and a memo key of its caller and Idempotency-Key.
+// hex>, memo/<16 hex> and week/<series>-<ISO week>, and <parent key>#<n> for
+// a child. A url key is the first 16 hex of the SHA-256 of the canonical URL,
+// a file key of the bytes, and a memo key of its caller and Idempotency-Key.
+// A week key names one item that collects what a series published in one ISO
+// week, such as week/claude-code-releases-2026-W48.
 package itemkey
 
 import (
@@ -18,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The kinds of key, each the prefix before the slash.
@@ -27,6 +30,7 @@ const (
 	URL     = "url"
 	File    = "file"
 	Memo    = "memo"
+	Week    = "week"
 )
 
 // ErrNotAKey is input that is neither a key nor a URL.
@@ -42,6 +46,8 @@ var (
 	videoPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 	hashPattern     = regexp.MustCompile(`^[0-9a-f]{16}$`)
 	base36Pattern   = regexp.MustCompile(`^[a-z0-9]{1,13}$`)
+	seriesPattern   = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	weekPattern     = regexp.MustCompile(`^([a-z0-9]+(-[a-z0-9]+)*)-([0-9]{4})-W(0[1-9]|[1-4][0-9]|5[0-3])$`)
 )
 
 // Resolve is the key that s names: s itself where it is a key, and the key of
@@ -84,10 +90,35 @@ func Check(key string) error {
 		if !hashPattern.MatchString(id) {
 			return fmt.Errorf("a %s key names 16 lowercase hex, not %q", kind, id)
 		}
+	case Week:
+		if !weekPattern.MatchString(id) {
+			return fmt.Errorf("a week key names a series and an ISO week, such as claude-code-releases-2026-W48, not %q", id)
+		}
 	default:
-		return fmt.Errorf("a key's kind is reddit, youtube, url, file or memo, not %q", kind)
+		return fmt.Errorf("a key's kind is reddit, youtube, url, file, memo or week, not %q", kind)
 	}
 	return nil
+}
+
+// FromWeek is the key of the item that collects what series published in the
+// ISO week that week names, such as 2026-W48. series is lowercase letters,
+// digits and hyphens, such as claude-code-releases.
+func FromWeek(series, week string) (string, error) {
+	if !seriesPattern.MatchString(series) {
+		return "", fmt.Errorf("a series is named in lowercase letters, digits and hyphens, not %q", series)
+	}
+	key := Week + "/" + series + "-" + week
+	if err := Check(key); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// ISOWeek is the ISO week that holds at in UTC, such as 2026-W48. A week
+// opens on Monday, and the week of 1 January may belong to the year before.
+func ISOWeek(at time.Time) string {
+	year, week := at.UTC().ISOWeek()
+	return fmt.Sprintf("%04d-W%02d", year, week)
 }
 
 // FromURL is the key of the artifact at raw: a Reddit post's or comment's

@@ -11,7 +11,7 @@
     "item_key": {
       "description": "The item the suggestion was read from.",
       "type": "string",
-      "pattern": "^(reddit|youtube|url|file|memo)/[A-Za-z0-9_-]+(#[0-9]+)*$"
+      "pattern": "^(reddit|youtube|url|file|memo|week)/[A-Za-z0-9_-]+(#[0-9]+)*$"
     },
     "sentence": {"description": "The suggestion, one sentence.", "type": "string", "minLength": 1},
     "summary": {"description": "What the item says, from the model read that wrote the sentence, and null where that read answered a suggestion alone. The scanner reads only the sentence, so no finding covers the summary. It is optional, so a suggestion a reader kept before the field existed stays valid.", "type": ["string", "null"]},

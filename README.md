@@ -194,6 +194,8 @@ client_id = "ypl-svc-ingestion"
 api = "https://rss.example.com/api/greader.php"
 login = "someone"
 
+# A source that reads the public web alone, such as anthropic, takes no table.
+
 # A table for each lens whose context the worker reads, named for the lens. It
 # takes api, client_id, token_command and issuer as a [deliver.<name>] table
 # does, and names the context reader this build registers. This one reads a
@@ -217,7 +219,8 @@ client_id = "slate-svc-ingestion"
 - **`INGESTION_SOURCE_<NAME>_CLIENT_SECRET`** is the secret of the client that a
   `[source.<name>]` table names by `client_id`, such as `INGESTION_SOURCE_YPL_CLIENT_SECRET`. The
   worker runs the stages that the source registers only where its table opens, and leaves that
-  source's polls and deletes queued otherwise.
+  source's polls and deletes queued otherwise. The `anthropic` source reads the public web alone,
+  so it needs no table and no secret.
 - **`INGESTION_SOURCE_<NAME>_PASSWORD`** is the password of the login that a `[source.<name>]`
   table names, for a source that signs in as a person, such as
   `INGESTION_SOURCE_FRESHRSS_PASSWORD`. Where it is unset, the table does not open, and the
@@ -716,6 +719,64 @@ claims `poll:freshrss`.
   tables. Each paragraph, heading, list item and table row is one unit. When trafilatura finds no
   main text, the parse fails and the item waits in review.
 
+### An anthropic connector lands Claude Code's releases and docs changes by the week, and each new post
+
+The `anthropic` source reads the indexes that Anthropic publishes for machines. It GETs each
+through the same door as a FreshRSS entry's page, so it holds no credential. The worker runs it
+with no `[source.anthropic]` table, and claims `poll:anthropic`. A connector names its index in
+`source_parameters`:
+
+```yaml
+source_parameters:
+  index: releases # or docs, or posts
+```
+
+| `index` | Reads | Lands |
+| --- | --- | --- |
+| `releases` | Claude Code's GitHub release feed and its `CHANGELOG.md` | one `text/markdown` item for each ISO week that held a release, keyed `week/claude-code-releases-<week>` |
+| `docs` | each docs site's `llms-full.txt`: Claude Code's and the Claude Developer Platform's | one `text/markdown` item per site for each week that changed a page, keyed `week/claude-code-docs-<week>` or `week/claude-platform-docs-<week>` |
+| `posts` | the sitemaps of anthropic.com and claude.com | one `text/html` item per new post, keyed by its canonical URL's `url/<hash>` |
+
+`anthropic/releases.go`, `anthropic/docs.go` and `anthropic/posts.go` hold each URL that the
+source reads, and the sections that count as posts. The set refuses any other key, an index other
+than these three, a connector that runs `once`, and a zone other than `outside`.
+
+- **Each connector's first poll records its whole index and lands nothing.** No release, page or
+  post from before it ever lands. When a later build adds a site, the site's first read lands
+  nothing too. When a first read finds an empty index, the poll records nothing and reads it again
+  next time.
+- **A week's item lands on the first poll after the ISO week ends.** A week is read in UTC and
+  opens on Monday, so `2026-W48` runs from 23 to 29 November 2026. A week with nothing new lands
+  nothing.
+- **A releases item holds the notes of each release made in its week**, oldest first, each under
+  its version. The feed names each release and the time it was made. Each daily poll records the
+  new ones. Once the week ends, the poll reads the changelog. The changelog holds every release's
+  notes, so no release's notes depend on how long the feed keeps it. When the changelog holds no
+  notes of a release, the item names it without notes, and the sighting's `releases_lost` lists
+  it. When the feed's oldest entry is newer than every release that a poll read, the poll warns
+  that a release between them may never land.
+- **A docs item holds each new or changed page whole, smallest first.** So when a reader quotes
+  the item up to a bound, as the model read does, it reads the most pages whole. The poll splits
+  each site's `llms-full.txt` into pages. A page opens at a `# ` title with a `Source:` line under
+  it, or at front matter whose `url:` names it. The page ends before any headings that the index
+  writes ahead of the next page, and the last page ends before the index's footer. The cursor
+  keeps the first 8 bytes of the SHA-256 of each page's URL and of its text. When a page leaves the
+  index, nothing lands. Nothing lands either when it returns unchanged.
+- **A docs poll reads a site once a week**, on the first poll after the site's week has ended. The
+  item compares the pages with the read before it. Where a week's read was missed, the item of the
+  week that ended last holds every change since the read in its `since` week.
+- **A post is a URL one segment below a section, such as anthropic.com's `/news/<slug>`, that no
+  poll read before.** Every other URL lands nothing, such as a listing, a customer story, a page in
+  another language or a guide's chapter. Each guide lands once, as its own page. That page links
+  each chapter. A sitemap's dates are not read, because a site stamps pages that nobody changed.
+  The post lands with no bytes, as a pushed link does, so its `article-trafilatura` parse GETs the
+  page and keeps it.
+- **When a site's index refuses the GET, the poll warns.** The site then waits for the next poll.
+  The poll fails only where every site that it read refused.
+- **Each sighting names its `index` and its `site`.** The site is the item's channel. A week's
+  item adds `week`. A releases item adds `releases`, the versions that it holds. A docs item adds
+  `since`, `pages_new` and `pages_changed`. A post adds its `section`, such as `news`.
+
 ### A video parses from its captions, or Whisper transcribes its audio
 
 A video's item holds no bytes, so its parse reads through ypl. `youtube-captions` reads the caption
@@ -802,6 +863,12 @@ Landing a new item queues its parse in the same write. A worker runs the extract
 the item's media type, which writes the item's text as numbered units. `thread-text` reads a saved
 Reddit post or comment: the post first, then each comment depth first, each unit labeled with
 its author. A deleted or removed comment is left out, and its replies are kept.
+
+`markdown-sections` reads a `text/markdown` document, one unit per ATX heading. Each unit holds
+the heading's line and every line below it up to the next heading, labeled by the heading's text.
+A `#` line inside a fenced code block, such as a shell comment, opens no section. The text before
+the first heading is one unit with no label. It parses every item that lands as `text/markdown`,
+whatever its source.
 
 `pdf-text` reads a PDF with PyMuPDF, one unit per PDF page, so unit n is PDF page n. A blank page
 keeps its empty unit in place. A unit's label is the page's printed label where the PDF declares

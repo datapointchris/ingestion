@@ -25,6 +25,7 @@ func TestEveryFormOfAnArtifactResolvesToItsOneKey(t *testing.T) {
 		{"https://example.com/post?id=7", page},
 		{"HTTPS://Example.COM:443/post?utm_campaign=x&id=7&fbclid=y#comments", page},
 		{"url/0123456789abcdef#2", "url/0123456789abcdef#2"},
+		{"week/claude-code-releases-2026-W48", "week/claude-code-releases-2026-W48"},
 	}
 	for _, c := range cases {
 		got, err := itemkey.Resolve(c.in)
@@ -34,7 +35,7 @@ func TestEveryFormOfAnArtifactResolvesToItsOneKey(t *testing.T) {
 	}
 	for _, refused := range []string{
 		"reddit/aq7ggd", "url/0123", "url/0123456789abcdef#0", "ftp://example.com/x", "t3_aq7ggd", "file/../etc",
-		"https://www.reddit.com/r/golang/s/AbCdEf1234",
+		"https://www.reddit.com/r/golang/s/AbCdEf1234", "week/releases-2026-W54", "week/2026-W48",
 	} {
 		if got, err := itemkey.Resolve(refused); err == nil {
 			t.Errorf("Resolve(%q) = %q, want it refused", refused, got)

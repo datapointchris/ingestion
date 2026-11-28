@@ -12,6 +12,8 @@ import (
 	"github.com/datapointchris/gotermstyle/cobrahelp"
 	"github.com/spf13/cobra"
 
+	// Registers the anthropic source, so a set may declare its connectors and a worker polls Anthropic's indexes.
+	_ "github.com/datapointchris/ingestion/anthropic"
 	"github.com/datapointchris/ingestion/connectors"
 	// Registers the freshrss source, so a set may declare its connectors and a worker polls its reading list.
 	_ "github.com/datapointchris/ingestion/freshrss"

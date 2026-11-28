@@ -7,6 +7,7 @@
 #   naming the worker's service client; its [worker] table; a
 #   [deliver.<name>] table for each deliverer that it opens; and a
 #   [source.<name>] table for each source that it polls or deletes from.
+#   Where a source reads the public web alone, it takes no table.
 # - A Secret named ingestion-worker-client. Its secret key holds that client's
 #   secret.
 # - A Secret named ingestion-deliver-life-articles, where

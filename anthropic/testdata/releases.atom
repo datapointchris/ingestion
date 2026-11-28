@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/anthropics/claude-code/releases</id>
+  <link type="text/html" rel="alternate" href="https://github.com/anthropics/claude-code/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/anthropics/claude-code/releases.atom"/>
+  <title>Release notes from test-repo</title>
+  <updated>2026-11-24T10:00:00Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/100000001/v9.0.3</id>
+    <updated>2026-11-24T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/anthropics/claude-code/releases/tag/v9.0.3"/>
+    <title>v9.0.3</title>
+    <content type="html">&lt;h2&gt;What&#39;s changed&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Stand-in change of v9.0.3, with &lt;code&gt;a-flag&lt;/code&gt;&lt;/li&gt;
+&lt;/ul&gt;</content>
+    <author>
+      <name>test-publisher[bot]</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.example.com/u/1?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/100000001/v9.0.2</id>
+    <updated>2026-11-20T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/anthropics/claude-code/releases/tag/v9.0.2"/>
+    <title>v9.0.2</title>
+    <content type="html">&lt;h2&gt;What&#39;s changed&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Stand-in change of v9.0.2&lt;/li&gt;
+&lt;/ul&gt;</content>
+    <author>
+      <name>test-publisher[bot]</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.example.com/u/1?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/100000001/v9.0.1</id>
+    <updated>2026-11-17T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/anthropics/claude-code/releases/tag/v9.0.1"/>
+    <title>v9.0.1</title>
+    <content type="html">&lt;h2&gt;What&#39;s changed&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Stand-in change of v9.0.1&lt;/li&gt;
+&lt;/ul&gt;</content>
+    <author>
+      <name>test-publisher[bot]</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.example.com/u/1?s=60&amp;v=4"/>
+  </entry>
+</feed>

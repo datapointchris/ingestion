@@ -28,9 +28,9 @@
   ],
   "$defs": {
     "item_key": {
-      "description": "An item's key, which names the artifact: reddit/<fullname>, youtube/<video id>, url/<16 hex>, file/<16 hex> or memo/<16 hex>, and <parent key>#<n> for a child.",
+      "description": "An item's key, which names the artifact: reddit/<fullname>, youtube/<video id>, url/<16 hex>, file/<16 hex>, memo/<16 hex> or week/<series>-<ISO week>, and <parent key>#<n> for a child.",
       "type": "string",
-      "pattern": "^(reddit|youtube|url|file|memo)/[A-Za-z0-9_-]+(#[0-9]+)*$"
+      "pattern": "^(reddit|youtube|url|file|memo|week)/[A-Za-z0-9_-]+(#[0-9]+)*$"
     },
     "zone": {
       "description": "Who wrote the content: outside for an outsider, owner for the owner. The strictest wins, and outside is stricter.",

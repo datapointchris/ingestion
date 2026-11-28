@@ -31,7 +31,7 @@ import (
 )
 
 // builtin is every extractor that ingestion holds of its own.
-var builtin = []Extractor{ThreadText, PDFText, PDFDocling, AudioWhisper, ArticleTrafilatura}
+var builtin = []Extractor{ThreadText, PDFText, PDFDocling, AudioWhisper, ArticleTrafilatura, MarkdownSections}
 
 // registered is every extractor that a source registered.
 var registered []Extractor
