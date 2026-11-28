@@ -1,20 +1,98 @@
 #!/opt/ingestion/venv/bin/python3 -I
-"""Write one JSON line per paragraph of the main text of the web page read on stdin.
+"""Write one JSON line per block of the main text of the web page read on stdin.
 
 trafilatura finds the main text as a reader view does: the article without
-its navigation, its footer or its comment section. It keeps the page's tables,
-one row a line, and favors recall, so a page with little structure still
-yields its text. A line is {"label": null, "text": "..."}, one for each
-paragraph, heading, list item or table row, in the page's order. A page with
-no main text writes no line. A page that trafilatura cannot read exits 1
-naming why, and never quotes the page.
+its navigation, its footer or its comment section. It keeps the page's tables
+and favors recall, so a page with little structure still yields its text. Its
+XML marks each block's kind, and a line is one block in the page's order,
+labeled with that kind:
+
+    {"label": "heading 2", "text": "Watering"}
+
+A heading's label carries its level, 1 to 6, and a code block's carries its
+language where the page names one, as "code python". Each other block is a
+"paragraph", "list item", "table row" or "quote". A code block keeps its lines
+and their indent whole, and a table row joins its cells with " | ". A list item
+nested in another is a line of its own after its parent's. A page with no main
+text writes no line. A page that trafilatura cannot read exits 1 naming why,
+and never quotes the page.
 """
 
 import json
 import logging
+import re
 import sys
+import xml.etree.ElementTree as ElementTree
 
 import trafilatura
+
+# trafilatura heads an element with no level of its own as an h3.
+DEFAULT_HEADING_LEVEL = 3
+
+# A language that the page names for its code, as a fence's info string reads one.
+LANGUAGE = re.compile(r"[a-z0-9][a-z0-9+#._-]{0,31}")
+
+
+def flat(elem, skip=()):
+    """elem's text with each <lb/> as a line break, leaving out each child whose tag is in skip."""
+    parts = [elem.text or ""]
+    for child in elem:
+        if child.tag == "lb":
+            parts.append("\n")
+        elif child.tag not in skip:
+            parts.append(flat(child, skip))
+        parts.append(child.tail or "")
+    return "".join(parts)
+
+
+def words(text):
+    """text with each line's spacing collapsed and its blank lines dropped."""
+    return "\n".join(line for line in (" ".join(line.split()) for line in text.split("\n")) if line)
+
+
+def verbatim(elem):
+    """elem's text as the page set it, without the blank lines around it."""
+    return "\n".join(line.rstrip() for line in flat(elem).strip("\n").split("\n"))
+
+
+def heading(elem):
+    match = re.fullmatch(r"h([1-6])", elem.get("rend", ""))
+    level = int(match.group(1)) if match else DEFAULT_HEADING_LEVEL
+    return f"heading {level}", " ".join(words(flat(elem)).split("\n"))
+
+
+def blocks(parent, kind="paragraph"):
+    """Each block under parent as its kind and text, in order. A paragraph inside a quote is a quote."""
+    for child in parent:
+        tag = child.tag
+        if tag == "head":
+            yield heading(child)
+        elif tag == "list":
+            yield from items(child)
+        elif tag == "table":
+            for row in child.findall("row"):
+                cells = [" ".join(words(flat(cell)).split("\n")) for cell in row.findall("cell")]
+                if any(cells):
+                    yield "table row", " | ".join(cells)
+        elif tag == "code":
+            language = child.get("rend", "").lower()
+            yield ("code " + language if LANGUAGE.fullmatch(language) else "code"), verbatim(child)
+        elif tag == "quote" and any(grandchild.tag != "lb" for grandchild in child):
+            yield "quote", words(child.text or "")
+            yield from blocks(child, "quote")
+        elif tag == "quote":
+            yield "quote", words(flat(child))
+        elif tag != "lb":
+            yield kind, words(flat(child))
+        yield kind, words(child.tail or "")
+
+
+def items(listing):
+    """Each item of listing, its own words first and then each item of a list nested in it."""
+    for item in listing.findall("item"):
+        yield "list item", words(flat(item, skip=("list",)))
+        for nested in item.findall("list"):
+            yield from items(nested)
 
 
 def main() -> int:
@@ -22,16 +100,17 @@ def main() -> int:
     logging.disable(logging.CRITICAL)
     data = sys.stdin.buffer.read()
     try:
-        text = trafilatura.extract(data, favor_recall=True, include_tables=True, include_comments=False)
+        document = trafilatura.extract(
+            data, output_format="xml", favor_recall=True, include_tables=True, include_comments=False
+        )
     except Exception as error:  # lxml and trafilatura raise several types for a broken page.
         print(f"article-trafilatura: trafilatura could not read the page ({type(error).__name__})", file=sys.stderr)
         return 1
+    main_text = ElementTree.fromstring(document).find("main") if document else None
     out = sys.stdout
-    for line in (text or "").splitlines():
-        paragraph = line.strip()
-        # A table's rule under its header row holds no text.
-        if paragraph.strip("|-: "):
-            out.write(json.dumps({"label": None, "text": paragraph}, ensure_ascii=False))
+    for kind, text in blocks(main_text) if main_text is not None else ():
+        if text.strip():
+            out.write(json.dumps({"label": kind, "text": text}, ensure_ascii=False))
             out.write("\n")
     out.flush()
     return 0
