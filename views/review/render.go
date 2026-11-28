@@ -139,15 +139,16 @@ func cut(text string, width int) string {
 // choiceLabel is a choice with where it sends an item, as `learning → learning`, archive and drop
 // bare, and the one that picks a playlist with the playlist that enter takes.
 func choiceLabel(c server.ReviewChoice, watchDefault *string) string {
+	name := shownName(c.Choice)
 	switch {
 	case c.Missing != nil:
-		return c.Choice + " → no destination"
+		return name + " → no destination"
 	case c.Destination == nil:
-		return c.Choice
+		return name
 	case c.Playlist && watchDefault != nil:
-		return c.Choice + " → " + *c.Destination + ", " + Outsider(*watchDefault) + " unless picked"
+		return name + " → " + *c.Destination + ", " + Outsider(*watchDefault) + " unless picked"
 	}
-	return c.Choice + " → " + *c.Destination
+	return name + " → " + *c.Destination
 }
 
 // destinationLabel is a destination with the side it gives, as `reading-list → personal`.

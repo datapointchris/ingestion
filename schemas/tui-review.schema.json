@@ -19,7 +19,7 @@
         "additionalProperties": false,
         "required": ["key", "choice", "side", "destination", "playlist", "runs_here", "missing"],
         "properties": {
-          "key": {"enum": ["A", "L", "S", "W", "P", "E", "d"]},
+          "key": {"enum": ["A", "L", "F", "W", "P", "E", "d"]},
           "choice": {"$ref": "review-list.schema.json#/properties/choices/items/properties/choice"},
           "side": {"$ref": "review-list.schema.json#/properties/choices/items/properties/side"},
           "destination": {"type": ["string", "null"]},
