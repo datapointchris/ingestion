@@ -128,6 +128,9 @@ type Extractor struct {
 	// past it fails its task, so a program that hangs on one item's bytes
 	// frees its worker slot and the item waits in review.
 	Timeout time.Duration
+	// LabelMeaning is what the extractor's unit labels hold, a title unless
+	// it says otherwise.
+	LabelMeaning LabelMeaning
 	// Positional keeps a unit with no text in its place, so unit n is the
 	// artifact's own part n, such as a book's PDF page n. Otherwise such a
 	// unit is dropped and the rest are numbered again.
