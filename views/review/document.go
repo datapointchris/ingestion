@@ -10,19 +10,22 @@ import (
 	"time"
 
 	"github.com/datapointchris/gotermboard"
+	"github.com/datapointchris/gotermboard/markdown"
 	"github.com/datapointchris/gotermboard/terminalcontrol"
 
 	"github.com/datapointchris/ingestion/comments"
+	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/topics"
 )
 
 // document is the item's reading pane as markdown: its title, URL and where it came from, the
 // note's draft where one was drafted, the quality gate's whole answer, the scan's findings, then
-// the parse's text, a section a unit, the
-// post first and then each comment. Every value that an item carries is drawn literally, so markdown in
-// a stranger's text reads as typed.
+// the parse's text, each unit opened by its number and drawn as its extractor labels it. Every
+// value that an item carries is drawn literally, so markdown in a stranger's text reads as typed.
+// A code block of a web page is the one exception, held whole in a fence that it cannot close.
 func (b *Board) document(key string) string {
 	it, ok := b.queue.Value().item(key)
 	if !ok {
@@ -227,23 +230,17 @@ func (b *Board) parseSections(key string) string {
 	var d strings.Builder
 	d.WriteString("\n## The scan's findings\n\n")
 	d.WriteString(findingsSection(p.answer))
-	units := p.answer.Units
-	if len(units) == 0 {
-		d.WriteString("\n## Text\n\n" + literalBlock(p.answer.Text) + "\n")
+	d.WriteString("\n## Text\n\n")
+	if len(p.answer.Units) == 0 {
+		d.WriteString(literalBlock(p.answer.Text) + "\n")
 		return d.String()
 	}
-	for _, u := range units {
-		heading := strconv.Itoa(u.N)
-		if u.Label != nil && *u.Label != "" {
-			heading += " · " + literalLine(*u.Label)
-		}
-		d.WriteString("\n## " + heading + "\n\n" + literalBlock(u.Text) + "\n")
-	}
+	d.WriteString(unitsText(p.answer) + "\n")
 	return d.String()
 }
 
 // findingsSection lists each finding of the newest scan over the parse, with the unit it sits in
-// and the text it matched.
+// and the text it matched. The unit is named by the marker that opens it in the text.
 func findingsSection(p server.ParseAnswer) string {
 	if p.RulesVersion == nil {
 		return "No scan has read this parse.\n"
@@ -255,11 +252,136 @@ func findingsSection(p server.ParseAnswer) string {
 	for _, f := range p.Findings {
 		where := ""
 		if f.Unit != nil {
-			where = " in unit " + strconv.Itoa(*f.Unit)
+			where = " in unit " + unitMarker(*f.Unit)
 		}
 		fmt.Fprintf(&d, "- **%s** %s%s: %s\n", literalLine(f.Rule), literalLine(f.Severity), where, literalLine(f.Span))
 	}
 	return d.String()
+}
+
+// unitMarker is unit n's number as a code span. No stranger's text draws one, because every
+// backtick in it is escaped, so a reader finds unit n by its marker alone.
+func unitMarker(n int) string { return "`" + strconv.Itoa(n) + "`" }
+
+// How a parse's labels read, by the extractor that wrote them.
+const (
+	// labelHeadsUnit is a label that titles its unit, such as a page's printed label, a comment's
+	// author or a video's chapter. Each unit opens a heading of its own, labeled or not.
+	labelHeadsUnit = iota
+	// labelTimesUnit is a memo's span, which opens its unit's text, so a transcript reads on.
+	labelTimesUnit
+	// labelKindsUnit is the kind of block that article-trafilatura read the unit from.
+	labelKindsUnit
+)
+
+func labelReading(extractor string) int {
+	switch extractor {
+	case extract.ArticleTrafilatura.Name:
+		return labelKindsUnit
+	case extract.AudioWhisper.Name, topics.Producer:
+		return labelTimesUnit
+	}
+	return labelHeadsUnit
+}
+
+// unitsText is the parse's units as markdown, each opened by its marker. A heading under Text sits
+// at level 3 and its own headings below it. A list item or table row joins the one before it.
+func unitsText(p server.ParseAnswer) string {
+	reading := labelReading(p.Extractor)
+	var d strings.Builder
+	previous := ""
+	for _, u := range p.Units {
+		block, kind := unitBlock(reading, u)
+		switch {
+		case d.Len() == 0:
+		case kind != previous:
+			d.WriteString("\n\n")
+		case kind == extract.BlockListItem:
+			d.WriteString("\n")
+		case kind == extract.BlockTableRow:
+			d.WriteString("  \n")
+		default:
+			d.WriteString("\n\n")
+		}
+		d.WriteString(block)
+		previous = kind
+	}
+	return markdown.NestHeadings(d.String(), 3)
+}
+
+// unitBlock is u as markdown under reading, and the kind of block it drew. Its text is drawn
+// literally, except a code block's, which a fence holds.
+func unitBlock(reading int, u store.Unit) (string, string) {
+	marker := unitMarker(u.N)
+	label := ""
+	if u.Label != nil {
+		label = literalLine(*u.Label)
+	}
+	switch reading {
+	case labelHeadsUnit:
+		if label != "" {
+			marker += " · " + label
+		}
+		return "# " + marker + "\n\n" + literalBlock(u.Text), extract.BlockHeading
+	case labelTimesUnit:
+		if label != "" {
+			marker += " *" + label + "*"
+		}
+		return marker + " " + literalBlock(u.Text), extract.BlockParagraph
+	}
+	block, ok := extract.ReadArticleLabel(u.Label)
+	if !ok {
+		block.Kind = extract.BlockParagraph
+	}
+	switch block.Kind {
+	case extract.BlockHeading:
+		return strings.Repeat("#", block.Level) + " " + marker + " " + literalLine(u.Text), block.Kind
+	case extract.BlockListItem:
+		return "- " + marker + " " + indentedAfterFirst(literalBlock(u.Text), "  "), block.Kind
+	case extract.BlockTableRow:
+		return marker + " " + literalLine(u.Text), block.Kind
+	case extract.BlockQuote:
+		return quoted(marker + " " + literalBlock(u.Text)), block.Kind
+	case extract.BlockCode:
+		return marker + "\n\n" + fenced(u.Text, cmp.Or(block.Language, extract.BlockCode)), block.Kind
+	}
+	return marker + " " + literalBlock(u.Text), block.Kind
+}
+
+// indentedAfterFirst is text with indent before each line after its first that holds anything,
+// so a list item's later lines stay in the item.
+func indentedAfterFirst(text, indent string) string {
+	lines := strings.Split(text, "\n")
+	for i := 1; i < len(lines); i++ {
+		if lines[i] != "" {
+			lines[i] = indent + lines[i]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// quoted is text as a block quote, each line behind its bar.
+func quoted(text string) string {
+	return "> " + strings.ReplaceAll(text, "\n", "\n> ")
+}
+
+// fenced is code as a fenced block that names info. Its fence is a run of backticks longer than any
+// in the code, so no line of it can close the fence. info is a language or a kind that ingestion
+// names, so it holds no backtick or space. Every terminal control is taken out, as literalBlock
+// takes it out.
+func fenced(code, info string) string {
+	code = strings.TrimRight(strings.ReplaceAll(terminalcontrol.Strip(code), "\r", ""), "\n")
+	longest, run := 0, 0
+	for _, r := range code {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", max(3, longest+1))
+	return fence + info + "\n" + code + "\n" + fence
 }
 
 // literalLine is text as one line of markdown that reads as typed: every terminal control taken
