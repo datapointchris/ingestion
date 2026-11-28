@@ -1410,7 +1410,7 @@ idea and themes, or a sighting's fields.
 | `A` `L` `S` `W` `P` `E` | places it by `articles`, `learning`, `suggestion`, `watch` or `psyche`, or archives it, as the section on review's choices tells. The bar under the strip gives each choice a line naming where it sends an item |
 | `d` | drops it, after asking what decided it: its channel or another field of its source such as its subreddit, its title, its theme, its low quality, or none. A drop for low quality also marks it `low-quality` |
 | `c` | asks once what a video's top comments say, as the next section tells |
-| `n` | writes a note in `$VISUAL` or `$EDITOR`, which a model read answers, then places the item with it by the choice picked from a numbered menu |
+| `n` | writes a note in `$VISUAL` or `$EDITOR`, then places the item with it by the choice picked from a numbered menu. The decision keeps the note with the item, and no destination receives it. A suggestion's model read answers it |
 | `o` | opens its URL in the browser, where it is an http or https address |
 
 Each key posts to the routes that `review place`, `review archive` and `review drop` post to,

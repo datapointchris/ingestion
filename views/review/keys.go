@@ -41,7 +41,7 @@ func (b *Board) Actions() []gotermboard.Action {
 	}
 	return append(actions,
 		gotermboard.Action{Keys: []string{KeyComments}, Label: "read what the video's top comments say about it: one model call, once per item, whose answer the card shows once it lands. A second c shows how the read stands, and asks again where the read failed", Footer: KeyComments + " comments", Run: b.onItem(b.comments)},
-		gotermboard.Action{Keys: []string{KeyNote}, Label: "write a note on the item in $VISUAL or $EDITOR: the questions and why it was saved, which a suggestion's model read answers. Then pick by its digit the choice that places it with the note", Footer: KeyNote + " note", Run: b.onItem(b.note)},
+		gotermboard.Action{Keys: []string{KeyNote}, Label: "write a note on the item in $VISUAL or $EDITOR: the questions and why it was saved. The decision keeps it with the item, no destination receives it, and a suggestion's model read answers it. Then pick by its digit the choice that places it with the note", Footer: KeyNote + " note", Run: b.onItem(b.note)},
 		gotermboard.Action{Keys: []string{"o"}, Label: "open the item's URL in the browser", Footer: "o open", Run: b.onItem(func(m *gotermboard.Model, it item) tea.Cmd { return b.choiceKeys.OpenURL(m, it.Key, it.URL) })},
 		gotermboard.Action{Keys: []string{"s"}, Label: sortLabel(), Footer: "s sort", Run: func(m *gotermboard.Model) tea.Cmd {
 			b.sortAt = (b.sortAt + 1) % len(sorts)
