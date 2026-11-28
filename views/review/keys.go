@@ -36,12 +36,12 @@ func (b *Board) Actions() []gotermboard.Action {
 			run = b.onItem(b.drop)
 		}
 		actions = append(actions, gotermboard.Action{
-			Keys: []string{bound.Key}, Label: c.Name + ", as your decision: " + c.Help, Footer: bound.Key + " " + bound.Footer, Run: run,
+			Keys: []string{bound.Key}, Label: bound.Footer + ", as your decision: " + c.Help, Footer: bound.Key + " " + bound.Footer, Run: run,
 		})
 	}
 	return append(actions,
 		gotermboard.Action{Keys: []string{KeyComments}, Label: "read what the video's top comments say about it: one model call, once per item, whose answer the card shows once it lands. A second c shows how the read stands, and asks again where the read failed", Footer: KeyComments + " comments", Run: b.onItem(b.comments)},
-		gotermboard.Action{Keys: []string{KeyNote}, Label: "write a note on the item in $VISUAL or $EDITOR: the questions and why it was saved. The decision keeps it with the item, no destination receives it, and a suggestion's model read answers it. Then pick by its digit the choice that places it with the note", Footer: KeyNote + " note", Run: b.onItem(b.note)},
+		gotermboard.Action{Keys: []string{KeyNote}, Label: "write a note on the item in $VISUAL or $EDITOR: the questions and why it was saved. The decision keeps it with the item, no destination receives it, and the fleet choice's model read answers it. Then pick by its digit the choice that places it with the note", Footer: KeyNote + " note", Run: b.onItem(b.note)},
 		gotermboard.Action{Keys: []string{"o"}, Label: "open the item's URL in the browser", Footer: "o open", Run: b.onItem(func(m *gotermboard.Model, it item) tea.Cmd { return b.choiceKeys.OpenURL(m, it.Key, it.URL) })},
 		gotermboard.Action{Keys: []string{"s"}, Label: sortLabel(), Footer: "s sort", Run: func(m *gotermboard.Model) tea.Cmd {
 			b.sortAt = (b.sortAt + 1) % len(sorts)
@@ -77,11 +77,19 @@ type ChoiceBinding struct{ Key, Footer string }
 var ChoiceBindings = map[string]ChoiceBinding{
 	route.ChoiceArticles:   {Key: "A", Footer: "articles"},
 	route.ChoiceLearning:   {Key: "L", Footer: "learning"},
-	route.ChoiceSuggestion: {Key: "S", Footer: "suggestion"},
+	route.ChoiceSuggestion: {Key: "F", Footer: "fleet"},
 	route.ChoiceWatch:      {Key: "W", Footer: "watch"},
 	route.ChoicePsyche:     {Key: "P", Footer: "psyche"},
 	route.ChoiceArchive:    {Key: "E", Footer: "archive"},
 	route.ChoiceDrop:       {Key: KeyDrop, Footer: "drop"},
+}
+
+// shownName is a choice's footer word, which can differ from the name that the service takes.
+func shownName(choice string) string {
+	if bound, ok := ChoiceBindings[choice]; ok {
+		return bound.Footer
+	}
+	return choice
 }
 
 // chooseBy picks it by c, once the queue says the set in force takes c.
@@ -106,7 +114,7 @@ type noteEntry struct {
 // name is the entry as the menu and the snapshot name it.
 func (e noteEntry) name() string {
 	if e.choice != nil {
-		return e.choice.Choice
+		return shownName(e.choice.Choice)
 	}
 	return e.destination.Name
 }
@@ -353,7 +361,7 @@ func noteFile(it item) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	guide := "\n# The questions this item should answer, and why it was saved. A suggestion's model read answers them.\n" +
+	guide := "\n# The questions this item should answer, and why it was saved. The fleet choice's model read answers them.\n" +
 		"# Lines opening with # are dropped, and an empty note places nothing.\n" +
 		"# " + strings.Join(strings.Fields(terminalcontrol.Strip(it.Key+" · "+orDash(it.Title))), " ") + "\n"
 	_, err = f.WriteString(guide)

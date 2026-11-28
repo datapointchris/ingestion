@@ -124,7 +124,7 @@ func TestTheReviewTabShowsTheGatesAnswerAndDecidesByKey(t *testing.T) {
 		keyed[c.Key] = c.Choice + " → " + orDash(c.Destination)
 	}
 	if want := map[string]string{
-		"A": "articles → —", "L": "learning → learning-plan", "S": "suggestion → work-inbox", "W": "watch → watch",
+		"A": "articles → —", "L": "learning → learning-plan", "F": "suggestion → work-inbox", "W": "watch → watch",
 		"P": "psyche → psyche", "E": "archive → —", "d": "drop → —",
 	}; !maps.Equal(keyed, want) {
 		t.Errorf("the snapshot keys the choices %v, want %v", keyed, want)

@@ -1258,7 +1258,7 @@ tab binds one key to each choice:
 | --- | --- | --- | --- |
 | `A` | `articles` | delivery to the destination whose deliverer is `life-articles`, read as is | at once |
 | `L` | `learning` | delivery to the destination whose deliverer is `learning-resources`, whatever the quality gate answered | at once |
-| `S` | `suggestion` | the fleet side's default destination, read by a model under the `fleet` lens after a note's draft | in the background |
+| `F` | `suggestion`, shown as `fleet` | the fleet side's default destination, read by a model under the `fleet` lens after a note's draft | in the background |
 | `W` | `watch` | the `ypl-watch` deliverer adds the video to the playlist picked, or to `[watch] default_playlist` | at once |
 | `P` | `psyche` | the destination named `psyche`, then `psyche relate` on the machine that placed it, as `ingestion push --to psyche --relate` runs it | at once |
 | `E` | `archive` | nowhere: the record stays on the personal side with no destination, with the `read` mark | at once |
@@ -1407,7 +1407,7 @@ idea and themes, or a sighting's fields.
 
 | Key | Does |
 | --- | --- |
-| `A` `L` `S` `W` `P` `E` | places it by `articles`, `learning`, `suggestion`, `watch` or `psyche`, or archives it, as the section on review's choices tells. The bar under the strip gives each choice a line naming where it sends an item |
+| `A` `L` `F` `W` `P` `E` | places it by `articles`, `learning`, `suggestion`, `watch` or `psyche`, or archives it, as the section on review's choices tells. The bar under the strip gives each choice a line naming where it sends an item |
 | `d` | drops it, after asking what decided it: its channel or another field of its source such as its subreddit, its title, its theme, its low quality, or none. A drop for low quality also marks it `low-quality` |
 | `c` | asks once what a video's top comments say, as the next section tells |
 | `n` | writes a note in `$VISUAL` or `$EDITOR`, then places the item with it by the choice picked from a numbered menu. The decision keeps the note with the item, and no destination receives it. A suggestion's model read answers it |

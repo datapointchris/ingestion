@@ -87,7 +87,7 @@ func tuiTabList() []tuiTab {
 				"and a drop for low quality marks it low quality too. " + review.KeyNote + " writes a note in $VISUAL or $EDITOR,\n" +
 				"then places the item with the note by the choice, or the destination no choice reaches,\n" +
 				"whose digit you pick. The decision keeps the note with the item, and no destination\n" +
-				"receives it. A suggestion's model read answers it. Each decision keeps the card as it\n" +
+				"receives it. The fleet choice's model read answers it. Each decision keeps the card as it\n" +
 				"was drawn and how long you took. " + review.KeyComments + " reads what a video's top comments say,\n" +
 				"with one model call that the card shows once it lands, and asks again where the read\n" +
 				"failed. o opens its URL. Each key calls the routes that `ingestion review place`,\n" +
@@ -129,7 +129,8 @@ func tuiTabList() []tuiTab {
 func tuiChoiceLines() string {
 	var b strings.Builder
 	for _, c := range route.Choices {
-		fmt.Fprintf(&b, "  %s  %-11s %s\n", review.ChoiceBindings[c.Name].Key, c.Name, c.Help)
+		bound := review.ChoiceBindings[c.Name]
+		fmt.Fprintf(&b, "  %s  %-11s %s\n", bound.Key, bound.Footer, c.Help)
 	}
 	return b.String()
 }
