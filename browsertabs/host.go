@@ -2,7 +2,9 @@
 // extension/, sends the link of every open web tab in a window to ingestion in
 // one native message. The ingestion CLI is the native messaging host that
 // answers it. The host pushes each link through the push route under the
-// person's own login, so no secret enters the browser.
+// person's own login, so no secret enters the browser. Each time the browser
+// starts it, the host brings the extension's files to its own copy, and its
+// answer names that copy's version, which the extension reloads at.
 package browsertabs
 
 import (
@@ -64,10 +66,14 @@ type Request struct {
 }
 
 // Answer is the host's one answer: schemas/browser-tabs-answer.schema.json.
+// ExtensionVersion is the version of the extension that this binary holds,
+// which every schema version of the answer keeps, so an extension that reads
+// no more of an answer still reloads at it.
 type Answer struct {
-	SchemaVersion int    `json:"schema_version"`
-	Error         string `json:"error,omitempty"`
-	Tabs          []Tab  `json:"tabs"`
+	SchemaVersion    int    `json:"schema_version"`
+	ExtensionVersion string `json:"extension_version"`
+	Error            string `json:"error,omitempty"`
+	Tabs             []Tab  `json:"tabs"`
 }
 
 // Tab is the outcome of one link's push.
@@ -114,14 +120,18 @@ func IsOrigin(arg string) bool {
 // pushes no later link, because each would fail alike. A message that it
 // cannot read is answered with its error and no tab.
 func Serve(ctx context.Context, in io.Reader, out io.Writer, push Pusher) error {
+	version, err := ExtensionVersion()
+	if err != nil {
+		return err
+	}
 	var req Request
 	if err := readRequest(in, &req); err != nil {
-		return WriteMessage(out, Answer{SchemaVersion: AnswerSchemaVersion, Error: err.Error(), Tabs: []Tab{}})
+		return WriteMessage(out, Answer{SchemaVersion: AnswerSchemaVersion, ExtensionVersion: version, Error: err.Error(), Tabs: []Tab{}})
 	}
 	if req.Connector == "" {
 		req.Connector = DefaultConnector
 	}
-	answer := Answer{SchemaVersion: AnswerSchemaVersion, Tabs: make([]Tab, 0, len(req.URLs))}
+	answer := Answer{SchemaVersion: AnswerSchemaVersion, ExtensionVersion: version, Tabs: make([]Tab, 0, len(req.URLs))}
 	var failed error
 	for _, link := range req.URLs {
 		tab := Tab{URL: link, Outcome: OutcomeRefused}
@@ -163,7 +173,7 @@ func readRequest(in io.Reader, req *Request) error {
 	}
 	if problems := schemas.Problems(schema, doc); len(problems) > 0 {
 		return fmt.Errorf("the message does not hold to this binary's browser-tabs-request.schema.json: %s. "+
-			"Run `ingestion browser-tabs install`, then reload the extension, so its files match this binary",
+			"The extension reloads at this binary's copy once it reads this answer, so press the button again then",
 			strings.Join(problems, "; "))
 	}
 	return json.Unmarshal(raw, req)

@@ -538,17 +538,35 @@ ingestion browser-tabs install
 
 `install` writes the extension's files to `$XDG_DATA_HOME/ingestion/browser-tabs-extension`, or
 to `--extension-dir`. It refuses a directory that holds other files and no copy of the extension.
-In one that holds the extension, it replaces only the extension's own files. Then it writes the
-host manifest into the `NativeMessagingHosts` directory of each Chromium-family browser it knows
-whose profile directory exists. Those directories sit below `$XDG_CONFIG_HOME` on Linux and below
+In one that holds the extension, it replaces only the extension's own files. It records the
+directory in `$XDG_STATE_HOME/ingestion/browser-tabs-install.json`. Without `--extension-dir`, a
+later `install` or `uninstall` takes the recorded directory. Then `install` writes the host
+manifest into the `NativeMessagingHosts` directory of each Chromium-family browser it knows whose
+profile directory exists. Those directories sit below `$XDG_CONFIG_HOME` on Linux and below
 `~/Library/Application Support` on macOS. `ingestion browser-tabs install --dry-run` names each
 browser it finds and each path it would write. The manifest names the running binary and admits
 only the extension. Load the extension unpacked from its directory once, at the browser's
 extensions page, such as `vivaldi://extensions`, with developer mode on. Each time the browser
 starts the host, it reads the host manifest again, so no restart is needed. The extension
-manifest's `key` keeps the extension's id the same on every machine. After an update, run
-`install` again and reload the extension there. `uninstall` removes the host manifests and the
-extension's own files, and the directory where nothing else is left in it.
+manifest's `key` keeps the extension's id the same on every machine. `uninstall` removes the host
+manifests, the extension's own files, the directory where nothing else is left in it, and the
+record.
+
+- **An update needs nothing from the person.** Each time the browser starts the host, the host
+  rewrites each of the extension's files that differ from its own copy. It writes in the
+  directory that install recorded, or in the default one where install recorded none. It writes
+  only into a directory that holds the extension. The host writes `manifest.json` last. So the
+  version on disk changes once every other file is in place.
+- **The extension reloads itself at the host's version.** The host's answer names its copy's
+  version. Where the running extension's version differs, the extension handles the press's tabs
+  first. Then it calls `chrome.runtime.reload()`. That reload closes the extension's own pages and
+  clears each tab's mark. So the extension first keeps the open outcome pages and the marks in its
+  local storage. The version that the reload starts opens and marks them again. A reload is due
+  once for each version. Where the browser loads the extension from another directory, the next
+  press shows a notice instead of reloading again.
+- **The extension's version changes whenever its files do.** A test derives the version from the
+  SHA-256 of every file, reading the version itself as empty. The test fails until `manifest.json`
+  names the derived version. Its message gives the value to set.
 
 - **The button sends the link of every open web tab in its window, in one native message.** It
   leaves out pinned tabs and tabs that are not `http` or `https`. Vivaldi keeps each tab's

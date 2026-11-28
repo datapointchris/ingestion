@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/datapointchris/goclilogin"
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/browsertabs"
@@ -41,15 +42,18 @@ var browserTabsInstallCmd = &cobra.Command{
 	Short: "Declare this binary as the native messaging host of each browser, and write the extension's files",
 	Long: "Writes the extension's files into --extension-dir. It refuses a directory that\n" +
 		"holds other files and no copy of the extension, and replaces only the\n" +
-		"extension's own files in one that holds it. Then it writes the host manifest\n" +
+		"extension's own files in one that holds it. It records that directory in\n" +
+		"$XDG_STATE_HOME/ingestion/" + installRecordName + ". Then it writes the host manifest\n" +
 		browsertabs.HostName + ".json, which names this binary and admits only the extension, into\n" +
 		"the NativeMessagingHosts directory of each Chromium-family browser whose\n" +
 		"profile directory exists. --dry-run names each browser it finds and each\n" +
 		"path it would write.\n" +
 		"\n" +
 		"Load the extension unpacked from that directory once, at the browser's\n" +
-		"extensions page with developer mode on. Run install again after an update,\n" +
-		"then reload the extension there, so its files match the binary.\n" +
+		"extensions page with developer mode on. After an update, nothing is run\n" +
+		"again. Each time the browser starts the host, the host brings the files in\n" +
+		"the recorded directory to its own copy. Once a press's tabs are handled, the\n" +
+		"extension reloads itself at the host's version where its own differs.\n" +
 		"\n" +
 		"It exits 1 where it finds no browser's profile directory, and writes nothing.",
 	Example: "  ingestion browser-tabs install\n" +
@@ -64,8 +68,8 @@ var browserTabsUninstallCmd = &cobra.Command{
 	Short: "Remove the host manifest from each browser, and the extension's files",
 	Long: "Removes the host manifest " + browsertabs.HostName + ".json from each browser that install\n" +
 		"looks in. Then it removes the extension's own files from --extension-dir, and\n" +
-		"the directory where nothing else is left in it. Pass the --extension-dir that\n" +
-		"install was given. Remove the extension from the browser's extensions page too.",
+		"the directory where nothing else is left in it, and the record of that\n" +
+		"directory. Remove the extension from the browser's extensions page too.",
 	Example: "  ingestion browser-tabs uninstall\n" +
 		"  ingestion browser-tabs uninstall --dry-run",
 	Args: cobra.NoArgs,
@@ -74,17 +78,44 @@ var browserTabsUninstallCmd = &cobra.Command{
 
 func init() {
 	for _, c := range []*cobra.Command{browserTabsInstallCmd, browserTabsUninstallCmd} {
-		c.Flags().String("extension-dir", "", "The extension's directory (default $XDG_DATA_HOME/ingestion/browser-tabs-extension)")
+		c.Flags().String("extension-dir", "", "The extension's directory (default the one that install recorded, else $XDG_DATA_HOME/ingestion/browser-tabs-extension)")
 		c.Flags().Bool("dry-run", false, "Print what it would write or remove, and change nothing")
 		browserTabsCmd.AddCommand(c)
 	}
 	rootCmd.AddCommand(browserTabsCmd)
 }
 
-// extensionDir is --extension-dir, or $XDG_DATA_HOME/ingestion/browser-tabs-extension.
+// installRecordName is the file in the CLI's state directory where install
+// records the extension's directory, which the host refreshes.
+const installRecordName = "browser-tabs-install.json"
+
+// installRecordPath is $XDG_STATE_HOME/ingestion/browser-tabs-install.json.
+func installRecordPath() (string, error) {
+	dir := goclilogin.StateDir(product)
+	if dir == "" {
+		return "", errors.New("found no state directory, because neither XDG_STATE_HOME nor a home directory is set")
+	}
+	return filepath.Join(dir, installRecordName), nil
+}
+
+// extensionDir is --extension-dir, or installedExtensionDir.
 func extensionDir(cmd *cobra.Command) (string, error) {
 	if dir, _ := cmd.Flags().GetString("extension-dir"); dir != "" {
 		return filepath.Abs(dir)
+	}
+	return installedExtensionDir()
+}
+
+// installedExtensionDir is the directory that install recorded, or
+// $XDG_DATA_HOME/ingestion/browser-tabs-extension where it recorded none, as
+// an install that was named no directory leaves it.
+func installedExtensionDir() (string, error) {
+	record, err := installRecordPath()
+	if err != nil {
+		return "", err
+	}
+	if dir, ok, err := browsertabs.ReadInstallRecord(record); err != nil || ok {
+		return dir, err
 	}
 	base := os.Getenv("XDG_DATA_HOME")
 	if base == "" {
@@ -156,6 +187,19 @@ func runBrowserTabsInstall(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("write the extension's files: %w", err)
 	}
+	if len(written) == 0 {
+		_, _ = fmt.Fprintf(w, "the extension's files in %s already match this binary's\n", extension)
+	}
+	record, err := installRecordPath()
+	if err != nil {
+		return err
+	}
+	if !dryRun {
+		if err := browsertabs.WriteInstallRecord(record, extension); err != nil {
+			return fmt.Errorf("record the extension's directory: %w", err)
+		}
+	}
+	_, _ = fmt.Fprintf(w, "%s %s, naming %s for the host to refresh\n", verb, record, extension)
 	for _, b := range present {
 		at := browsertabs.ManifestPath(b.profileDir)
 		if !dryRun {
@@ -170,7 +214,7 @@ func runBrowserTabsInstall(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	_, _ = fmt.Fprintf(w, "\nLoad the extension %s unpacked from %s at the browser's extensions page,\n", id, extension)
-	_, _ = fmt.Fprintln(w, "with developer mode on. After an update, reload it there.")
+	_, _ = fmt.Fprintln(w, "with developer mode on, once. After an update, it reloads itself at its next press.")
 	return nil
 }
 
@@ -214,6 +258,23 @@ func runBrowserTabsUninstall(cmd *cobra.Command, _ []string) error {
 	if kept {
 		_, _ = fmt.Fprintf(w, "left %s, which holds files that install did not write\n", extension)
 	}
+	record, err := installRecordPath()
+	if err != nil {
+		return err
+	}
+	recorded, ok, err := browsertabs.ReadInstallRecord(record)
+	if err != nil {
+		return err
+	}
+	if ok && recorded == extension {
+		if !dryRun {
+			if err := os.Remove(record); err != nil {
+				return fmt.Errorf("remove the record of the extension's directory: %w", err)
+			}
+		}
+		removed++
+		_, _ = fmt.Fprintf(w, "%s %s\n", verb, record)
+	}
 	if removed == 0 && !kept {
 		_, _ = fmt.Fprintln(w, "found no host manifest and no extension's files to remove")
 	}
@@ -226,10 +287,27 @@ func startsBrowserHost(args []string) bool {
 	return len(args) == 1 && browsertabs.IsOrigin(args[0])
 }
 
-// runBrowserTabsHost answers the one native message that the browser tab
+// runBrowserTabsAsHost is the host that a browser starts: it refreshes the
+// extension in the directory that install recorded, then answers.
+func runBrowserTabsAsHost(cmd *cobra.Command) error {
+	dir, err := installedExtensionDir()
+	if err != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "ingestion found no browser tab extension to refresh: %v\n", err)
+	}
+	return runBrowserTabsHost(cmd.Context(), configPath(cmd), dir, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
+}
+
+// runBrowserTabsHost brings the extension's files in extensionDir to this
+// binary's copy, then answers the one native message that the browser tab
 // button sends on stdin, and pushes each link that it names under the
-// default config file's login.
-func runBrowserTabsHost(ctx context.Context, config string, stdin io.Reader, stdout io.Writer) error {
+// config file's login. A refresh that fails costs only the refresh, so it goes
+// to stderr, which the browser keeps in its log, and every link is pushed.
+func runBrowserTabsHost(ctx context.Context, config, extensionDir string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if extensionDir != "" {
+		if _, err := browsertabs.RefreshExtension(extensionDir); err != nil {
+			_, _ = fmt.Fprintf(stderr, "ingestion did not refresh the browser tab extension: %v\n", err)
+		}
+	}
 	return browsertabs.Serve(ctx, stdin, stdout, func(ctx context.Context, connector, link, key string) (string, bool, error) {
 		return pushTab(ctx, config, connector, link, key)
 	})
