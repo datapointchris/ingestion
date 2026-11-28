@@ -632,19 +632,19 @@ jobs:
           jq -se '.[0].duration_ms == 3000 and .[0].voiced_ms <= 3000' "$RUNNER_TEMP/whisper.jsonl"
 
       # article-trafilatura runs here with no network, so a resource that it
-      # would fetch fails the step. The fixture's article holds two headings,
-      # three paragraphs, a list, a table with a header row and a Python code
-      # block, beside a nav, a comment section and a footer that trafilatura
-      # leaves out. Each block is one unit labeled with its kind, and the code
-      # block stays whole, its run of backticks included.
+      # would fetch fails the step. The fixture's article sits beside a nav, a
+      # comment section and a footer that trafilatura leaves out. Each block is
+      # one unit labeled with its kind. The code block stays whole, its run of
+      # backticks included, and a quote keeps its inline code in its text.
       - name: Read a known page with article-trafilatura in the image, offline
         run: |
           docker run --rm --read-only --network none --tmpfs /tmp -e HOME=/tmp -e TMPDIR=/tmp -i \
             --entrypoint /usr/local/libexec/ingestion/extractors/article-trafilatura ingestion:validate \
             < extract/testdata/article.html > "$RUNNER_TEMP/article.jsonl"
           jq -se 'map(.label) == ["heading 1", "paragraph", "paragraph", "heading 2", "list item", "list item",
-              "table row", "table row", "table row", "code python", "paragraph"]
+              "table row", "table row", "table row", "code python", "quote", "paragraph"]
             and .[9].text == "def water(bed):\n    # a fence of ``` inside the code\n    return bed.soak(minutes=10)"
+            and .[10].text == "Run water --now before the sun is high, the old gardener said."
             and .[7].text == "Beans | 10 cm" and (map(.text) | any(contains("weather")) | not)' \
             "$RUNNER_TEMP/article.jsonl"
 
