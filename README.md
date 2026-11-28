@@ -1531,7 +1531,8 @@ source's field, so `match_values` ships on the text channel.
 
 ### `ingestion tui` reads each waiting item whole, and one key decides it
 
-`ingestion tui` opens a terminal board with a tab per view, and bare `ingestion` opens it too.
+`ingestion tui` opens a terminal board with a tab per view. Bare `ingestion` opens it too where
+stdin and stdout are both terminals, and prints its help anywhere else.
 Its `review` tab lists the review queue, grouped by channel. Each row shows the item's channel,
 such as a video's channel or `r/golang`, then its title and why it waits. A narrow screen cuts
 the title before the columns after it. Then come the quality gate's verdict and confidence, its
