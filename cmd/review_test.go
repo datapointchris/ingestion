@@ -172,6 +172,24 @@ func (p *pipeline) decisions(t *testing.T, key string) (all []server.DecisionVie
 	return shown.Decisions, side, read
 }
 
+// holdDecisionRecordsToSchema holds each of the item's decisions, as the outbox ships its record, to
+// the record schema's decisions.
+func (p *pipeline) holdDecisionRecordsToSchema(t *testing.T, key string) {
+	t.Helper()
+	i := slices.IndexFunc(store.Tables, func(tab store.Table) bool { return tab.Name == "decisions" })
+	rows, err := store.ReadRows(t.Context(), p.st.Reader(), store.Tables[i], `item_key = ?`, key)
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("read %d decisions of %s, %v", len(rows), key, err)
+	}
+	for _, row := range rows {
+		raw, err := json.Marshal(row.Values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		holdsTo(t, raw, "ingestion-record.schema.json#/$defs/decisions")
+	}
+}
+
 // A save from a subreddit that a rule names is placed by the rule and read as
 // is. A save that no rule names waits at the quality gate, and an item whose
 // parse failed waits in review. A person places the waiting save with a cause

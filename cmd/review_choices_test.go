@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -61,10 +63,11 @@ func choiceSet(t *testing.T) string {
 //     refused, and so is a placement on the watch destination, which picks no playlist
 //   - psyche places it at psyche, and psyche relate reads its parse on this machine
 //   - archive keeps it on the personal side with no destination and no delivery, with what was
-//     liked as its cause and the read mark
+//     liked as its cause and the read mark. A channel like keeps the match on the channel's id
 //   - a drop for low quality keeps its cause and writes the low-quality mark
 //
 // Each placement and the drop then label the gate's agreement, and the archive labels nothing.
+// Archived again liked for its theme, for this item, or for nothing, it keeps no match.
 func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 	stand, api := newStandInYPL(t)
 	videos := []string{"articlevid1", "learndrop01", "suggestvid1", "watchvid001", "psychevid01", "archivevid1", "dropvideo01"}
@@ -219,6 +222,8 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 	if _, side, read := p.decisions(t, "youtube/archivevid1"); side.Verdict != connectors.SidePersonal || side.Destination != nil ||
 		side.Cause != route.LikedChannel || read.Verdict != store.VerdictArchive {
 		t.Errorf("archive decided %+v and read %+v, want the personal side with no destination, liked for its channel, read as archived", side, read)
+	} else if want := (&store.RuleMatch{Connector: "ypl-saves", Field: ypl.FieldChannelID, Values: []string{"UCtestchannel"}}); !reflect.DeepEqual(side.LikedMatch, want) {
+		t.Errorf("the channel like holds the match %s, want %s", jsonOf(side.LikedMatch), jsonOf(want))
 	}
 	if shown := p.item(t, "youtube/archivevid1"); shown.Item.Phase != store.PhaseArchived || len(shown.Deliveries) != 0 || marks("archivevid1", gatetrust.MarkRead) != 1 {
 		t.Errorf("the archived item reads phase %s with %d deliveries and %d read marks, want archived, none and one",
@@ -239,6 +244,20 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(out), &agreement) != nil || agreement.Labels.Items != len(videos)-1 || agreement.Labels.Drop != 1 {
 		t.Errorf("gates agreement labeled %+v, %v, want each choice's item but the archive's, one of them a drop", agreement.Labels, err)
 	}
+
+	for _, liked := range []string{route.LikedTheme, route.LikedThisItem, ""} {
+		args := []string{"review", "archive", "youtube/archivevid1", "--config", p.config}
+		if liked != "" {
+			args = append(args, "--liked", liked)
+		}
+		if out, err := runCLI(t, args...); err != nil {
+			t.Fatalf("review archive liked for %q printed %q, %v", liked, out, err)
+		}
+		if _, side, _ := p.decisions(t, "youtube/archivevid1"); side.Cause != cmp.Or(liked, route.CauseUnstated) || side.LikedMatch != nil {
+			t.Errorf("an archive liked for %q decided %+v, want that cause and no match", liked, side)
+		}
+	}
+	p.holdDecisionRecordsToSchema(t, "youtube/archivevid1")
 }
 
 // placeOnDestination places the item on destination through the place route with a destination

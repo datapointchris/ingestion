@@ -40,6 +40,8 @@ const Zone = store.Outside
 func init() {
 	connectors.RegisterDropHandler(Format, Zone, landDrop)
 	landing.RegisterSourceTime(MediaTypeSave, saveCreated)
+	// A subreddit's only identifier is its name, which an outsider chose, so a save's channel
+	// has no ChannelID.
 	landing.RegisterSightingRoles(landing.SightingRoles{Channel: FieldSubreddit, ChannelFormat: "r/%s"})
 }
 

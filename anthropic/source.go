@@ -88,7 +88,7 @@ func init() {
 			return NewPoller(publicweb.NewReader(client), extract.Builtin(), time.Now)
 		},
 	})
-	landing.RegisterSightingRoles(landing.SightingRoles{Channel: FieldSite, ChannelFormat: "%s", ChannelFields: []string{FieldSite}})
+	landing.RegisterSightingRoles(landing.SightingRoles{Channel: FieldSite, ChannelFormat: "%s", ChannelFields: []string{FieldSite}, ChannelID: FieldSite})
 }
 
 // rules answers why c is not an anthropic connector that can run.

@@ -41,6 +41,15 @@ type RoutingRule struct {
 	DecidedTS string  `json:"decided_ts"`
 }
 
+// RuleMatch is a match in a declared routing rule's shape, which a rule takes
+// as it stands: it holds for an item that Connector sighted, where the
+// sighting's Field holds one of Values.
+type RuleMatch struct {
+	Connector string   `json:"connector"`
+	Field     string   `json:"field"`
+	Values    []string `json:"values"`
+}
+
 // AddRoutingRule appends r as its name's newest version, numbered after the
 // name's last, and answers it as written.
 func (t *Tx) AddRoutingRule(ctx context.Context, r RoutingRule) (RoutingRule, error) {

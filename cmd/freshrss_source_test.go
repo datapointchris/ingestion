@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/polling"
 	"github.com/datapointchris/ingestion/publicweb"
+	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/worker"
@@ -300,7 +302,8 @@ func (p *pipeline) blobText(t *testing.T, sum *string) string {
 // a pushed one does, and a Reddit post's link lands nothing. An entry that
 // FreshRSS commits late, crawled before the cursor, lands on the next poll. A
 // poll with nothing new lands nothing, though the API answers again each
-// entry in the hour behind the cursor.
+// entry in the hour behind the cursor. An entry archived for its channel
+// keeps the match on its feed's stream id.
 func TestAFreshRSSPollLandsEachNewEntryOnceWithItsPageAfterItsBaseline(t *testing.T) {
 	stand, api := newStandInFreshRSS(t)
 	pages := newStandInPages(t, []int{6}, []int{8})
@@ -384,6 +387,15 @@ func TestAFreshRSSPollLandsEachNewEntryOnceWithItsPageAfterItsBaseline(t *testin
 	if stand.logins != 1 {
 		t.Errorf("the worker signed in %d times over four polls, want once", stand.logins)
 	}
+
+	if out, err := runCLI(t, "review", "archive", keyOf(4), "--liked", route.LikedChannel, "--config", p.config); err != nil {
+		t.Fatalf("review archive printed %q, %v", out, err)
+	}
+	want := &store.RuleMatch{Connector: "freshrss", Field: freshrss.FieldFeedStreamID, Values: []string{"feed/7"}}
+	if _, side, _ := p.decisions(t, keyOf(4)); !reflect.DeepEqual(side.LikedMatch, want) {
+		t.Errorf("the archive liked for its channel holds the match %s, want %s", jsonOf(side.LikedMatch), jsonOf(want))
+	}
+	p.holdDecisionRecordsToSchema(t, keyOf(4))
 }
 
 // A poll whose keep fails partway, as the blob route refuses while serve

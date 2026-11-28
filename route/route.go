@@ -1210,7 +1210,8 @@ func repeated(ctx context.Context, tx *store.Tx, key string, side store.Decision
 	}
 	if newest.Verdict != side.Verdict || newest.DecidedBy != side.DecidedBy || newest.Cause != side.Cause ||
 		text(newest.Destination) != text(side.Destination) || text(newest.Note) != text(side.Note) ||
-		text(newest.ClientID) != text(side.ClientID) || text(newest.Playlist) != text(side.Playlist) {
+		text(newest.ClientID) != text(side.ClientID) || text(newest.Playlist) != text(side.Playlist) ||
+		!sameMatch(newest.LikedMatch, side.LikedMatch) {
 		return nil, false, nil
 	}
 	made := []store.Decision{newest}
@@ -1240,6 +1241,13 @@ func text(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func sameMatch(a, b *store.RuleMatch) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Connector == b.Connector && a.Field == b.Field && slices.Equal(a.Values, b.Values)
 }
 
 func confidence(d store.Decision) float64 {

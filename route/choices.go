@@ -9,6 +9,7 @@ import (
 
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/gatetrust"
+	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/store"
 )
 
@@ -288,9 +289,10 @@ var ErrUnknownLike = errors.New("the like is none that an archive names")
 
 // Archive appends a person's archive of the item under key: its side decision on the personal side
 // with no destination, under the like as its cause, or unstated, and its read decision, verdict
-// archive, so nothing reads or delivers it. It then writes the person's read mark, which teaches the
-// quality gate as the mark does, unless the archival is Unmarked. An archive that repeats the
-// newest side decision appends nothing. It answers store.ErrNoItem, a ChapterError and
+// archive, so nothing reads or delivers it. A channel like keeps on the side decision the match that
+// it implies, where a sighting holds the channel's id. It then writes the person's read mark, which
+// teaches the quality gate as the mark does, unless the archival is Unmarked. An archive that
+// repeats the newest side decision appends nothing. It answers store.ErrNoItem, a ChapterError and
 // ErrUnknownLike.
 func Archive(ctx context.Context, tx *store.Tx, key string, a Archival) ([]store.Decision, error) {
 	if a.Liked != "" && !slices.Contains(Likes, a.Liked) {
@@ -304,6 +306,11 @@ func Archive(ctx context.Context, tx *store.Tx, key string, a Archival) ([]store
 		return nil, err
 	}
 	side := personsSide(connectors.SidePersonal, a.Liked, nil, a.Login, a.ClientID, a.Presented, a.DecidedAfterMS)
+	if a.Liked == LikedChannel {
+		if side.LikedMatch, err = channelMatch(ctx, tx, key); err != nil {
+			return nil, err
+		}
+	}
 	if made, ok, err := repeated(ctx, tx, key, side); err != nil || ok {
 		return made, err
 	}
@@ -314,6 +321,20 @@ func Archive(ctx context.Context, tx *store.Tx, key string, a Archival) ([]store
 	}
 	_, _, err = gatetrust.Mark(ctx, tx, key, gatetrust.Marking{Mark: gatetrust.MarkRead, DecidedBy: side.DecidedBy, ClientID: a.ClientID})
 	return made, err
+}
+
+// channelMatch is the match on the channel's id of the item under key, as the first sighting that
+// holds the id names it, and nil where none does, as on a Reddit save.
+func channelMatch(ctx context.Context, tx *store.Tx, key string) (*store.RuleMatch, error) {
+	sightings, err := tx.Sightings(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	id := landing.ReadRoles(sightings).ChannelID
+	if id == nil {
+		return nil, nil
+	}
+	return &store.RuleMatch{Connector: id.Connector, Field: id.Field, Values: []string{id.ID}}, nil
 }
 
 // placeable reads the item under key, and answers store.ErrNoItem where the store holds none and a

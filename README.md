@@ -1410,6 +1410,13 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   mark, which counts on the item's gate families. `--liked` names what the person liked:
   `channel`, `theme` or `this-item`. The side decision keeps it as its cause, and `unstated`
   where none is named. The tab's `E` asks the same from a menu.
+- **A channel like also keeps the match on the channel's id**, as the side decision's
+  `liked_match`, so a reader of the decisions can propose a keep rule on the channel. The match
+  takes a routing rule's `match` shape: the connector that sighted the item, the field that holds
+  the channel's id, and the id. A YouTube video's is its `channel_id`, a feed entry's its
+  `feed_stream_id`, and an Anthropic index item's its `site`. Reddit gives a subreddit no id
+  apart from its name. An outsider chose that name, so a channel like on a save keeps no match.
+  A theme like, `this-item` and no like keep none either.
 - **A drop for low quality writes the `low-quality` mark** in the same write as the drop, so the
   gate families count it as `items mark` would.
 - **An archive or a drop writes its mark only for a caller that may write marks.** A person's

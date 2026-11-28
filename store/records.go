@@ -388,6 +388,9 @@ type Decision struct {
 	// the side decision that places it on a destination whose deliverer adds
 	// videos to a playlist, and nil on every other decision.
 	Playlist *string `json:"playlist"`
+	// LikedMatch is the match that an archive's channel like implies, on its
+	// side decision, and nil on every other decision.
+	LikedMatch *RuleMatch `json:"liked_match"`
 	// Presented is the card as the person saw it when they decided, and
 	// DecidedAfterMS how long after it was drawn they decided. Both are nil
 	// on a decision that no card preceded, such as a rule's or a command's.

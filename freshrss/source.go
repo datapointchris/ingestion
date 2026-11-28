@@ -64,7 +64,7 @@ func init() {
 		},
 	})
 	landing.RegisterSightingRoles(landing.SightingRoles{
-		Channel: FieldFeedTitle, ChannelFormat: "%s", ChannelFields: []string{FieldFeedTitle, FieldFeedStreamID},
+		Channel: FieldFeedTitle, ChannelFormat: "%s", ChannelFields: []string{FieldFeedTitle, FieldFeedStreamID}, ChannelID: FieldFeedStreamID,
 	})
 }
 

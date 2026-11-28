@@ -128,6 +128,7 @@
           "note": {"type": ["string", "null"]},
           "lens": {"description": "How a model read takes the item, on a read decision whose verdict is model, and on a shelf decision written while review offered one, whose opening read it by a model.", "type": ["string", "null"]},
           "playlist": {"description": "The playlist that the watch choice adds the video to, on its side decision, and null on every other decision.", "type": ["string", "null"]},
+          "liked_match": {"$ref": "ingestion-record.schema.json#/$defs/decisions/properties/liked_match"},
           "client_id": {"description": "The client that sent a person's decision.", "type": ["string", "null"]},
           "presented": {"anyOf": [{"$ref": "ingestion-record.schema.json#/$defs/presented"}, {"type": "null"}]},
           "decided_after_ms": {"description": "How long after its review card was drawn the person decided, in milliseconds.", "type": ["integer", "null"], "minimum": 0},

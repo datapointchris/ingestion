@@ -18,6 +18,10 @@ type SightingRoles struct {
 	// for. A source whose channel a drop names under the field's own name,
 	// such as a subreddit, leaves it empty.
 	ChannelFields []string
+	// ChannelID is the field that holds the channel's id, which its source
+	// assigns and which names no outsider text, so a routing rule may match
+	// the channel by it. A source whose channel has no such id leaves it "".
+	ChannelID string
 	// Length is the metric of how long the item runs, in seconds. Views,
 	// Likes and Comments are the counts of how it was received.
 	Length, Views, Likes, Comments string
@@ -34,7 +38,14 @@ func RegisterSightingRoles(r SightingRoles) { sightingRoles = append(sightingRol
 type RoleValues struct {
 	Channel                         *string
 	ChannelFields                   []string
+	ChannelID                       *SightedChannelID
 	LengthS, Views, Likes, Comments *int64
+}
+
+// SightedChannelID is the channel's id as one connector's sighting holds it,
+// under Field, its source's ChannelID role.
+type SightedChannelID struct {
+	Connector, Field, ID string
 }
 
 // ReadRoles reads each role off sightings, the first sighting that carries a
@@ -51,6 +62,9 @@ func ReadRoles(sightings []store.Sighting) RoleValues {
 			if v := s.Fields[r.Channel]; v != "" && r.Channel != "" && out.Channel == nil {
 				channel := fmt.Sprintf(r.ChannelFormat, v)
 				out.Channel, out.ChannelFields = &channel, r.ChannelFields
+			}
+			if id := s.Fields[r.ChannelID]; id != "" && r.ChannelID != "" && out.ChannelID == nil {
+				out.ChannelID = &SightedChannelID{Connector: s.Connector, Field: r.ChannelID, ID: id}
 			}
 			metric(&out.LengthS, s, r.Length)
 			metric(&out.Views, s, r.Views)

@@ -296,6 +296,10 @@
         "presented": {"anyOf": [{"$ref": "#/$defs/presented"}, {"type": "null"}]},
         "decided_after_ms": {"description": "How long after its review card was drawn the person decided, in milliseconds, and null where no card preceded the decision.", "type": ["integer", "null"], "minimum": 0},
         "playlist": {"description": "The playlist that a person's watch adds the video to, as its source names it, on the side decision that places it on a destination whose deliverer adds videos to a playlist. Null on every other decision. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
+        "liked_match": {
+          "description": "The match that an archive's channel like implies, on its side decision, in the shape a routing rule's match takes: the connector that sighted the item, the field that holds the channel's id, such as channel_id for a YouTube video, and the id alone in values. A keep rule takes it as it stands. The id is one that the source assigns, so it names no outsider text. Null where the like is theme, this-item or unstated, where the item's source gives its channel no id, as a Reddit save's subreddit has none but its name, and on every other decision. Absent from a record shipped before the store kept it.",
+          "anyOf": [{"$ref": "routing-rules.schema.json#/$defs/match"}, {"type": "null"}]
+        },
         "decided_ts": {"$ref": "#/$defs/timestamp"}
       }
     },

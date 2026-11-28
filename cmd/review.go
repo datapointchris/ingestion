@@ -129,7 +129,9 @@ var reviewArchiveCmd = &cobra.Command{
 		"\n" +
 		"--liked names what you liked, which the archive keeps as its cause, so a\n" +
 		"reader of the decisions learns what to keep from it: " + strings.Join(route.Likes, ", ") + ".\n" +
-		"Left out, the cause is unstated. Archiving an item again with the same like changes\n" +
+		"Left out, the cause is unstated. A channel like also keeps the match on the\n" +
+		"channel's id, where the item's source gives its channel one, which a Reddit\n" +
+		"save's subreddit does not. Archiving an item again with the same like changes\n" +
 		"nothing.",
 	Example: "  ingestion review archive youtube/aqz-KE-bpKQ --liked channel\n" +
 		"  ingestion review archive reddit/t3_1h9xk2",

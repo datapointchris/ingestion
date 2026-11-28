@@ -91,7 +91,7 @@ func init() {
 		Deliverers: []deliver.Registration{Watch},
 	})
 	landing.RegisterSightingRoles(landing.SightingRoles{
-		Channel: FieldChannelTitle, ChannelFormat: "%s", ChannelFields: []string{FieldChannelTitle, FieldChannelID},
+		Channel: FieldChannelTitle, ChannelFormat: "%s", ChannelFields: []string{FieldChannelTitle, FieldChannelID}, ChannelID: FieldChannelID,
 		Length: MetricDuration, Views: MetricViews, Likes: MetricLikes, Comments: MetricComments,
 	})
 }

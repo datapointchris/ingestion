@@ -6,7 +6,10 @@
 -- when they decided, as JSON, and decided_after_ms how long after the card
 -- was drawn they decided. Both are null where no card preceded the decision.
 -- playlist is the playlist that a person's watch adds the video to, and null
--- on every other decision.
+-- on every other decision. liked_match is the match that an archive's
+-- channel like implies, as JSON in a routing rule's match shape: the
+-- connector that sighted the item, the field that holds the channel's id, and
+-- the id. It is null on every other decision.
 
 CREATE TABLE IF NOT EXISTS decisions (
     item_key         TEXT NOT NULL REFERENCES items (key),
@@ -23,6 +26,7 @@ CREATE TABLE IF NOT EXISTS decisions (
     presented        TEXT,
     decided_after_ms INTEGER,
     playlist         TEXT,
+    liked_match      TEXT,
     decided_ts       TEXT NOT NULL,
     PRIMARY KEY (item_key, gate, sequence)
 );
