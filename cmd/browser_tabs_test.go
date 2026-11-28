@@ -49,15 +49,27 @@ func newBrowserTabsPipeline(t *testing.T) *pipeline {
 	return p
 }
 
-// hostAnswer runs the host over one message of req, and answers its answer,
-// which it checks against the answer's schema.
-func hostAnswer(t *testing.T, config string, req browsertabs.Request) browsertabs.Answer {
+// thisBinarysExtension is the state of an extension's directory that holds
+// this binary's copy.
+func thisBinarysExtension(t *testing.T) browsertabs.ExtensionState {
 	t.Helper()
-	var in, out bytes.Buffer
+	own, err := browsertabs.ExtensionVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return browsertabs.ExtensionState{Version: own}
+}
+
+// hostAnswer runs the host over one message of req, saying extension of the
+// extension's directory, and answers its answer, which it checks against the
+// answer's schema. Every answer names this binary's extension, refreshed.
+func hostAnswer(t *testing.T, config string, extension browsertabs.ExtensionState, req browsertabs.Request) browsertabs.Answer {
+	t.Helper()
+	var in, out, stderr bytes.Buffer
 	if err := browsertabs.WriteMessage(&in, req); err != nil {
 		t.Fatal(err)
 	}
-	if err := runBrowserTabsHost(t.Context(), config, &in, &out); err != nil {
+	if err := runBrowserTabsHost(t.Context(), config, extension, &in, &out, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := browsertabs.ReadMessage(&out)
@@ -69,7 +81,72 @@ func hostAnswer(t *testing.T, config string, req browsertabs.Request) browsertab
 	if err := json.Unmarshal(raw, &answer); err != nil {
 		t.Fatal(err)
 	}
+	if want, _ := browsertabs.ExtensionVersion(); answer.ExtensionVersion != want || answer.RefreshError != "" {
+		t.Errorf("the host named extension version %q and refresh error %q, want this binary's %s and none",
+			answer.ExtensionVersion, answer.RefreshError, want)
+	}
+	if stderr.Len() > 0 {
+		t.Errorf("the host wrote to stderr: %s", stderr.String())
+	}
 	return answer
+}
+
+// droppedFile is a file that an older binary's copy of the extension shipped,
+// and this binary's dropped.
+const droppedFile = "old-view.js"
+
+// olderCopy makes the copy of the extension in dir one that an older binary
+// wrote: its manifest names another version, outcome.html holds other bytes,
+// and it holds and lists droppedFile.
+func olderCopy(t *testing.T, dir string) {
+	t.Helper()
+	manifest := filepath.Join(dir, "manifest.json")
+	raw, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, _ := browsertabs.ExtensionVersion()
+	older := bytes.Replace(raw, []byte(`"`+version+`"`), []byte(`"1.0.0"`), 1)
+	if bytes.Equal(older, raw) {
+		t.Fatalf("%s names no version %s to make older", manifest, version)
+	}
+	files, err := browsertabs.ExtensionFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := json.Marshal(map[string][]string{"files": append(files, droppedFile)})
+	for name, raw := range map[string][]byte{
+		"manifest.json":              older,
+		"outcome.html":               []byte("<!doctype html><title>An older page</title>"),
+		droppedFile:                  []byte("// A file that an older copy shipped.\n"),
+		browsertabs.WrittenFilesName: list,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// holdsThisCopy checks that dir holds each of the extension's files as this
+// binary writes it, and no file that an older copy listed and this one dropped.
+func holdsThisCopy(t *testing.T, dir string) {
+	t.Helper()
+	files, err := browsertabs.ExtensionFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		want, err := browsertabs.ExtensionFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s holds %s other than this binary's copy: %v", dir, name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, droppedFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s still holds %s, which this binary's copy dropped: %v", dir, droppedFile, err)
+	}
 }
 
 // The host lands each web page's link through the push route and answers a
@@ -80,7 +157,7 @@ func hostAnswer(t *testing.T, config string, req browsertabs.Request) browsertab
 func TestTheBrowserHostPushesEachTabAndAnswersEachRefusal(t *testing.T) {
 	p := newBrowserTabsPipeline(t)
 	page := "https://example.com/an-article"
-	answer := hostAnswer(t, p.config, browsertabs.Request{URLs: []string{
+	answer := hostAnswer(t, p.config, thisBinarysExtension(t), browsertabs.Request{URLs: []string{
 		page, page + "?utm_source=newsletter", "https://www.reddit.com/r/golang/comments/aq7ggd/a_post/", "ftp://example.com/a",
 	}})
 	outcomes := make([]string, 0, len(answer.Tabs))
@@ -95,7 +172,7 @@ func TestTheBrowserHostPushesEachTabAndAnswersEachRefusal(t *testing.T) {
 		t.Errorf("the page holds %d sightings through browser-tabs, want 1", n)
 	}
 
-	answer = hostAnswer(t, p.config, browsertabs.Request{Connector: "undeclared", URLs: []string{page}})
+	answer = hostAnswer(t, p.config, thisBinarysExtension(t), browsertabs.Request{Connector: "undeclared", URLs: []string{page}})
 	if len(answer.Tabs) != 1 || answer.Tabs[0].Code != "connector_not_found" {
 		t.Errorf("a push through an undeclared connector answered %s, want connector_not_found", jsonOf(answer))
 	}
@@ -103,14 +180,18 @@ func TestTheBrowserHostPushesEachTabAndAnswersEachRefusal(t *testing.T) {
 
 // install declares the host in each browser whose profile directory exists,
 // naming this binary and admitting only the extension, and writes the
-// extension's files. --dry-run writes nothing, and uninstall removes both.
-// A directory that --extension-dir names, such as a folder of other unpacked
+// extension's files and the record of their directory. --dry-run writes
+// nothing, and uninstall removes all three. The host that a browser starts
+// brings an older copy in the recorded directory to this binary's. A
+// directory that --extension-dir names, such as a folder of other unpacked
 // extensions, keeps every file that install did not write.
 func TestInstallDeclaresTheHostInEachBrowserPresentAndUninstallRemovesIt(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	record := filepath.Join(home, "state", product, installRecordName)
 	profileDir := func(b browsertabs.Browser) string {
 		t.Helper()
 		dir, err := b.ProfileDir(runtime.GOOS, home, os.Getenv)
@@ -167,9 +248,18 @@ func TestInstallDeclaresTheHostInEachBrowserPresentAndUninstallRemovesIt(t *test
 			t.Errorf("%s's host manifest reads %s (%v), want %s naming %s for the extension alone", b.Name, raw, err, browsertabs.HostName, binary)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(extension, "manifest.json")); err != nil {
-		t.Errorf("install wrote no extension manifest: %v", err)
+	holdsThisCopy(t, extension)
+
+	// An update leaves the copy that install wrote older than the binary that
+	// the browser starts next, which brings it back to its own copy.
+	olderCopy(t, extension)
+	refreshed, err := refreshInstalledExtension()
+	if err != nil {
+		t.Fatal(err)
 	}
+	hostAnswer(t, "", refreshed, browsertabs.Request{URLs: []string{}})
+	holdsThisCopy(t, extension)
+
 	if _, err := runCLI(t, "browser-tabs", "uninstall"); err != nil {
 		t.Fatal(err)
 	}
@@ -189,11 +279,14 @@ func TestInstallDeclaresTheHostInEachBrowserPresentAndUninstallRemovesIt(t *test
 	if err := os.WriteFile(filepath.Join(beside, "notes.txt"), []byte("mine"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runCLI(t, "browser-tabs", "uninstall", "--extension-dir", beside); err != nil {
+	if _, err := runCLI(t, "browser-tabs", "uninstall"); err != nil {
 		t.Fatal(err)
 	}
 	if entries, _ := os.ReadDir(beside); len(entries) != 1 || entries[0].Name() != "notes.txt" {
-		t.Errorf("uninstall left %v in the extension's directory, want notes.txt alone", entries)
+		t.Errorf("uninstall left %v in the directory that install recorded, want notes.txt alone", entries)
+	}
+	if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("uninstall left the record of the extension's directory: %v", err)
 	}
 }
 
@@ -207,7 +300,9 @@ type devtools struct {
 }
 
 // call sends method with params, in session where it names one, and reads its
-// reply into into, passing over every event that comes before it.
+// reply into into, passing over every event that comes before it. Where the
+// session's target goes away first, as a reloaded extension's worker does, it
+// answers an error rather than wait on a reply that never comes.
 func (d *devtools) call(session, method string, params, into any) error {
 	d.next++
 	msg := map[string]any{"id": d.next, "method": method, "params": params}
@@ -227,13 +322,23 @@ func (d *devtools) call(session, method string, params, into any) error {
 			return fmt.Errorf("%s: %w", method, err)
 		}
 		var reply struct {
-			ID     int             `json:"id"`
+			ID     int    `json:"id"`
+			Method string `json:"method"`
+			Params struct {
+				SessionID string `json:"sessionId"`
+			} `json:"params"`
 			Result json.RawMessage `json:"result"`
 			Error  *struct {
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		if json.Unmarshal(frame[:len(frame)-1], &reply) != nil || reply.ID != d.next {
+		if json.Unmarshal(frame[:len(frame)-1], &reply) != nil {
+			continue
+		}
+		if session != "" && reply.Method == "Target.detachedFromTarget" && reply.Params.SessionID == session {
+			return fmt.Errorf("%s: the target detached before it replied", method)
+		}
+		if reply.ID != d.next {
 			continue
 		}
 		if reply.Error != nil {
@@ -269,11 +374,49 @@ func (d *devtools) evaluate(session, expression string, into any) error {
 	return json.Unmarshal(reply.Result.Value, into)
 }
 
+// attachToWorker waits for the extension's service worker in a target other
+// than not, and answers that target and a session attached to it.
+func (d *devtools) attachToWorker(t *testing.T, not string) (target, session string) {
+	t.Helper()
+	id, _ := browsertabs.ExtensionID()
+	worker := "chrome-extension://" + id + "/background.js"
+	for deadline := time.Now().Add(30 * time.Second); target == "" && time.Now().Before(deadline); {
+		var targets struct {
+			TargetInfos []struct{ TargetID, Type, URL string } `json:"targetInfos"`
+		}
+		if err := d.call("", "Target.getTargets", map[string]any{}, &targets); err != nil {
+			t.Fatal(err)
+		}
+		for _, info := range targets.TargetInfos {
+			if info.Type == "service_worker" && info.URL == worker && info.TargetID != not {
+				target = info.TargetID
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if target == "" {
+		t.Fatalf("the browser ran no service worker at %s, so it did not load the extension unpacked", worker)
+	}
+	var attached struct{ SessionID string }
+	if err := d.call("", "Target.attachToTarget", map[string]any{"targetId": target, "flatten": true}, &attached); err != nil {
+		t.Fatal(err)
+	}
+	return target, attached.SessionID
+}
+
 // startBrowser starts the browser at binary headless on a scratch profile,
 // with the extension loaded unpacked from extension, the environment env, and
-// every host name but 127.0.0.1 unresolved, and answers its devtools.
+// every host name but 127.0.0.1 unresolved, and answers its devtools. The
+// profile has developer mode on, as a person's must to load the extension
+// unpacked, because a reload of an unpacked extension starts nothing without it.
 func startBrowser(t *testing.T, binary, profile, extension string, env []string) *devtools {
 	t.Helper()
+	if err := os.MkdirAll(filepath.Join(profile, "Default"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, "Default", "Preferences"), []byte(`{"extensions": {"ui": {"developer_mode": true}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	commandsRead, commands, err := os.Pipe()
 	if err != nil {
@@ -339,11 +482,18 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(scratch, "config", product, "config.toml"), config, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := browsertabs.WriteExtension(extension, false); err != nil {
+	// The browser loads a copy that an older binary wrote, in the directory that
+	// install recorded where the host reads it.
+	if _, _, err := browsertabs.WriteExtension(extension, false); err != nil {
+		t.Fatal(err)
+	}
+	olderCopy(t, extension)
+	if err := browsertabs.WriteInstallRecord(filepath.Join(scratch, "state", product, installRecordName), extension); err != nil {
 		t.Fatal(err)
 	}
 	env := append(os.Environ(), "HOME="+scratch, "XDG_CONFIG_HOME="+filepath.Join(scratch, "config"),
-		"XDG_DATA_HOME="+filepath.Join(scratch, "data"), "XDG_CACHE_HOME="+filepath.Join(scratch, "cache"))
+		"XDG_DATA_HOME="+filepath.Join(scratch, "data"), "XDG_STATE_HOME="+filepath.Join(scratch, "state"),
+		"XDG_CACHE_HOME="+filepath.Join(scratch, "cache"))
 	browser := startBrowser(t, binary, profile, extension, env)
 
 	// A browser reads the host manifest each time it starts the host, so one
@@ -360,31 +510,7 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	id, _ := browsertabs.ExtensionID()
-	worker := "chrome-extension://" + id + "/background.js"
-	var target string
-	for deadline := time.Now().Add(30 * time.Second); target == "" && time.Now().Before(deadline); {
-		var targets struct {
-			TargetInfos []struct{ TargetID, Type, URL string } `json:"targetInfos"`
-		}
-		if err := browser.call("", "Target.getTargets", map[string]any{}, &targets); err != nil {
-			t.Fatal(err)
-		}
-		for _, info := range targets.TargetInfos {
-			if info.Type == "service_worker" && info.URL == worker {
-				target = info.TargetID
-			}
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	if target == "" {
-		t.Fatalf("the browser ran no service worker at %s, so it did not load the extension unpacked", worker)
-	}
-	var attached struct{ SessionID string }
-	if err := browser.call("", "Target.attachToTarget", map[string]any{"targetId": target, "flatten": true}, &attached); err != nil {
-		t.Fatal(err)
-	}
-	session := attached.SessionID
+	target, session := browser.attachToWorker(t, "")
 
 	// Two pages land, a Reddit post is refused, and a pinned page and the blank
 	// tab are never sent. The first page is the active tab, as it is where a
@@ -434,7 +560,8 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 			TabID   int    `json:"tabId"`
 		} `json:"refused"`
 	}
-	if err := browser.evaluate(session, fmt.Sprintf("sendTabs(%d)", setup.WindowID), &sent); err != nil {
+	// The popup's press hands it the result before the extension reloads.
+	if err := browser.evaluate(session, fmt.Sprintf("new Promise((reply) => press(%d, reply))", setup.WindowID), &sent); err != nil {
 		t.Fatal(err)
 	}
 	if sent.Error != "" || sent.Landed != 2 || len(sent.Refused) != 1 || sent.Refused[0].Code != "link_not_read" ||
@@ -442,9 +569,24 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 		t.Fatalf("the button answered %s, want the two pages landed and the Reddit post refused as link_not_read", jsonOf(sent))
 	}
 
+	// The loaded copy was older than the host's, so the host brought the files
+	// on disk to its own copy, and the extension reloaded at that copy's
+	// version once the press's tabs were handled.
+	holdsThisCopy(t, extension)
+	_, session = browser.attachToWorker(t, target)
+	var version string
+	if err := browser.evaluate(session, "chrome.runtime.getManifest().version", &version); err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := browsertabs.ExtensionVersion(); version != want {
+		t.Errorf("the extension runs version %s after the press, want the host's %s", version, want)
+	}
+
 	// Closing the active tab once it landed closes the popup, so a page of the
-	// extension's own lists the refused tab. Headless Vivaldi loads no tab's
-	// page, so the outcome is read from the page's URL.
+	// extension's own lists the refused tab. The reload closed that page and
+	// cleared the tab's mark, and the version that it started opened and marked
+	// them again. Headless Vivaldi loads no tab's page, so the outcome is read
+	// from the page's URL.
 	var left struct {
 		IDs     []int  `json:"ids"`
 		Badge   string `json:"badge"`
@@ -468,6 +610,14 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 			outcome: outcome ? JSON.parse(decodeURIComponent(outcome.hash.slice(1))) : null,
 		};
 	})()`, setup.WindowID, setup.IDs["reddit"])
+	for deadline := time.Now().Add(10 * time.Second); left.Outcome == nil && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if err := browser.evaluate(session, remaining, &left); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Vivaldi clears a tab's mark once more just after the reloaded extension
+	// starts, so the mark is read again a second after the page opened.
+	time.Sleep(time.Second)
 	if err := browser.evaluate(session, remaining, &left); err != nil {
 		t.Fatal(err)
 	}

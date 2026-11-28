@@ -54,7 +54,7 @@ var rootCmd = &cobra.Command{
 // runs the browser tab button's host.
 func runBare(cmd *cobra.Command, args []string) error {
 	if startsBrowserHost(args) {
-		return runBrowserTabsHost(cmd.Context(), configPath(cmd), cmd.InOrStdin(), cmd.OutOrStdout())
+		return runBrowserTabsAsHost(cmd)
 	}
 	if len(args) > 0 {
 		return goclikit.UnknownCommand(cmd, args[0])
