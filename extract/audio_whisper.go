@@ -61,7 +61,7 @@ const AudioWhisperTimeout = 12 * time.Hour
 func AudioWhisperAt(program string) Extractor {
 	return Extractor{
 		Name: "audio-whisper", Version: WhisperVersion, MediaType: store.MemoMediaTypes[0], AlsoReads: store.MemoMediaTypes[1:],
-		Program: program, SlotGroup: SlotGroupHeavy, Timeout: AudioWhisperTimeout,
+		Program: program, SlotGroup: SlotGroupHeavy, Timeout: AudioWhisperTimeout, LabelMeaning: LabelIsSpan,
 		Extract: func(ctx context.Context, body io.Reader) (Read, error) {
 			transcript, err := Transcribe(ctx, program, body)
 			if err != nil {

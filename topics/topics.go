@@ -48,6 +48,9 @@ const (
 	Producer = "topic-splitter"
 )
 
+// A topic's parse holds its memo's units, so its labels are the memo's spans.
+func init() { extract.RegisterLabelMeaning(Producer, extract.LabelIsSpan) }
+
 // Answer is the model's answer, as prompts/topics/answer.schema.json holds
 // it. ReadAnswer decodes it.
 type Answer struct {
