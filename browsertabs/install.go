@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -19,9 +20,9 @@ import (
 //go:embed extension
 var Extension embed.FS
 
-// Browser is one Chromium-family browser, by the directory below the base
-// that holds its profiles: $XDG_CONFIG_HOME on Linux, and
-// ~/Library/Application Support on macOS.
+// Browser is one Chromium-family browser, by the directory that holds its
+// profiles: Linux below $XDG_CONFIG_HOME, and MacOS below
+// ~/Library/Application Support.
 type Browser struct {
 	Name  string
 	Linux string
@@ -37,16 +38,21 @@ var Browsers = []Browser{
 	{Name: "Microsoft Edge", Linux: "microsoft-edge", MacOS: "Microsoft Edge"},
 }
 
-// ProfileDir is the directory of b's profiles below base on goos, and "" on an
-// OS that install does not write for.
-func (b Browser) ProfileDir(base, goos string) string {
+// ProfileDir is the directory of b's profiles on goos, for a person whose home
+// is home and whose environment getenv reads: below $XDG_CONFIG_HOME, or
+// ~/.config, on Linux, and below ~/Library/Application Support on macOS.
+func (b Browser) ProfileDir(goos, home string, getenv func(string) string) (string, error) {
 	switch goos {
 	case "linux":
-		return filepath.Join(base, filepath.FromSlash(b.Linux))
+		base := getenv("XDG_CONFIG_HOME")
+		if base == "" {
+			base = filepath.Join(home, ".config")
+		}
+		return filepath.Join(base, filepath.FromSlash(b.Linux)), nil
 	case "darwin":
-		return filepath.Join(base, filepath.FromSlash(b.MacOS))
+		return filepath.Join(home, "Library", "Application Support", filepath.FromSlash(b.MacOS)), nil
 	}
-	return ""
+	return "", fmt.Errorf("the browser tab button installs on linux and darwin, not %s", goos)
 }
 
 // ManifestPath is where a browser whose profiles are in profileDir reads the
@@ -60,17 +66,11 @@ func ManifestPath(profileDir string) string {
 // public key in its manifest.json as Chromium derives it: the first 16 bytes
 // of the key's SHA-256, each hex digit written as a letter from a to p.
 func ExtensionID() (string, error) {
-	raw, err := Extension.ReadFile("extension/manifest.json")
+	key, err := extensionKey()
 	if err != nil {
 		return "", err
 	}
-	var manifest struct {
-		Key string `json:"key"`
-	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return "", fmt.Errorf("read the extension's manifest.json: %w", err)
-	}
-	der, err := base64.StdEncoding.DecodeString(manifest.Key)
+	der, err := base64.StdEncoding.DecodeString(key)
 	if err != nil || len(der) == 0 {
 		return "", fmt.Errorf("the extension's manifest.json holds no base64 key: %v", err)
 	}
@@ -86,8 +86,29 @@ func ExtensionID() (string, error) {
 	return string(id), nil
 }
 
-// HostManifest is the native messaging host's manifest, which names binary as
-// the program that the browser starts, and admits only the extension.
+// extensionKey is the public key in the extension's own manifest.json.
+func extensionKey() (string, error) {
+	raw, err := Extension.ReadFile("extension/manifest.json")
+	if err != nil {
+		return "", err
+	}
+	return manifestKey(raw)
+}
+
+// manifestKey is the key in the extension manifest raw, and "" where it holds
+// none.
+func manifestKey(raw []byte) (string, error) {
+	var manifest struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return "", fmt.Errorf("read an extension's manifest.json: %w", err)
+	}
+	return manifest.Key, nil
+}
+
+// HostManifest builds the native messaging host's manifest, which names binary
+// as the program that the browser starts, and admits only the extension.
 func HostManifest(binary string) ([]byte, error) {
 	if !filepath.IsAbs(binary) {
 		return nil, fmt.Errorf("a host manifest names its program by an absolute path, not %s", binary)
@@ -116,26 +137,173 @@ func WriteHostManifest(profileDir string, manifest []byte) (string, error) {
 	return at, os.WriteFile(at, manifest, 0o644)
 }
 
-// WriteExtension writes the extension's files into dir, replacing any that an
-// earlier install wrote there, so a browser loads them unpacked from dir.
-func WriteExtension(dir string) error {
-	if err := os.RemoveAll(dir); err != nil {
+// ExtensionFiles is the path of each of the extension's files below the
+// directory that a browser loads it from, with manifest.json first. Install
+// writes them in this order and uninstall removes them in reverse. So a run
+// that stops partway leaves a directory that the next run knows as its own.
+func ExtensionFiles() ([]string, error) {
+	files := []string{"manifest.json"}
+	err := fs.WalkDir(Extension, "extension", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || name == "extension/manifest.json" {
+			return err
+		}
+		files = append(files, strings.TrimPrefix(name, "extension/"))
+		return nil
+	})
+	return files, err
+}
+
+// ExtensionDirContents is what a directory that install or uninstall is named
+// holds.
+type ExtensionDirContents int
+
+const (
+	// HoldsNothing is a directory that is absent or empty.
+	HoldsNothing ExtensionDirContents = iota
+	// HoldsExtension is a directory whose manifest.json carries this
+	// extension's key.
+	HoldsExtension
+	// HoldsOtherFiles is a directory that holds files and no copy of this
+	// extension.
+	HoldsOtherFiles
+)
+
+// ReadExtensionDir says what dir holds.
+func ReadExtensionDir(dir string) (ExtensionDirContents, error) {
+	entries, err := os.ReadDir(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return HoldsNothing, nil
+	case err != nil:
+		return HoldsOtherFiles, err
+	case len(entries) == 0:
+		return HoldsNothing, nil
+	}
+	want, err := extensionKey()
+	if err != nil {
+		return HoldsOtherFiles, err
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return HoldsOtherFiles, nil
+	}
+	if err != nil {
+		return HoldsOtherFiles, err
+	}
+	if key, err := manifestKey(raw); err != nil || key != want {
+		return HoldsOtherFiles, nil
+	}
+	return HoldsExtension, nil
+}
+
+// WriteExtension writes the extension's files into dir, so a browser loads
+// them unpacked from there, and answers the path of each. It refuses a dir
+// that holds files and no copy of this extension, and touches no file in dir
+// but the extension's own. Each file holds its old bytes or its new ones,
+// never a part. With dryRun it answers the same and writes nothing.
+func WriteExtension(dir string, dryRun bool) ([]string, error) {
+	contents, err := ReadExtensionDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if contents == HoldsOtherFiles {
+		return nil, fmt.Errorf("%s holds files and no copy of this extension, so nothing is written there. "+
+			"Name a new or empty directory, or one that install wrote", dir)
+	}
+	files, err := ExtensionFiles()
+	if err != nil {
+		return nil, err
+	}
+	written := make([]string, 0, len(files))
+	for _, name := range files {
+		at := filepath.Join(dir, filepath.FromSlash(name))
+		if !dryRun {
+			raw, err := Extension.ReadFile("extension/" + name)
+			if err != nil {
+				return written, err
+			}
+			if err := writeWhole(at, raw); err != nil {
+				return written, err
+			}
+		}
+		written = append(written, at)
+	}
+	return written, nil
+}
+
+// RemoveExtension removes the extension's files from dir, and dir itself
+// where it holds nothing else, and answers each path it removed. It removes
+// nothing from a dir that holds no copy of this extension. kept says that dir
+// is left, holding files that install did not write. With dryRun it answers
+// the same and removes nothing.
+func RemoveExtension(dir string, dryRun bool) (removed []string, kept bool, err error) {
+	contents, err := ReadExtensionDir(dir)
+	if err != nil || contents == HoldsNothing {
+		return nil, false, err
+	}
+	if contents == HoldsOtherFiles {
+		return nil, true, nil
+	}
+	files, err := ExtensionFiles()
+	if err != nil {
+		return nil, false, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, entry := range entries {
+		if !slices.ContainsFunc(files, func(name string) bool { return strings.SplitN(name, "/", 2)[0] == entry.Name() }) {
+			kept = true
+		}
+	}
+	for i := len(files) - 1; i >= 0; i-- {
+		at := filepath.Join(dir, filepath.FromSlash(files[i]))
+		if _, err := os.Lstat(at); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if !dryRun {
+			if err := os.Remove(at); err != nil {
+				return removed, false, err
+			}
+		}
+		removed = append(removed, at)
+	}
+	if kept {
+		return removed, true, nil
+	}
+	if !dryRun {
+		if err := os.Remove(dir); err != nil {
+			return removed, false, err
+		}
+	}
+	return append(removed, dir), false, nil
+}
+
+// writeWhole writes raw to at through a temporary file beside it, so at holds
+// its old bytes or raw, never a part of raw.
+func writeWhole(at string, raw []byte) error {
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
 		return err
 	}
-	return fs.WalkDir(Extension, "extension", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		at := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(name, "extension"), "/")))
-		if entry.IsDir() {
-			return os.MkdirAll(at, 0o755)
-		}
-		raw, err := Extension.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(at, raw, 0o644)
-	})
+	tmp, err := os.CreateTemp(filepath.Dir(at), "."+filepath.Base(at)+".*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(raw)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), 0o644)
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), at)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }
 
 // RemoveHostManifest removes the host's manifest from profileDir, and says

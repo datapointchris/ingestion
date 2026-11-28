@@ -2,11 +2,9 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,7 +25,8 @@ var browserTabsCmd = &cobra.Command{
 		"workspace is sent. The CLI pushes each link through the push connector that\n" +
 		"the extension's options name, " + browsertabs.DefaultConnector + " by default, under this machine's\n" +
 		"login, so the browser holds no secret. Each tab that landed closes. Each\n" +
-		"refused tab stays open, and the popup and the tab's button say why.\n" +
+		"refused tab stays open with its reason on its button, and a page that lists\n" +
+		"every refused tab opens beside them.\n" +
 		"\n" +
 		"The browser starts `ingestion` itself as the native messaging host " + browsertabs.HostName + ",\n" +
 		"with the extension's origin as its one argument. It reads the default config\n" +
@@ -40,17 +39,17 @@ var browserTabsCmd = &cobra.Command{
 var browserTabsInstallCmd = &cobra.Command{
 	Use:   "install",
 	Short: "Declare this binary as the native messaging host of each browser, and write the extension's files",
-	Long: "Writes the host manifest " + browsertabs.HostName + ".json, which names this binary and admits\n" +
-		"only the extension, into the NativeMessagingHosts directory of each\n" +
-		"Chromium-family browser whose profile directory exists: Vivaldi, Google Chrome,\n" +
-		"Chromium, Brave and Microsoft Edge. Those directories sit below\n" +
-		"$XDG_CONFIG_HOME, or ~/.config, on Linux, and below ~/Library/Application\n" +
-		"Support on macOS. Then it writes the extension's files into --extension-dir.\n" +
+	Long: "Writes the extension's files into --extension-dir. It refuses a directory that\n" +
+		"holds other files and no copy of the extension, and replaces only the\n" +
+		"extension's own files in one that holds it. Then it writes the host manifest\n" +
+		browsertabs.HostName + ".json, which names this binary and admits only the extension, into\n" +
+		"the NativeMessagingHosts directory of each Chromium-family browser whose\n" +
+		"profile directory exists. --dry-run names each browser it finds and each\n" +
+		"path it would write.\n" +
 		"\n" +
 		"Load the extension unpacked from that directory once, at the browser's\n" +
-		"extensions page with developer mode on. A browser reads a host manifest only\n" +
-		"at startup, so restart it after the first install. Run install again after\n" +
-		"an update, then reload the extension, so its files match the binary.\n" +
+		"extensions page with developer mode on. Run install again after an update,\n" +
+		"then reload the extension there, so its files match the binary.\n" +
 		"\n" +
 		"It exits 1 where it finds no browser's profile directory, and writes nothing.",
 	Example: "  ingestion browser-tabs install\n" +
@@ -64,8 +63,9 @@ var browserTabsUninstallCmd = &cobra.Command{
 	Use:   "uninstall",
 	Short: "Remove the host manifest from each browser, and the extension's files",
 	Long: "Removes the host manifest " + browsertabs.HostName + ".json from each browser that install\n" +
-		"looks in, and the extension's files from --extension-dir. Remove the extension\n" +
-		"from the browser's extensions page too.",
+		"looks in. Then it removes the extension's own files from --extension-dir, and\n" +
+		"the directory where nothing else is left in it. Pass the --extension-dir that\n" +
+		"install was given. Remove the extension from the browser's extensions page too.",
 	Example: "  ingestion browser-tabs uninstall\n" +
 		"  ingestion browser-tabs uninstall --dry-run",
 	Args: cobra.NoArgs,
@@ -79,26 +79,6 @@ func init() {
 		browserTabsCmd.AddCommand(c)
 	}
 	rootCmd.AddCommand(browserTabsCmd)
-}
-
-// browserProfilesBase is the directory that holds each browser's profile
-// directory on this OS: $XDG_CONFIG_HOME or ~/.config on Linux, and
-// ~/Library/Application Support on macOS.
-func browserProfilesBase() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	switch runtime.GOOS {
-	case "linux":
-		if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
-			return dir, nil
-		}
-		return filepath.Join(home, ".config"), nil
-	case "darwin":
-		return filepath.Join(home, "Library", "Application Support"), nil
-	}
-	return "", fmt.Errorf("the browser tab button installs on linux and darwin, not %s", runtime.GOOS)
 }
 
 // extensionDir is --extension-dir, or $XDG_DATA_HOME/ingestion/browser-tabs-extension.
@@ -123,23 +103,34 @@ type installedBrowser struct {
 	profileDir string
 }
 
-// browsersPresent is each browser whose profile directory exists below base.
-func browsersPresent(base string) []installedBrowser {
-	var present []installedBrowser
+// browsersPresent is each browser whose profile directory exists on this
+// machine, and the profile directories that it looked for.
+func browsersPresent() (present []installedBrowser, looked []string, err error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, b := range browsertabs.Browsers {
-		dir := b.ProfileDir(base, runtime.GOOS)
+		dir, err := b.ProfileDir(runtime.GOOS, home, os.Getenv)
+		if err != nil {
+			return nil, nil, err
+		}
+		looked = append(looked, dir)
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
 			present = append(present, installedBrowser{b, dir})
 		}
 	}
-	return present
+	return present, looked, nil
 }
 
 func runBrowserTabsInstall(cmd *cobra.Command, _ []string) error {
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
-	base, err := browserProfilesBase()
+	present, looked, err := browsersPresent()
 	if err != nil {
 		return err
+	}
+	if len(present) == 0 {
+		return fmt.Errorf("found no browser's profile directory, so nothing was written. It looked for %s", strings.Join(looked, ", "))
 	}
 	extension, err := extensionDir(cmd)
 	if err != nil {
@@ -153,18 +144,17 @@ func runBrowserTabsInstall(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	present := browsersPresent(base)
-	if len(present) == 0 {
-		names := make([]string, 0, len(browsertabs.Browsers))
-		for _, b := range browsertabs.Browsers {
-			names = append(names, b.ProfileDir(base, runtime.GOOS))
-		}
-		return fmt.Errorf("found no browser's profile directory, so nothing was written. It looked for %s", strings.Join(names, ", "))
-	}
 	w := cmd.OutOrStdout()
 	verb := "wrote"
 	if dryRun {
 		verb = "would write"
+	}
+	written, err := browsertabs.WriteExtension(extension, dryRun)
+	for _, at := range written {
+		_, _ = fmt.Fprintf(w, "%s %s\n", verb, at)
+	}
+	if err != nil {
+		return fmt.Errorf("write the extension's files: %w", err)
 	}
 	for _, b := range present {
 		at := browsertabs.ManifestPath(b.profileDir)
@@ -175,24 +165,18 @@ func runBrowserTabsInstall(cmd *cobra.Command, _ []string) error {
 		}
 		_, _ = fmt.Fprintf(w, "%s %s for %s, naming %s\n", verb, at, b.Name, binary)
 	}
-	if !dryRun {
-		if err := browsertabs.WriteExtension(extension); err != nil {
-			return fmt.Errorf("write the extension's files: %w", err)
-		}
-	}
 	id, err := browsertabs.ExtensionID()
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(w, "%s the extension %s to %s\n\n", verb, id, extension)
-	_, _ = fmt.Fprintf(w, "Load it unpacked from %s at the browser's extensions page, with developer mode on.\n", extension)
-	_, _ = fmt.Fprintln(w, "Then restart each browser above, because a browser reads a host manifest only at startup.")
+	_, _ = fmt.Fprintf(w, "\nLoad the extension %s unpacked from %s at the browser's extensions page,\n", id, extension)
+	_, _ = fmt.Fprintln(w, "with developer mode on. After an update, reload it there.")
 	return nil
 }
 
 func runBrowserTabsUninstall(cmd *cobra.Command, _ []string) error {
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
-	base, err := browserProfilesBase()
+	present, _, err := browsersPresent()
 	if err != nil {
 		return err
 	}
@@ -206,7 +190,7 @@ func runBrowserTabsUninstall(cmd *cobra.Command, _ []string) error {
 		verb = "would remove"
 	}
 	removed := 0
-	for _, b := range browsersPresent(base) {
+	for _, b := range present {
 		at := browsertabs.ManifestPath(b.profileDir)
 		if _, err := os.Stat(at); err != nil {
 			continue
@@ -219,16 +203,18 @@ func runBrowserTabsUninstall(cmd *cobra.Command, _ []string) error {
 		removed++
 		_, _ = fmt.Fprintf(w, "%s %s for %s\n", verb, at, b.Name)
 	}
-	if _, err := os.Stat(extension); err == nil {
-		if !dryRun {
-			if err := os.RemoveAll(extension); err != nil {
-				return fmt.Errorf("remove the extension's files: %w", err)
-			}
-		}
+	files, kept, err := browsertabs.RemoveExtension(extension, dryRun)
+	for _, at := range files {
 		removed++
-		_, _ = fmt.Fprintf(w, "%s %s\n", verb, extension)
+		_, _ = fmt.Fprintf(w, "%s %s\n", verb, at)
 	}
-	if removed == 0 {
+	if err != nil {
+		return fmt.Errorf("remove the extension's files: %w", err)
+	}
+	if kept {
+		_, _ = fmt.Fprintf(w, "left %s, which holds files that install did not write\n", extension)
+	}
+	if removed == 0 && !kept {
 		_, _ = fmt.Fprintln(w, "found no host manifest and no extension's files to remove")
 	}
 	return nil
@@ -252,25 +238,13 @@ func runBrowserTabsHost(ctx context.Context, config string, stdin io.Reader, std
 // pushTab pushes link through connector under key, with no destination, so
 // the gates place it. A refusal from the server is a *browsertabs.Refusal.
 func pushTab(ctx context.Context, config, connector, link, key string) (string, bool, error) {
-	body, err := json.Marshal(server.PushRequest{Connector: connector, URL: link})
-	if err != nil {
-		return "", false, err
-	}
-	var answer server.PushAnswer
-	_, _, err = callJSON(ctx, config, "", call{
-		Route: server.RouteItemsPush, Target: "/api/v1/items", Body: body,
-		Header: http.Header{"Content-Type": {"application/json"}, server.IdempotencyKey: {key}},
-	}, &answer)
+	item, err := pushOne(ctx, config, "", server.PushRequest{Connector: connector, URL: link}, key)
 	var refused *refusal
 	switch {
 	case errors.As(err, &refused) && refused.Code != "":
 		return "", false, &browsertabs.Refusal{Code: refused.Code, Message: refused.Message}
 	case errors.As(err, &refused):
 		return "", false, &browsertabs.Refusal{Code: fmt.Sprintf("http_%d", refused.Status), Message: refused.Error()}
-	case err != nil:
-		return "", false, err
-	case len(answer.Items) != 1:
-		return "", false, fmt.Errorf("the push of one link answered %d items", len(answer.Items))
 	}
-	return answer.Items[0].Key, answer.Items[0].Created, nil
+	return item.Key, item.Created, err
 }

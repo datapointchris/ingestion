@@ -533,28 +533,32 @@ under the CLI's own login. So the browser holds no secret. Install it on each ma
 ingestion browser-tabs install
 ```
 
-`install` writes the host manifest `ingestion.browser_tabs.json` into the `NativeMessagingHosts`
-directory of each Chromium-family browser whose profile directory exists. It looks for Vivaldi,
-Google Chrome, Chromium, Brave and Microsoft Edge, below `$XDG_CONFIG_HOME` on Linux and below
-`~/Library/Application Support` on macOS. The manifest names the running binary and admits only
-the extension. `install` then writes the extension's files to
-`$XDG_DATA_HOME/ingestion/browser-tabs-extension`, or to `--extension-dir`. Load the extension
-unpacked from there at the browser's extensions page, such as `vivaldi://extensions`, with
-developer mode on. A browser reads a host manifest only at startup, so restart it then. The
-manifest's `key` keeps the extension's id the same on every machine. `--dry-run` prints what
-`install` would write, and `uninstall` removes the manifests and the files.
+`install` writes the extension's files to `$XDG_DATA_HOME/ingestion/browser-tabs-extension`, or
+to `--extension-dir`. It refuses a directory that holds other files and no copy of the extension.
+In one that holds the extension, it replaces only the extension's own files. Then it writes the
+host manifest into the `NativeMessagingHosts` directory of each Chromium-family browser it knows
+whose profile directory exists. Those directories sit below `$XDG_CONFIG_HOME` on Linux and below
+`~/Library/Application Support` on macOS. `ingestion browser-tabs install --dry-run` names each
+browser it finds and each path it would write. The manifest names the running binary and admits
+only the extension. Load the extension unpacked from its directory once, at the browser's
+extensions page, such as `vivaldi://extensions`, with developer mode on. Each time the browser
+starts the host, it reads the host manifest again, so no restart is needed. The extension
+manifest's `key` keeps the extension's id the same on every machine. After an update, run
+`install` again and reload the extension there. `uninstall` removes the host manifests and the
+extension's own files, and the directory where nothing else is left in it.
 
 - **The button sends the link of every open web tab in its window, in one native message.** It
   leaves out pinned tabs and tabs that are not `http` or `https`. Vivaldi keeps each tab's
   workspace in its `vivExtData`, so in Vivaldi only the active tab's workspace is sent.
 - **The browser starts `ingestion` itself, with the extension's origin as its one argument.** It
-  reads the default config file. It pushes each link through `POST /api/v1/items`, naming the
-  push connector from the extension's options, `browser-tabs` by default, and no destination. So
-  the gates place each item. The `Idempotency-Key` names the connector and the link's canonical
+  reads the default config file. It pushes each link through `POST /api/v1/items` with no
+  destination, so the gates place each item. The push names the connector from the extension's
+  options. Where the options name none, the host names its default, `browser-tabs`. The `Idempotency-Key` names the connector and the link's canonical
   URL, so a tab sent again answers its first landing.
-- **Each tab that landed closes, and each refused tab stays open.** The popup lists each refused
-  tab with the route's code and message, such as `link_not_read` for a Reddit post. The tab's
-  button shows `!`, with the reason as its title.
+- **Each tab that landed closes, and each refused tab stays open.** Closing the active tab closes
+  the popup, so a page of the extension's own opens and lists each refused tab. Each one carries
+  the route's code and message, such as `link_not_read` for a Reddit post. The tab's button
+  shows `!`, with the reason as its title.
 - **When the service gives no answer, the host pushes no later tab.** That tab reads `push_failed`
   and each later one `not_sent`, and all of them stay open, so pressing the button again sends
   them.

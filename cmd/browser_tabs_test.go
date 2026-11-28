@@ -74,11 +74,13 @@ func hostAnswer(t *testing.T, config string, req browsertabs.Request) browsertab
 
 // The host lands each web page's link through the push route and answers a
 // refusal for each link that the route refuses, in the message's order. A
-// second tab of the same page lands on the first one's item.
+// second tab of the same page lands on the first one's item. A message that
+// names no connector, as the extension sends until its options name one,
+// pushes through the host's default.
 func TestTheBrowserHostPushesEachTabAndAnswersEachRefusal(t *testing.T) {
 	p := newBrowserTabsPipeline(t)
 	page := "https://example.com/an-article"
-	answer := hostAnswer(t, p.config, browsertabs.Request{Connector: browsertabs.DefaultConnector, URLs: []string{
+	answer := hostAnswer(t, p.config, browsertabs.Request{URLs: []string{
 		page, page + "?utm_source=newsletter", "https://www.reddit.com/r/golang/comments/aq7ggd/a_post/", "ftp://example.com/a",
 	}})
 	outcomes := make([]string, 0, len(answer.Tabs))
@@ -102,20 +104,39 @@ func TestTheBrowserHostPushesEachTabAndAnswersEachRefusal(t *testing.T) {
 // install declares the host in each browser whose profile directory exists,
 // naming this binary and admitting only the extension, and writes the
 // extension's files. --dry-run writes nothing, and uninstall removes both.
+// A directory that --extension-dir names, such as a folder of other unpacked
+// extensions, keeps every file that install did not write.
 func TestInstallDeclaresTheHostInEachBrowserPresentAndUninstallRemovesIt(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
-	base, err := browserProfilesBase()
-	if err != nil {
-		t.Fatal(err)
+	profileDir := func(b browsertabs.Browser) string {
+		t.Helper()
+		dir, err := b.ProfileDir(runtime.GOOS, home, os.Getenv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir
 	}
 	present := []browsertabs.Browser{browsertabs.Browsers[0], browsertabs.Browsers[2]}
 	for _, b := range present {
-		if err := os.MkdirAll(b.ProfileDir(base, runtime.GOOS), 0o755); err != nil {
+		if err := os.MkdirAll(profileDir(b), 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	others := filepath.Join(home, "extensions")
+	if err := os.MkdirAll(others, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(others, "notes.txt"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runCLI(t, "browser-tabs", "install", "--extension-dir", others); err == nil {
+		t.Error("install into a directory of other files succeeded, want a refusal")
+	}
+	if entries, _ := os.ReadDir(others); len(entries) != 1 {
+		t.Errorf("install into a directory of other files left %d entries in it, want notes.txt alone", len(entries))
 	}
 	extension := filepath.Join(home, "data", "ingestion", "browser-tabs-extension")
 	if _, err := runCLI(t, "browser-tabs", "install", "--dry-run"); err != nil {
@@ -130,7 +151,7 @@ func TestInstallDeclaresTheHostInEachBrowserPresentAndUninstallRemovesIt(t *test
 	binary, _ := os.Executable()
 	id, _ := browsertabs.ExtensionID()
 	for _, b := range browsertabs.Browsers {
-		raw, err := os.ReadFile(browsertabs.ManifestPath(b.ProfileDir(base, runtime.GOOS)))
+		raw, err := os.ReadFile(browsertabs.ManifestPath(profileDir(b)))
 		if !slices.Contains(present, b) {
 			if !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("install wrote a host manifest for %s, whose profile directory is absent", b.Name)
@@ -153,12 +174,26 @@ func TestInstallDeclaresTheHostInEachBrowserPresentAndUninstallRemovesIt(t *test
 		t.Fatal(err)
 	}
 	for _, b := range present {
-		if _, err := os.Stat(browsertabs.ManifestPath(b.ProfileDir(base, runtime.GOOS))); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(browsertabs.ManifestPath(profileDir(b))); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("uninstall left %s's host manifest: %v", b.Name, err)
 		}
 	}
 	if _, err := os.Stat(extension); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("uninstall left the extension's directory: %v", err)
+	}
+
+	beside := filepath.Join(others, "ingestion")
+	if _, err := runCLI(t, "browser-tabs", "install", "--extension-dir", beside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(beside, "notes.txt"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runCLI(t, "browser-tabs", "uninstall", "--extension-dir", beside); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(beside); len(entries) != 1 || entries[0].Name() != "notes.txt" {
+		t.Errorf("uninstall left %v in the extension's directory, want notes.txt alone", entries)
 	}
 }
 
@@ -276,8 +311,9 @@ func startBrowser(t *testing.T, binary, profile, extension string, env []string)
 // The tab button's handler, run in a headless browser on a scratch profile,
 // sends each open web tab's link to ingestion through the CLI as its native
 // messaging host. Each tab that landed closes. A refused tab stays open with
-// its reason on its button. A pinned tab, a tab that is not a web page and a
-// tab of another Vivaldi workspace are never sent.
+// its reason on its button, and a page of the extension's own lists it. A
+// pinned tab, a tab that is not a web page and a tab of another Vivaldi
+// workspace are never sent.
 func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 	binary := os.Getenv(browserEnv)
 	if binary == "" {
@@ -303,6 +339,15 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(scratch, "config", product, "config.toml"), config, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := browsertabs.WriteExtension(extension, false); err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), "HOME="+scratch, "XDG_CONFIG_HOME="+filepath.Join(scratch, "config"),
+		"XDG_DATA_HOME="+filepath.Join(scratch, "data"), "XDG_CACHE_HOME="+filepath.Join(scratch, "cache"))
+	browser := startBrowser(t, binary, profile, extension, env)
+
+	// A browser reads the host manifest each time it starts the host, so one
+	// written after the browser started needs no restart.
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -314,12 +359,6 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 	if _, err := browsertabs.WriteHostManifest(profile, manifest); err != nil {
 		t.Fatal(err)
 	}
-	if err := browsertabs.WriteExtension(extension); err != nil {
-		t.Fatal(err)
-	}
-	env := append(os.Environ(), "HOME="+scratch, "XDG_CONFIG_HOME="+filepath.Join(scratch, "config"),
-		"XDG_DATA_HOME="+filepath.Join(scratch, "data"), "XDG_CACHE_HOME="+filepath.Join(scratch, "cache"))
-	browser := startBrowser(t, binary, profile, extension, env)
 
 	id, _ := browsertabs.ExtensionID()
 	worker := "chrome-extension://" + id + "/background.js"
@@ -348,12 +387,13 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 	session := attached.SessionID
 
 	// Two pages land, a Reddit post is refused, and a pinned page and the blank
-	// tab are never sent.
+	// tab are never sent. The first page is the active tab, as it is where a
+	// person presses the button while reading a page that they send.
 	opened := fmt.Sprintf(`(async () => {
 		const [blank] = await chrome.tabs.query({});
-		const open = (url) => chrome.tabs.create({windowId: blank.windowId, url, active: false});
+		const open = (url, active = false) => chrome.tabs.create({windowId: blank.windowId, url, active});
 		const tabs = {
-			first: await open(%[1]q), second: await open(%[2]q), pinned: await open(%[3]q),
+			first: await open(%[1]q, true), second: await open(%[2]q), pinned: await open(%[3]q),
 			reddit: await open("https://www.reddit.com/r/golang/comments/aq7ggd/a_post/"),
 		};
 		await chrome.tabs.update(tabs.pinned.id, {pinned: true});
@@ -389,8 +429,9 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 		Landed  int    `json:"landed"`
 		Error   string `json:"error"`
 		Refused []struct {
-			Code  string `json:"code"`
-			TabID int    `json:"tabId"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			TabID   int    `json:"tabId"`
 		} `json:"refused"`
 	}
 	if err := browser.evaluate(session, fmt.Sprintf("sendTabs(%d)", setup.WindowID), &sent); err != nil {
@@ -401,16 +442,32 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 		t.Fatalf("the button answered %s, want the two pages landed and the Reddit post refused as link_not_read", jsonOf(sent))
 	}
 
+	// Closing the active tab once it landed closes the popup, so a page of the
+	// extension's own lists the refused tab. Headless Vivaldi loads no tab's
+	// page, so the outcome is read from the page's URL.
 	var left struct {
-		IDs   []int  `json:"ids"`
-		Badge string `json:"badge"`
-		Title string `json:"title"`
+		IDs     []int  `json:"ids"`
+		Badge   string `json:"badge"`
+		Title   string `json:"title"`
+		Outcome *struct {
+			Landed  int `json:"landed"`
+			Refused []struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"refused"`
+		} `json:"outcome"`
 	}
-	remaining := fmt.Sprintf(`(async () => ({
-		ids: (await chrome.tabs.query({windowId: %d})).map((tab) => tab.id),
-		badge: await chrome.action.getBadgeText({tabId: %d}),
-		title: await chrome.action.getTitle({tabId: %[2]d}),
-	}))()`, setup.WindowID, setup.IDs["reddit"])
+	remaining := fmt.Sprintf(`(async () => {
+		const tabs = await chrome.tabs.query({windowId: %d});
+		const outcome = tabs.map((tab) => new URL(tab.url || tab.pendingUrl || "about:blank"))
+			.find((url) => url.href.startsWith(chrome.runtime.getURL("outcome.html")));
+		return {
+			ids: tabs.map((tab) => tab.id),
+			badge: await chrome.action.getBadgeText({tabId: %d}),
+			title: await chrome.action.getTitle({tabId: %[2]d}),
+			outcome: outcome ? JSON.parse(decodeURIComponent(outcome.hash.slice(1))) : null,
+		};
+	})()`, setup.WindowID, setup.IDs["reddit"])
 	if err := browser.evaluate(session, remaining, &left); err != nil {
 		t.Fatal(err)
 	}
@@ -420,8 +477,13 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 			t.Errorf("the %s tab closed is %t, want %t", name, closed, want)
 		}
 	}
-	if left.Badge != "!" || !strings.Contains(left.Title, "no extractor of this build reads a reddit link") {
-		t.Errorf("the refused tab's button reads %q titled %q, want ! and the route's reason", left.Badge, left.Title)
+	reason := sent.Refused[0].Message
+	if left.Badge != "!" || reason == "" || !strings.Contains(left.Title, reason) {
+		t.Errorf("the refused tab's button reads %q titled %q, want ! and the route's reason %q", left.Badge, left.Title, reason)
+	}
+	if left.Outcome == nil || left.Outcome.Landed != 2 || len(left.Outcome.Refused) != 1 ||
+		left.Outcome.Refused[0].Code != "link_not_read" || left.Outcome.Refused[0].Message != reason {
+		t.Errorf("the outcome page opened on %s, want the two landed and the Reddit post refused with its reason", jsonOf(left.Outcome))
 	}
 	for _, path := range []string{"/first", "/second"} {
 		if n := p.count(t, `SELECT count(*) FROM sightings s JOIN items i ON i.key = s.item_key WHERE s.connector = 'browser-tabs' AND i.url = ?`,

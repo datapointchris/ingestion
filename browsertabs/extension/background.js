@@ -1,7 +1,7 @@
 // The native messaging host that `ingestion browser-tabs install` declares,
-// and the push connector that a send names where the options name none.
+// and the version of its answer's schema that this extension reads.
 const HOST = "ingestion.browser_tabs";
-const DEFAULT_CONNECTOR = "browser-tabs";
+const ANSWER_SCHEMA_VERSION = 1;
 
 // workspaceOf is the id of the Vivaldi workspace that tab sits in, from the
 // JSON in its vivExtData, and null in a browser that keeps no workspaces.
@@ -38,22 +38,31 @@ function tabsToSend(tabs) {
 // sendTabs sends the link of each tab that tabsToSend keeps in the window
 // windowId, or in the last focused window, to the host in one message. It
 // closes each tab whose link landed, and marks each refused tab's button with
-// the reason. It answers how many landed, and each refused tab with its
-// reason, or an error where nothing was sent.
+// the reason. Where any tab was refused, it opens a page that lists each one.
+// It answers how many landed, and each refused tab with its reason, or an
+// error where nothing was sent.
 async function sendTabs(windowId) {
   const tabs = await chrome.tabs.query(windowId === undefined ? {lastFocusedWindow: true} : {windowId});
   const sent = tabsToSend(tabs);
   if (sent.length === 0) {
     return {landed: 0, refused: []};
   }
-  const {connector} = await chrome.storage.local.get({connector: DEFAULT_CONNECTOR});
+  // The host pushes through its own default connector where the options name none.
+  const {connector} = await chrome.storage.local.get("connector");
+  const message = {urls: sent.map(linkOf)};
+  if (connector) {
+    message.connector = connector;
+  }
   let answer;
   try {
-    answer = await chrome.runtime.sendNativeMessage(HOST, {connector, urls: sent.map(linkOf)});
+    answer = await chrome.runtime.sendNativeMessage(HOST, message);
   } catch (err) {
+    return {error: `The ingestion CLI did not answer as ${HOST}: ${err.message}. Run \`ingestion browser-tabs install\`.`};
+  }
+  if (answer.schema_version !== ANSWER_SCHEMA_VERSION) {
     return {
-      error: `The ingestion CLI did not answer as ${HOST}: ${err.message}. ` +
-        "Run `ingestion browser-tabs install`, then restart the browser.",
+      error: `The ingestion CLI answers in schema version ${answer.schema_version}, and this extension reads ` +
+        `${ANSWER_SCHEMA_VERSION}. Run \`ingestion browser-tabs install\`, then reload the extension.`,
     };
   }
   if (answer.error) {
@@ -80,7 +89,13 @@ async function sendTabs(windowId) {
     await chrome.action.setBadgeText({tabId: tab.tabId, text: "!"});
     await chrome.action.setTitle({tabId: tab.tabId, title: `Not sent to ingestion: ${tab.message}`});
   }
-  return {landed: landed.length, refused};
+  const result = {landed: landed.length, refused};
+  // A change of the active tab closes the popup, so a page of its own lists
+  // each refused tab.
+  if (refused.length > 0) {
+    await chrome.tabs.create({windowId: tabs[0].windowId, url: `outcome.html#${encodeURIComponent(JSON.stringify(result))}`});
+  }
+  return result;
 }
 
 // The popup asks for a send of its own window's tabs, and shows the answer.

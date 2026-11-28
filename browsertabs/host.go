@@ -24,8 +24,8 @@ import (
 // the host manifest that install writes.
 const HostName = "ingestion.browser_tabs"
 
-// DefaultConnector is the push connector that the extension names where its
-// options name none.
+// DefaultConnector is the push connector that the host pushes through where
+// the message names none, as the extension sends it until its options name one.
 const DefaultConnector = "browser-tabs"
 
 // The largest messages that a Chromium browser passes: 64 MiB to a host, and
@@ -59,7 +59,7 @@ const (
 // Request is the one native message that the extension sends:
 // schemas/browser-tabs-request.schema.json.
 type Request struct {
-	Connector string   `json:"connector"`
+	Connector string   `json:"connector,omitempty"`
 	URLs      []string `json:"urls"`
 }
 
@@ -109,13 +109,17 @@ func IsOrigin(arg string) bool {
 }
 
 // Serve reads one native message from in, pushes each link that it names in
-// order, and writes one answer to out. Once a push fails other than by the
-// route's refusal, it pushes no later link, because each would fail alike.
-// A message that it cannot read is answered with its error and no tab.
+// order, through DefaultConnector where it names no connector, and writes one
+// answer to out. Once a push fails other than by the route's refusal, it
+// pushes no later link, because each would fail alike. A message that it
+// cannot read is answered with its error and no tab.
 func Serve(ctx context.Context, in io.Reader, out io.Writer, push Pusher) error {
 	var req Request
 	if err := readRequest(in, &req); err != nil {
 		return WriteMessage(out, Answer{SchemaVersion: AnswerSchemaVersion, Error: err.Error(), Tabs: []Tab{}})
+	}
+	if req.Connector == "" {
+		req.Connector = DefaultConnector
 	}
 	answer := Answer{SchemaVersion: AnswerSchemaVersion, Tabs: make([]Tab, 0, len(req.URLs))}
 	var failed error
@@ -158,7 +162,9 @@ func readRequest(in io.Reader, req *Request) error {
 		return fmt.Errorf("the message is not JSON: %w", err)
 	}
 	if problems := schemas.Problems(schema, doc); len(problems) > 0 {
-		return fmt.Errorf("the message does not hold to browser-tabs-request.schema.json: %s", strings.Join(problems, "; "))
+		return fmt.Errorf("the message does not hold to this binary's browser-tabs-request.schema.json: %s. "+
+			"Run `ingestion browser-tabs install`, then reload the extension, so its files match this binary",
+			strings.Join(problems, "; "))
 	}
 	return json.Unmarshal(raw, req)
 }

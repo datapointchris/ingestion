@@ -5,9 +5,9 @@
   "description": "The one native message that the extension sends ingestion, which the browser starts as its native messaging host. It names the link of each web tab to push.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["connector", "urls"],
+  "required": ["urls"],
   "properties": {
-    "connector": {"description": "The push connector that each link lands through.", "type": "string", "minLength": 1},
+    "connector": {"description": "The push connector that each link lands through. Where it is absent, the host pushes through its default, browser-tabs.", "type": "string", "minLength": 1},
     "urls": {"description": "The link of each tab, in the order of the tabs.", "type": "array", "items": {"type": "string"}}
   }
 }
