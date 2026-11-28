@@ -210,7 +210,7 @@ func runTUICommand(cmd *cobra.Command, _ []string) error {
 }
 
 // onTerminal says a person holds the keyboard and reads the screen, which the program needs.
-func onTerminal() bool {
+var onTerminal = func() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
@@ -231,19 +231,9 @@ func printTUITab(ctx context.Context, out io.Writer, o tuiOptions) error {
 // runTUI runs the tabs until the person quits, then waits for every decision a key sent, so
 // quitting never leaves one unsent. Each that did not land is part of the command's error.
 func runTUI(ctx context.Context, stderr io.Writer, o tuiOptions) error {
-	var opened []gotermboard.Tab
-	var boards []tuiBoard
-	for _, tab := range tuiTabList() {
-		board := tab.open(ctx, o)
-		boards = append(boards, board)
-		opened = append(opened, gotermboard.Tab{Name: tab.name, Board: board})
-	}
-	tabs, err := gotermboard.NewTabs(opened, gotermstyle.PaletteFor(os.Stdout), o.view)
+	tabs, boards, err := openTUITabs(ctx, o, gotermstyle.PaletteFor(os.Stdout))
 	if err != nil {
 		return err
-	}
-	if dir := goclilogin.StateDir(product); dir != "" {
-		tabs.RemembersDisplayIn(filepath.Join(dir, "tui-display.json"))
 	}
 	_, err = tea.NewProgram(tabs).Run()
 	errs := []error{err}
@@ -260,6 +250,26 @@ func runTUI(ctx context.Context, stderr io.Writer, o tuiOptions) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// openTUITabs is the program of every tab, opening on the one o.view names and keeping its
+// display under the login's state directory, with each tab's board.
+func openTUITabs(ctx context.Context, o tuiOptions, pal gotermstyle.Palette) (*gotermboard.Tabs, []tuiBoard, error) {
+	var opened []gotermboard.Tab
+	var boards []tuiBoard
+	for _, tab := range tuiTabList() {
+		board := tab.open(ctx, o)
+		boards = append(boards, board)
+		opened = append(opened, gotermboard.Tab{Name: tab.name, Board: board})
+	}
+	tabs, err := gotermboard.NewTabs(opened, pal, o.view)
+	if err != nil {
+		return nil, nil, err
+	}
+	if dir := goclilogin.StateDir(product); dir != "" {
+		tabs.RemembersDisplayIn(filepath.Join(dir, "tui-display.json"))
+	}
+	return tabs, boards, nil
 }
 
 // reviewTab is the review board, printed as gotermboard prints any tab.

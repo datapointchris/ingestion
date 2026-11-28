@@ -14,11 +14,15 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/datapointchris/gotermboard"
+	"github.com/datapointchris/gotermboard/floortest"
 	"github.com/datapointchris/gotermstyle"
+	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
+	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/qualitygate"
+	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/scan"
 	"github.com/datapointchris/ingestion/server"
@@ -198,5 +202,89 @@ func TestTheReviewTabShowsTheGatesAnswerAndDecidesByKey(t *testing.T) {
 	}
 	if left := board.Snapshot(time.Now()).Items; len(left) != 0 {
 		t.Errorf("after both decisions the tab still lists %s", jsonOf(left))
+	}
+}
+
+// ingestion tui's own tabs, with an unparsable save waiting in review, keep the keys every board
+// shares.
+func TestTheTUIMeetsTheFloor(t *testing.T) {
+	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
+	if _, err := p.lander.Land(t.Context(), landing.Arrival{
+		Connector: "reddit-exports", Zone: store.Outside, MediaType: redditexport.MediaTypeSave, Body: strings.NewReader("not a save"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p.parse(t, extract.Builtin())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	tabs, _, err := openTUITabs(t.Context(), tuiOptions{config: p.config}, gotermstyle.NewPalette(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tabs.Update(tea.WindowSizeMsg{Width: onceDefaultWidth, Height: onceDefaultHeight})
+	settle(tabs, tabs.Init())
+	floortest.Check(t, tabs, floortest.Has{Views: true, List: true})
+}
+
+// Bare ingestion opens the board where a person holds the terminal, and prints its help anywhere
+// else, so an agent or a script sees no change.
+func TestBareCommandOpensTheBoardOnATerminalAndPrintsHelpWithout(t *testing.T) {
+	heldTerminal, heldRun := onTerminal, tuiCmd.RunE
+	t.Cleanup(func() { onTerminal, tuiCmd.RunE = heldTerminal, heldRun })
+	for _, terminal := range []bool{true, false} {
+		onTerminal = func() bool { return terminal }
+		opened := false
+		tuiCmd.RunE = func(*cobra.Command, []string) error {
+			opened = true
+			return nil
+		}
+		out, err := runCLI(t, []string{}...)
+		if err != nil {
+			t.Fatalf("bare ingestion with a terminal %t: %v", terminal, err)
+		}
+		if helped := strings.Contains(out, "ingestion takes in items from outside sources"); opened != terminal || helped == terminal {
+			t.Errorf("bare ingestion with a terminal %t opened the board %t and printed its help %t", terminal, opened, helped)
+		}
+	}
+}
+
+// settle runs cmd and what the messages it yields start, a few rounds deep, feeding each message
+// to model. Every read here is local, so a command still waiting after 500ms is a clock or a
+// watch, and is dropped.
+func settle(model tea.Model, cmd tea.Cmd) {
+	pending := []tea.Cmd{cmd}
+	for range 4 {
+		var msgs []tea.Msg
+		for len(pending) > 0 {
+			results := make(chan tea.Msg, len(pending))
+			for _, c := range pending {
+				if c == nil {
+					results <- nil
+					continue
+				}
+				go func() { results <- c() }()
+			}
+			waiting, deadline := len(pending), time.After(500*time.Millisecond)
+			pending = nil
+		collect:
+			for range waiting {
+				select {
+				case msg := <-results:
+					if batch, ok := msg.(tea.BatchMsg); ok {
+						pending = append(pending, batch...)
+					} else if msg != nil {
+						msgs = append(msgs, msg)
+					}
+				case <-deadline:
+					break collect
+				}
+			}
+		}
+		if len(msgs) == 0 {
+			return
+		}
+		for _, msg := range msgs {
+			_, next := model.Update(msg)
+			pending = append(pending, next)
+		}
 	}
 }
