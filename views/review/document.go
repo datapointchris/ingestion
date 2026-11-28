@@ -18,7 +18,6 @@ import (
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
-	"github.com/datapointchris/ingestion/topics"
 )
 
 // document is the item's reading pane as markdown: its title, URL and where it came from, the
@@ -263,35 +262,15 @@ func findingsSection(p server.ParseAnswer) string {
 // backtick in it is escaped, so a reader finds unit n by its marker alone.
 func unitMarker(n int) string { return "`" + strconv.Itoa(n) + "`" }
 
-// How a parse's labels read, by the extractor that wrote them.
-const (
-	// labelHeadsUnit is a label that titles its unit, such as a page's printed label, a comment's
-	// author or a video's chapter. Each unit opens a heading of its own, labeled or not.
-	labelHeadsUnit = iota
-	// labelTimesUnit is a memo's span, which opens its unit's text, so a transcript reads on.
-	labelTimesUnit
-	// labelKindsUnit is the kind of block that article-trafilatura read the unit from.
-	labelKindsUnit
-)
-
-func labelReading(extractor string) int {
-	switch extractor {
-	case extract.ArticleTrafilatura.Name:
-		return labelKindsUnit
-	case extract.AudioWhisper.Name, topics.Producer:
-		return labelTimesUnit
-	}
-	return labelHeadsUnit
-}
-
-// unitsText is the parse's units as markdown, each opened by its marker. A heading under Text sits
-// at level 3 and its own headings below it. A list item or table row joins the one before it.
+// unitsText is the parse's units as markdown, each opened by its marker and drawn as its producer
+// declares its labels. A heading under Text sits at level 3 and its own headings below it. A list
+// item or table row joins the one before it.
 func unitsText(p server.ParseAnswer) string {
-	reading := labelReading(p.Extractor)
+	meaning := extract.LabelMeaningOf(p.Extractor)
 	var d strings.Builder
 	previous := ""
 	for _, u := range p.Units {
-		block, kind := unitBlock(reading, u)
+		block, kind := unitBlock(meaning, u)
 		switch {
 		case d.Len() == 0:
 		case kind != previous:
@@ -309,21 +288,22 @@ func unitsText(p server.ParseAnswer) string {
 	return markdown.NestHeadings(d.String(), 3)
 }
 
-// unitBlock is u as markdown under reading, and the kind of block it drew. Its text is drawn
+// unitBlock is u as markdown, and the kind of block it drew. A title opens a heading of its own,
+// labeled or not, and a span opens the unit's text, so a transcript reads on. Its text is drawn
 // literally, except a code block's, which a fence holds.
-func unitBlock(reading int, u store.Unit) (string, string) {
+func unitBlock(meaning extract.LabelMeaning, u store.Unit) (string, string) {
 	marker := unitMarker(u.N)
 	label := ""
 	if u.Label != nil {
 		label = literalLine(*u.Label)
 	}
-	switch reading {
-	case labelHeadsUnit:
+	switch meaning {
+	case extract.LabelIsTitle:
 		if label != "" {
 			marker += " · " + label
 		}
 		return "# " + marker + "\n\n" + literalBlock(u.Text), extract.BlockHeading
-	case labelTimesUnit:
+	case extract.LabelIsSpan:
 		if label != "" {
 			marker += " *" + label + "*"
 		}

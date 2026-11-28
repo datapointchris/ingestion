@@ -14,8 +14,7 @@ const TrafilaturaVersion = "2.4.0"
 const MediaTypeHTML = "text/html"
 
 // ArticleTrafilatura reads a web page's main text with trafilatura, one unit
-// per block of trafilatura's XML in the page's order: each heading,
-// paragraph, list item, table row, quote and code block, labeled with its
+// per block of trafilatura's XML in the page's order, labeled with the block's
 // kind as ReadArticleLabel reads it. A code block stays whole. It keeps the
 // page's tables and leaves out its comment section. It runs in no slot group,
 // so a page never waits behind a book or a memo.
@@ -27,6 +26,7 @@ const MediaTypeHTML = "text/html"
 var ArticleTrafilatura = func() Extractor {
 	e := Program("article-trafilatura", "2+trafilatura-"+TrafilaturaVersion+"-"+TrafilaturaPins, MediaTypeHTML, ProgramDir+"/article-trafilatura")
 	e.FetchesPage = true
+	e.LabelMeaning = LabelIsKind
 	return e
 }()
 

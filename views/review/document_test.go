@@ -79,7 +79,7 @@ func labeled(labels ...string) []store.Unit {
 // list item and table row flows under it with no heading of its own. Its code draws as one fenced
 // block, which a run of backticks in the code cannot close. A scan finding names its unit by the
 // marker that opens the unit in the text. A PDF's pages, which its extractor labels by their
-// printed labels, still open a heading each, and a memo's spans open their text.
+// printed labels, open a heading each, and a memo's spans open their text.
 func TestACardDrawsEachUnitAsItsExtractorLabelsIt(t *testing.T) {
 	code := "run(\"```\")\n````\n    return bed"
 	page := labeled("heading 2", "paragraph", "list item", "list item", "table row", "table row", "code python", "quote", "paragraph")
