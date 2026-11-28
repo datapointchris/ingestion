@@ -467,15 +467,21 @@ func (h connectorHandlers) run(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if !made {
-				status = http.StatusOK
-			}
 			answer.TaskID = &task.ID
-			cur, _, err := tx.Cursor(r.Context(), c.Name)
-			if err != nil {
-				return err
+			if made {
+				due, err := connectors.PolledNow(r.Context(), tx, c)
+				if err != nil {
+					return err
+				}
+				answer.DueAt = store.Stamp(due)
+			} else {
+				status = http.StatusOK
+				cur, _, err := tx.Cursor(r.Context(), c.Name)
+				if err != nil {
+					return err
+				}
+				answer.DueAt = cur.DueAt
 			}
-			answer.DueAt = cur.DueAt
 		} else {
 			due, err := connectors.DueNow(r.Context(), tx, c)
 			if err != nil {

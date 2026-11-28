@@ -127,6 +127,16 @@ func TestADropRetriedUnderItsKeyLandsOnceAndAFirstFillOrAHoldHoldsAcrossARestart
 	if status != http.StatusOK || json.Unmarshal(raw, &again) != nil || again.TaskID == nil || *again.TaskID != *run.TaskID {
 		t.Errorf("a run while the poll is in flight answered %d %s, want 200 naming task %s", status, raw, *run.TaskID)
 	}
+	status, raw = send(http.MethodGet, "/api/v1/connectors", nil, "")
+	var listed server.ConnectorsAnswer
+	if status != http.StatusOK || json.Unmarshal(raw, &listed) != nil {
+		t.Fatalf("listing the connectors answered %d %s", status, raw)
+	}
+	for _, c := range listed.Connectors {
+		if c.Name == "feeds" && (c.LastRunTS == nil || c.DueAt != run.DueAt) {
+			t.Errorf("feeds after its run lists last_run_ts %v and due_at %s, want its run and due_at %s", c.LastRunTS, c.DueAt, run.DueAt)
+		}
+	}
 
 	var items []string
 	for _, answer := range [][]byte{first, second} {

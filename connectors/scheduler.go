@@ -260,6 +260,27 @@ func DueNow(ctx context.Context, tx *store.Tx, c Connector) (time.Time, error) {
 	return tx.Now(), putCursor(ctx, tx, c, cur)
 }
 
+// PolledNow records a poll task made outside the scheduler as c's run, as the
+// scheduler records its own: last_run_ts at the write's time, and due at the
+// schedule's next time after it. It answers that due time.
+func PolledNow(ctx context.Context, tx *store.Tx, c Connector) (time.Time, error) {
+	cur, ok, err := tx.Cursor(ctx, c.Name)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !ok {
+		return time.Time{}, fmt.Errorf("connector %s: %w", c.Name, store.ErrNoCursor)
+	}
+	ran := store.Stamp(tx.Now())
+	cur.LastRunTS = &ran
+	due, err := NextDue(c, cur)
+	if err != nil {
+		return time.Time{}, err
+	}
+	cur.DueAt = store.Stamp(due)
+	return due, putCursor(ctx, tx, c, cur)
+}
+
 func earliest(a, b time.Time) time.Time {
 	if b.Before(a) {
 		return b

@@ -406,8 +406,8 @@ newest task past its parse failed.
 
 - **The service schedules each connector.** A poll or a folder is due at its schedule's next time.
   A drop or a push is due its `due_interval` after its last delivery, and reads overdue once that
-  passes with nothing delivered. `ingestion connectors run <name>` makes a poll or a folder due
-  now.
+  passes with nothing delivered. `ingestion connectors run <name>` makes a poll's task now, and
+  records it as the poll's last run, as a scheduled run is recorded. It makes a folder due now.
 - **A failed run is kept and tried again sooner.** The cursor keeps the error, its time, and the
   runs that failed in a row. The next try waits 5 minutes, doubling after each failure, and comes
   no later than the schedule's next time. `list` marks the failures in DUE, and `show` prints the
