@@ -540,13 +540,15 @@ ingestion browser-tabs install
 to `--extension-dir`. It refuses a directory that holds other files and no copy of the extension.
 In one that holds the extension, it replaces only the extension's own files. It records the
 directory in `$XDG_STATE_HOME/ingestion/browser-tabs-install.json`. Without `--extension-dir`, a
-later `install` or `uninstall` takes the recorded directory. Then `install` writes the host
+later `install` or `uninstall` takes the recorded directory, else the default one. Its first line
+says which. Then `install` writes the host
 manifest into the `NativeMessagingHosts` directory of each Chromium-family browser it knows whose
 profile directory exists. Those directories sit below `$XDG_CONFIG_HOME` on Linux and below
 `~/Library/Application Support` on macOS. `ingestion browser-tabs install --dry-run` names each
 browser it finds and each path it would write. The manifest names the running binary and admits
 only the extension. Load the extension unpacked from its directory once, at the browser's
-extensions page, such as `vivaldi://extensions`, with developer mode on. Each time the browser
+extensions page, such as `vivaldi://extensions`, and keep developer mode on. The extension reloads
+itself after an update, and with developer mode off that reload starts nothing. Each time the browser
 starts the host, it reads the host manifest again, so no restart is needed. The extension
 manifest's `key` keeps the extension's id the same on every machine. `uninstall` removes the host
 manifests, the extension's own files, the directory where nothing else is left in it, and the
@@ -557,16 +559,24 @@ record.
   directory that install recorded, or in the default one where install recorded none. It writes
   only into a directory that holds the extension. The host writes `manifest.json` last. So the
   version on disk changes once every other file is in place.
-- **The extension reloads itself at the host's version.** The host's answer names its copy's
-  version. Where the running extension's version differs, the extension handles the press's tabs
-  first. Then it calls `chrome.runtime.reload()`. That reload closes the extension's own pages and
-  clears each tab's mark. So the extension first keeps the open outcome pages and the marks in its
-  local storage. The version that the reload starts opens and marks them again. A reload is due
-  once for each version. Where the browser loads the extension from another directory, the next
-  press shows a notice instead of reloading again.
-- **The extension's version changes whenever its files do.** A test derives the version from the
-  SHA-256 of every file, reading the version itself as empty. The test fails until `manifest.json`
-  names the derived version. Its message gives the value to set.
+- **When a later release drops a file, the next refresh removes it.** Each write lists the files
+  it wrote in `.written-by-ingestion.json`. The next binary removes each listed file that its own
+  copy dropped, then rewrites the list. `uninstall` removes every listed file.
+- **The extension reloads itself at the version on disk.** The host's answer names the version in
+  the directory's `manifest.json` once its refresh ends. Where the running extension's version
+  differs, the extension handles the press's tabs first. Then it calls `chrome.runtime.reload()`.
+  That reload closes the extension's own pages and clears each tab's mark. So the extension first
+  keeps the open outcome pages and the marks in its local storage. The version that the reload
+  starts opens and marks them again. A reload is due once for each version. Where the browser
+  loads the extension from another directory, the next press shows a notice instead of reloading
+  again.
+- **When a refresh fails, the extension shows its reason instead of reloading.** The answer's
+  `refresh_error` says why the host could not write the directory, such as a permission it lacks.
+  The extension then stays at its version and opens its outcome page with that reason. The press's
+  tabs are pushed all the same.
+- **The extension's version changes whenever its files do.** `browsertabs.ExtensionVersion`
+  derives it from the SHA-256 of every embedded file. Each write of `manifest.json` stamps it in
+  place of the embedded file's `0.1`.
 
 - **The button sends the link of every open web tab in its window, in one native message.** It
   leaves out pinned tabs and tabs that are not `http` or `https`. Vivaldi keeps each tab's

@@ -49,16 +49,27 @@ func newBrowserTabsPipeline(t *testing.T) *pipeline {
 	return p
 }
 
-// hostAnswer runs the host over one message of req, refreshing the extension
-// in extensionDir where it names one, and answers its answer, which it checks
-// against the answer's schema. Every answer names this binary's extension.
-func hostAnswer(t *testing.T, config, extensionDir string, req browsertabs.Request) browsertabs.Answer {
+// thisBinarysExtension is the state of an extension's directory that holds
+// this binary's copy.
+func thisBinarysExtension(t *testing.T) browsertabs.ExtensionState {
+	t.Helper()
+	own, err := browsertabs.ExtensionVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return browsertabs.ExtensionState{Version: own}
+}
+
+// hostAnswer runs the host over one message of req, saying extension of the
+// extension's directory, and answers its answer, which it checks against the
+// answer's schema. Every answer names this binary's extension, refreshed.
+func hostAnswer(t *testing.T, config string, extension browsertabs.ExtensionState, req browsertabs.Request) browsertabs.Answer {
 	t.Helper()
 	var in, out, stderr bytes.Buffer
 	if err := browsertabs.WriteMessage(&in, req); err != nil {
 		t.Fatal(err)
 	}
-	if err := runBrowserTabsHost(t.Context(), config, extensionDir, &in, &out, &stderr); err != nil {
+	if err := runBrowserTabsHost(t.Context(), config, extension, &in, &out, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := browsertabs.ReadMessage(&out)
@@ -70,8 +81,9 @@ func hostAnswer(t *testing.T, config, extensionDir string, req browsertabs.Reque
 	if err := json.Unmarshal(raw, &answer); err != nil {
 		t.Fatal(err)
 	}
-	if want, _ := browsertabs.ExtensionVersion(); answer.ExtensionVersion != want {
-		t.Errorf("the host named extension version %q, want this binary's %s", answer.ExtensionVersion, want)
+	if want, _ := browsertabs.ExtensionVersion(); answer.ExtensionVersion != want || answer.RefreshError != "" {
+		t.Errorf("the host named extension version %q and refresh error %q, want this binary's %s and none",
+			answer.ExtensionVersion, answer.RefreshError, want)
 	}
 	if stderr.Len() > 0 {
 		t.Errorf("the host wrote to stderr: %s", stderr.String())
@@ -79,9 +91,13 @@ func hostAnswer(t *testing.T, config, extensionDir string, req browsertabs.Reque
 	return answer
 }
 
+// droppedFile is a file that an older binary's copy of the extension shipped,
+// and this binary's dropped.
+const droppedFile = "old-view.js"
+
 // olderCopy makes the copy of the extension in dir one that an older binary
-// wrote: its manifest names another version, and outcome.html holds other
-// bytes.
+// wrote: its manifest names another version, outcome.html holds other bytes,
+// and it holds and lists droppedFile.
 func olderCopy(t *testing.T, dir string) {
 	t.Helper()
 	manifest := filepath.Join(dir, "manifest.json")
@@ -94,16 +110,25 @@ func olderCopy(t *testing.T, dir string) {
 	if bytes.Equal(older, raw) {
 		t.Fatalf("%s names no version %s to make older", manifest, version)
 	}
-	if err := os.WriteFile(manifest, older, 0o644); err != nil {
+	files, err := browsertabs.ExtensionFiles()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "outcome.html"), []byte("<!doctype html><title>An older page</title>"), 0o644); err != nil {
-		t.Fatal(err)
+	list, _ := json.Marshal(map[string][]string{"files": append(files, droppedFile)})
+	for name, raw := range map[string][]byte{
+		"manifest.json":              older,
+		"outcome.html":               []byte("<!doctype html><title>An older page</title>"),
+		droppedFile:                  []byte("// A file that an older copy shipped.\n"),
+		browsertabs.WrittenFilesName: list,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
 // holdsThisCopy checks that dir holds each of the extension's files as this
-// binary holds it.
+// binary writes it, and no file that an older copy listed and this one dropped.
 func holdsThisCopy(t *testing.T, dir string) {
 	t.Helper()
 	files, err := browsertabs.ExtensionFiles()
@@ -111,10 +136,16 @@ func holdsThisCopy(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	for _, name := range files {
-		want, _ := browsertabs.Extension.ReadFile("extension/" + name)
+		want, err := browsertabs.ExtensionFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))); err != nil || !bytes.Equal(got, want) {
 			t.Errorf("%s holds %s other than this binary's copy: %v", dir, name, err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, droppedFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s still holds %s, which this binary's copy dropped: %v", dir, droppedFile, err)
 	}
 }
 
@@ -126,7 +157,7 @@ func holdsThisCopy(t *testing.T, dir string) {
 func TestTheBrowserHostPushesEachTabAndAnswersEachRefusal(t *testing.T) {
 	p := newBrowserTabsPipeline(t)
 	page := "https://example.com/an-article"
-	answer := hostAnswer(t, p.config, "", browsertabs.Request{URLs: []string{
+	answer := hostAnswer(t, p.config, thisBinarysExtension(t), browsertabs.Request{URLs: []string{
 		page, page + "?utm_source=newsletter", "https://www.reddit.com/r/golang/comments/aq7ggd/a_post/", "ftp://example.com/a",
 	}})
 	outcomes := make([]string, 0, len(answer.Tabs))
@@ -141,7 +172,7 @@ func TestTheBrowserHostPushesEachTabAndAnswersEachRefusal(t *testing.T) {
 		t.Errorf("the page holds %d sightings through browser-tabs, want 1", n)
 	}
 
-	answer = hostAnswer(t, p.config, "", browsertabs.Request{Connector: "undeclared", URLs: []string{page}})
+	answer = hostAnswer(t, p.config, thisBinarysExtension(t), browsertabs.Request{Connector: "undeclared", URLs: []string{page}})
 	if len(answer.Tabs) != 1 || answer.Tabs[0].Code != "connector_not_found" {
 		t.Errorf("a push through an undeclared connector answered %s, want connector_not_found", jsonOf(answer))
 	}
@@ -222,11 +253,11 @@ func TestInstallDeclaresTheHostInEachBrowserPresentAndUninstallRemovesIt(t *test
 	// An update leaves the copy that install wrote older than the binary that
 	// the browser starts next, which brings it back to its own copy.
 	olderCopy(t, extension)
-	dir, err := installedExtensionDir()
-	if err != nil || dir != extension {
-		t.Fatalf("the host finds the extension in %s (%v), want %s, which install recorded", dir, err, extension)
+	refreshed, err := refreshInstalledExtension()
+	if err != nil {
+		t.Fatal(err)
 	}
-	hostAnswer(t, "", dir, browsertabs.Request{URLs: []string{}})
+	hostAnswer(t, "", refreshed, browsertabs.Request{URLs: []string{}})
 	holdsThisCopy(t, extension)
 
 	if _, err := runCLI(t, "browser-tabs", "uninstall"); err != nil {
@@ -453,7 +484,7 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 	}
 	// The browser loads a copy that an older binary wrote, in the directory that
 	// install recorded where the host reads it.
-	if _, err := browsertabs.WriteExtension(extension, false); err != nil {
+	if _, _, err := browsertabs.WriteExtension(extension, false); err != nil {
 		t.Fatal(err)
 	}
 	olderCopy(t, extension)

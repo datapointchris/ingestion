@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Send tabs to ingestion",
   "description": "Sends the link of every open web tab in this window to ingestion through its CLI, and closes each tab that landed.",
-  "version": "1.23158.55575.39995",
+  "version": "0.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5DwtS80JwjSVmckf10UFgK/Aefr8qAKcx9dBToo/E2NBYr860dCI8Ba7iaGOo+qpqoVesNA76/4bHdiZL1dKbwH0GaYsk5mQtNxBz8cKxK/Pt4fmxYsyXJbxrpwQKL4/Oaqa4g7NYQnC1S2GUGjnp/gNWYt8rLPHVMuo3vyLPoG0qtfRMk6C8zVxfd17FbtbMncc07Nh/tH+U3b1nXVcYI+L8r0E+TUTjw9MoITB2sulEMqJVfmRawew84Qackm4kLkCfvXxSDkTaR+3zYd2L3yDTgX6ggrESTs8UuBGYdTAeDLfBV5mVWdoMEO0KFQP2Xdv8SD2pQWVOhhIqKvGmwIDAQAB",
   "permissions": ["tabs", "nativeMessaging", "storage"],
   "background": {"service_worker": "background.js"},

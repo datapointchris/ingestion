@@ -50,10 +50,11 @@ var browserTabsInstallCmd = &cobra.Command{
 		"path it would write.\n" +
 		"\n" +
 		"Load the extension unpacked from that directory once, at the browser's\n" +
-		"extensions page with developer mode on. After an update, nothing is run\n" +
-		"again. Each time the browser starts the host, the host brings the files in\n" +
-		"the recorded directory to its own copy. Once a press's tabs are handled, the\n" +
-		"extension reloads itself at the host's version where its own differs.\n" +
+		"extensions page, and keep developer mode on. Each time the browser starts\n" +
+		"the host, the host brings the files in the recorded directory, or the default\n" +
+		"one where none is recorded, to its own copy. Once a press's tabs are handled,\n" +
+		"the extension reloads itself at the version on disk where its own differs.\n" +
+		"With developer mode off, that reload starts nothing.\n" +
 		"\n" +
 		"It exits 1 where it finds no browser's profile directory, and writes nothing.",
 	Example: "  ingestion browser-tabs install\n" +
@@ -89,7 +90,7 @@ func init() {
 // records the extension's directory, which the host refreshes.
 const installRecordName = "browser-tabs-install.json"
 
-// installRecordPath is $XDG_STATE_HOME/ingestion/browser-tabs-install.json.
+// installRecordPath is installRecordName in the CLI's state directory.
 func installRecordPath() (string, error) {
 	dir := goclilogin.StateDir(product)
 	if dir == "" {
@@ -98,34 +99,39 @@ func installRecordPath() (string, error) {
 	return filepath.Join(dir, installRecordName), nil
 }
 
-// extensionDir is --extension-dir, or installedExtensionDir.
+// extensionDir is --extension-dir, or installedExtensionDir. It prints where a
+// directory that the flag did not name came from, before the run changes it.
 func extensionDir(cmd *cobra.Command) (string, error) {
 	if dir, _ := cmd.Flags().GetString("extension-dir"); dir != "" {
 		return filepath.Abs(dir)
 	}
-	return installedExtensionDir()
+	dir, from, err := installedExtensionDir()
+	if err == nil {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "extension directory %s, %s\n", dir, from)
+	}
+	return dir, err
 }
 
-// installedExtensionDir is the directory that install recorded, or
-// $XDG_DATA_HOME/ingestion/browser-tabs-extension where it recorded none, as
-// an install that was named no directory leaves it.
-func installedExtensionDir() (string, error) {
+// installedExtensionDir is the directory that install recorded, or the default
+// directory under XDG_DATA_HOME where it recorded none, as an install that was
+// named no directory leaves it. from says which, for a person reading a run.
+func installedExtensionDir() (dir, from string, err error) {
 	record, err := installRecordPath()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if dir, ok, err := browsertabs.ReadInstallRecord(record); err != nil || ok {
-		return dir, err
+		return dir, "from the record in " + record, err
 	}
 	base := os.Getenv("XDG_DATA_HOME")
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		base = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Join(base, product, "browser-tabs-extension"), nil
+	return filepath.Join(base, product, "browser-tabs-extension"), "the default, as " + record + " records none", nil
 }
 
 // installedBrowser is a browser whose profile directory exists.
@@ -180,14 +186,21 @@ func runBrowserTabsInstall(cmd *cobra.Command, _ []string) error {
 	if dryRun {
 		verb = "would write"
 	}
-	written, err := browsertabs.WriteExtension(extension, dryRun)
+	written, dropped, err := browsertabs.WriteExtension(extension, dryRun)
 	for _, at := range written {
 		_, _ = fmt.Fprintf(w, "%s %s\n", verb, at)
+	}
+	for _, at := range dropped {
+		if dryRun {
+			_, _ = fmt.Fprintf(w, "would remove %s, which this binary's copy dropped\n", at)
+		} else {
+			_, _ = fmt.Fprintf(w, "removed %s, which this binary's copy dropped\n", at)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("write the extension's files: %w", err)
 	}
-	if len(written) == 0 {
+	if len(written) == 0 && len(dropped) == 0 {
 		_, _ = fmt.Fprintf(w, "the extension's files in %s already match this binary's\n", extension)
 	}
 	record, err := installRecordPath()
@@ -213,8 +226,9 @@ func runBrowserTabsInstall(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(w, "\nLoad the extension %s unpacked from %s at the browser's extensions page,\n", id, extension)
-	_, _ = fmt.Fprintln(w, "with developer mode on, once. After an update, it reloads itself at its next press.")
+	_, _ = fmt.Fprintf(w, "\nLoad the extension %s unpacked from %s at the browser's extensions page\n", id, extension)
+	_, _ = fmt.Fprintln(w, "once, and keep developer mode on. After an update, the extension reloads itself at its")
+	_, _ = fmt.Fprintln(w, "next press, and with developer mode off that reload starts nothing.")
 	return nil
 }
 
@@ -288,27 +302,36 @@ func startsBrowserHost(args []string) bool {
 }
 
 // runBrowserTabsAsHost is the host that a browser starts: it refreshes the
-// extension in the directory that install recorded, then answers.
+// extension in installedExtensionDir, then answers.
 func runBrowserTabsAsHost(cmd *cobra.Command) error {
-	dir, err := installedExtensionDir()
+	extension, err := refreshInstalledExtension()
 	if err != nil {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "ingestion found no browser tab extension to refresh: %v\n", err)
+		return err
 	}
-	return runBrowserTabsHost(cmd.Context(), configPath(cmd), dir, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
+	return runBrowserTabsHost(cmd.Context(), configPath(cmd), extension, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
 }
 
-// runBrowserTabsHost brings the extension's files in extensionDir to this
-// binary's copy, then answers the one native message that the browser tab
-// button sends on stdin, and pushes each link that it names under the
-// config file's login. A refresh that fails costs only the refresh, so it goes
-// to stderr, which the browser keeps in its log, and every link is pushed.
-func runBrowserTabsHost(ctx context.Context, config, extensionDir string, stdin io.Reader, stdout, stderr io.Writer) error {
-	if extensionDir != "" {
-		if _, err := browsertabs.RefreshExtension(extensionDir); err != nil {
-			_, _ = fmt.Fprintf(stderr, "ingestion did not refresh the browser tab extension: %v\n", err)
-		}
+// refreshInstalledExtension brings the extension in installedExtensionDir to
+// this binary's copy, and answers what the host's answer says of it. A
+// directory that it cannot find fails only the refresh.
+func refreshInstalledExtension() (browsertabs.ExtensionState, error) {
+	dir, _, err := installedExtensionDir()
+	if err != nil {
+		own, versionErr := browsertabs.ExtensionVersion()
+		return browsertabs.ExtensionState{Version: own, RefreshError: "found no directory of the extension: " + err.Error()}, versionErr
 	}
-	return browsertabs.Serve(ctx, stdin, stdout, func(ctx context.Context, connector, link, key string) (string, bool, error) {
+	return browsertabs.RefreshForHost(dir)
+}
+
+// runBrowserTabsHost answers the one native message that the browser tab
+// button sends on stdin, saying extension of the extension's directory, and
+// pushes each link that it names under the config file's login. A refresh
+// that failed also goes to stderr, which the browser keeps in its log.
+func runBrowserTabsHost(ctx context.Context, config string, extension browsertabs.ExtensionState, stdin io.Reader, stdout, stderr io.Writer) error {
+	if extension.RefreshError != "" {
+		_, _ = fmt.Fprintf(stderr, "ingestion did not refresh the browser tab extension: %s\n", extension.RefreshError)
+	}
+	return browsertabs.Serve(ctx, stdin, stdout, extension, func(ctx context.Context, connector, link, key string) (string, bool, error) {
 		return pushTab(ctx, config, connector, link, key)
 	})
 }

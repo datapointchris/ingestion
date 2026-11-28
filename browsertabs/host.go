@@ -3,8 +3,9 @@
 // one native message. The ingestion CLI is the native messaging host that
 // answers it. The host pushes each link through the push route under the
 // person's own login, so no secret enters the browser. Each time the browser
-// starts it, the host brings the extension's files to its own copy, and its
-// answer names that copy's version, which the extension reloads at.
+// starts it, the host brings the extension's files to its own copy. Its answer
+// names the version that the extension's directory then holds, which the
+// extension reloads at, and why a refresh failed.
 package browsertabs
 
 import (
@@ -16,6 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/datapointchris/ingestion/itemkey"
@@ -66,14 +69,49 @@ type Request struct {
 }
 
 // Answer is the host's one answer: schemas/browser-tabs-answer.schema.json.
-// ExtensionVersion is the version of the extension that this binary holds,
-// which every schema version of the answer keeps, so an extension that reads
-// no more of an answer still reloads at it.
+// ExtensionVersion is the version that the extension's directory holds once
+// the host refreshed it. Every schema version of the answer keeps it, so an
+// extension that reads no more of an answer still reloads at it.
 type Answer struct {
 	SchemaVersion    int    `json:"schema_version"`
 	ExtensionVersion string `json:"extension_version"`
+	RefreshError     string `json:"refresh_error,omitempty"`
 	Error            string `json:"error,omitempty"`
 	Tabs             []Tab  `json:"tabs"`
+}
+
+// ExtensionState is what the host's answer says of the extension's directory:
+// the version that it holds, and why the host could not bring it to this
+// binary's copy.
+type ExtensionState struct {
+	Version      string
+	RefreshError string
+}
+
+// RefreshForHost brings the copy of the extension in dir to this binary's, as
+// RefreshExtension does, and answers the version that dir's manifest.json
+// names once it ends, whether or not the refresh failed. Where dir holds no
+// copy, the version is this binary's own. A refresh that fails costs only the
+// refresh, so its error goes in the state rather than out.
+func RefreshForHost(dir string) (ExtensionState, error) {
+	own, err := ExtensionVersion()
+	if err != nil {
+		return ExtensionState{}, err
+	}
+	state := ExtensionState{Version: own}
+	if _, _, err := RefreshExtension(dir); err != nil {
+		state.RefreshError = err.Error()
+	}
+	key, err := extensionKey()
+	if err != nil {
+		return ExtensionState{}, err
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "manifest.json")); err == nil {
+		if manifest, err := readManifest(raw); err == nil && manifest.Key == key && manifest.Version != "" {
+			state.Version = manifest.Version
+		}
+	}
+	return state, nil
 }
 
 // Tab is the outcome of one link's push.
@@ -116,22 +154,24 @@ func IsOrigin(arg string) bool {
 
 // Serve reads one native message from in, pushes each link that it names in
 // order, through DefaultConnector where it names no connector, and writes one
-// answer to out. Once a push fails other than by the route's refusal, it
-// pushes no later link, because each would fail alike. A message that it
-// cannot read is answered with its error and no tab.
-func Serve(ctx context.Context, in io.Reader, out io.Writer, push Pusher) error {
-	version, err := ExtensionVersion()
-	if err != nil {
-		return err
+// answer to out, which says extension of the extension's directory. Once a
+// push fails other than by the route's refusal, it pushes no later link,
+// because each would fail alike. A message that it cannot read is answered
+// with its error and no tab.
+func Serve(ctx context.Context, in io.Reader, out io.Writer, extension ExtensionState, push Pusher) error {
+	if extension.Version == "" {
+		return errors.New("the host's answer names no version of the extension")
 	}
+	answer := Answer{SchemaVersion: AnswerSchemaVersion, ExtensionVersion: extension.Version, RefreshError: extension.RefreshError, Tabs: []Tab{}}
 	var req Request
 	if err := readRequest(in, &req); err != nil {
-		return WriteMessage(out, Answer{SchemaVersion: AnswerSchemaVersion, ExtensionVersion: version, Error: err.Error(), Tabs: []Tab{}})
+		answer.Error = err.Error()
+		return WriteMessage(out, answer)
 	}
 	if req.Connector == "" {
 		req.Connector = DefaultConnector
 	}
-	answer := Answer{SchemaVersion: AnswerSchemaVersion, ExtensionVersion: version, Tabs: make([]Tab, 0, len(req.URLs))}
+	answer.Tabs = make([]Tab, 0, len(req.URLs))
 	var failed error
 	for _, link := range req.URLs {
 		tab := Tab{URL: link, Outcome: OutcomeRefused}

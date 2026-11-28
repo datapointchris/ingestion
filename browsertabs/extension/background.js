@@ -40,7 +40,8 @@ function tabsToSend(tabs) {
 // closes each tab whose link landed, and marks each refused tab's button with
 // the reason. Its result is how many landed, and each refused tab with its
 // reason, or an error where nothing was sent. It answers that result, the
-// window, and the version of this extension that the host holds.
+// window, the version of this extension that its directory holds, and why the
+// host could not bring that directory up to date.
 async function sendTabs(windowId) {
   const tabs = await chrome.tabs.query(windowId === undefined ? {lastFocusedWindow: true} : {windowId});
   windowId = tabs[0]?.windowId ?? windowId;
@@ -60,16 +61,18 @@ async function sendTabs(windowId) {
   } catch (err) {
     return {windowId, result: {error: `The ingestion CLI did not answer as ${HOST}: ${err.message}. Run \`ingestion browser-tabs install\`.`}};
   }
-  // Every schema version of the answer names the host's copy of this
-  // extension, so a copy that reads no more of the answer still reloads at it.
+  // Every schema version of the answer names the version that this
+  // extension's directory holds, so a copy that reads no more of the answer
+  // still reloads at it.
   const hostVersion = answer.extension_version;
+  const refreshError = answer.refresh_error;
   if (answer.schema_version !== ANSWER_SCHEMA_VERSION) {
     const error = `The ingestion CLI answers in schema version ${answer.schema_version}, and this extension reads ` +
       `${ANSWER_SCHEMA_VERSION}. The extension reloads at the CLI's copy, so press the button again then.`;
-    return {windowId, hostVersion, result: {error}};
+    return {windowId, hostVersion, refreshError, result: {error}};
   }
   if (answer.error) {
-    return {windowId, hostVersion, result: {error: answer.error}};
+    return {windowId, hostVersion, refreshError, result: {error: answer.error}};
   }
   const landed = [];
   const refused = [];
@@ -92,7 +95,7 @@ async function sendTabs(windowId) {
     await chrome.action.setBadgeText({tabId: tab.tabId, text: "!"});
     await chrome.action.setTitle({tabId: tab.tabId, title: `Not sent to ingestion: ${tab.message}`});
   }
-  return {windowId, hostVersion, result: {landed: landed.length, refused}};
+  return {windowId, hostVersion, refreshError, result: {landed: landed.length, refused}};
 }
 
 // The keys in local storage that a reload leaves for the version it starts.
@@ -103,13 +106,18 @@ async function sendTabs(windowId) {
 const RELOADED_AT = "reloadedAt";
 const REOPEN_AFTER_RELOAD = "reopenAfterReload";
 
-// reloadDue says whether this extension reloads at hostVersion, the copy that
-// the host wrote into the extension's directory. A reload is due once for each
-// version. Where the browser loads the extension from a directory that the
-// host did not refresh, the reload starts the old version again, so the next
-// press answers a notice for the person rather than another reload.
-async function reloadDue(hostVersion) {
+// reloadDue says whether this extension reloads at hostVersion, the version
+// that the host's answer says the extension's directory holds. Where the host
+// could not bring that directory up to date, it answers refreshError as a
+// notice for the person instead. A reload is due once for each version. Where
+// the browser loads the extension from a directory that the host did not
+// refresh, the reload starts the old version again, so the next press answers
+// a notice rather than another reload.
+async function reloadDue(hostVersion, refreshError) {
   const own = chrome.runtime.getManifest().version;
+  if (refreshError) {
+    return {due: false, notice: `ingestion could not bring this extension's files up to date, so it stays at version ${own}: ${refreshError}.`};
+  }
   if (!hostVersion || hostVersion === own) {
     return {due: false};
   }
@@ -175,21 +183,23 @@ async function markAgain(marks) {
 
 // press sends the tabs of the window windowId and handles what came of them.
 // A change of the active tab closes the popup, so where any tab was refused,
-// or a reload did not reach the host's copy, a page of its own shows it. Then
-// it hands the result to reply. Last, where the host holds another version of
-// this extension, it reloads at that version.
+// or the extension's files did not reach the host's copy, a page of its own
+// shows it. Then it hands the result to reply. Last, where the extension's
+// directory holds another version of it, it reloads at that version. A step
+// after the send that fails costs only that step, so reply always runs.
 async function press(windowId, reply) {
   const sent = await sendTabs(windowId).catch((err) => ({windowId, result: {error: String(err)}}));
-  const {due, notice} = await reloadDue(sent.hostVersion);
+  const {due, notice} = await reloadDue(sent.hostVersion, sent.refreshError).catch(() => ({due: false}));
   if (notice) {
     sent.result.notice = notice;
   }
   if (sent.result.refused?.length > 0 || notice) {
-    await chrome.tabs.create({windowId: sent.windowId, url: `outcome.html#${encodeURIComponent(JSON.stringify(sent.result))}`});
+    await chrome.tabs.create({windowId: sent.windowId, url: `outcome.html#${encodeURIComponent(JSON.stringify(sent.result))}`})
+      .catch(() => {});
   }
   reply(sent.result);
   if (due) {
-    await reloadAt(sent.hostVersion);
+    await reloadAt(sent.hostVersion).catch(() => {});
   }
 }
 

@@ -8,7 +8,8 @@
   "required": ["schema_version", "extension_version", "tabs"],
   "properties": {
     "schema_version": {"const": 1},
-    "extension_version": {"description": "The version in the manifest.json of the extension that the host's binary holds. Before it answers, the host brings the extension's directory that install recorded to that copy. An extension whose own version differs reloads at it once the press's tabs are handled. Every later schema version keeps this field, so an extension that reads no more of a newer answer still reloads into the copy that reads it.", "type": "string", "minLength": 1},
+    "extension_version": {"description": "The version in the manifest.json of the extension's installed directory, once the host tried to bring it to its own copy, or the host's own version where that directory holds no copy. An extension whose own version differs reloads at it once the press's tabs are handled. Every later schema version keeps this field, so an extension that reads no more of a newer answer still reloads into the copy that reads it.", "type": "string", "minLength": 1},
+    "refresh_error": {"description": "Why the host could not bring the extension's installed directory to its own copy. The extension then stays at its version and shows this.", "type": "string", "minLength": 1},
     "error": {"description": "Why the host pushed no link, where the message could not be read. Every tab then stays open.", "type": "string"},
     "tabs": {"description": "One outcome for each link of the message, in its order.", "type": "array", "items": {"$ref": "#/$defs/tab"}}
   },

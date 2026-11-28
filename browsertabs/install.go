@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -93,14 +94,48 @@ func extensionKey() (string, error) {
 	return manifest.Key, err
 }
 
-// ExtensionVersion is the version in the extension's own manifest.json. The
-// host's answer names it, so a running copy of older files reloads at it.
+// ExtensionVersion is this binary's version of the extension: 1, then three
+// 16-bit numbers from the SHA-256 of each embedded file's path and bytes. A
+// change to any file changes it. Each manifest.json that install or the host
+// writes carries it, so a running copy of older files reloads at it.
 func ExtensionVersion() (string, error) {
-	manifest, err := ownManifest()
-	if err == nil && manifest.Version == "" {
-		err = errors.New("the extension's manifest.json names no version")
+	files, err := ExtensionFiles()
+	if err != nil {
+		return "", err
 	}
-	return manifest.Version, err
+	digest := sha256.New()
+	for _, name := range files {
+		raw, err := Extension.ReadFile("extension/" + name)
+		if err != nil {
+			return "", err
+		}
+		_, _ = fmt.Fprintf(digest, "%s\x00%d\x00", name, len(raw))
+		_, _ = digest.Write(raw)
+	}
+	sum := digest.Sum(nil)
+	return fmt.Sprintf("1.%d.%d.%d", binary.BigEndian.Uint16(sum[0:]), binary.BigEndian.Uint16(sum[2:]), binary.BigEndian.Uint16(sum[4:])), nil
+}
+
+// unstampedVersion is the version field of the embedded manifest.json, which
+// ExtensionFile replaces with ExtensionVersion.
+const unstampedVersion = `"version": "0.1"`
+
+// ExtensionFile is the bytes that install and the host write for the
+// extension's file name: the embedded file, with ExtensionVersion stamped into
+// manifest.json.
+func ExtensionFile(name string) ([]byte, error) {
+	raw, err := Extension.ReadFile("extension/" + name)
+	if err != nil || name != "manifest.json" {
+		return raw, err
+	}
+	if bytes.Count(raw, []byte(unstampedVersion)) != 1 {
+		return nil, fmt.Errorf("the extension's manifest.json names no %s to stamp", unstampedVersion)
+	}
+	version, err := ExtensionVersion()
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Replace(raw, []byte(unstampedVersion), []byte(`"version": "`+version+`"`), 1), nil
 }
 
 // extensionManifest is what install and the host read of an extension's
@@ -217,71 +252,139 @@ func ReadExtensionDir(dir string) (ExtensionDirContents, error) {
 	return HoldsExtension, nil
 }
 
+// WrittenFilesName is the file in the extension's directory that lists each
+// file that install or the host last wrote there. A later binary removes each
+// listed file that its own copy dropped, and uninstall removes every listed
+// file.
+const WrittenFilesName = ".written-by-ingestion.json"
+
+// writtenFiles is the list in WrittenFilesName.
+type writtenFiles struct {
+	Files []string `json:"files"`
+}
+
+// readWrittenFiles is each file that dir's list names. A list that is absent or
+// unreadable names none, and the next write replaces it. A name that leads out
+// of dir is left out, so a list never removes a file outside it.
+func readWrittenFiles(dir string) []string {
+	raw, err := os.ReadFile(filepath.Join(dir, WrittenFilesName))
+	if err != nil {
+		return nil
+	}
+	var list writtenFiles
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	return slices.DeleteFunc(list.Files, func(name string) bool {
+		return !filepath.IsLocal(filepath.FromSlash(name)) || name == WrittenFilesName
+	})
+}
+
 // WriteExtension writes each of the extension's files whose bytes dir does not
-// already hold, so a browser loads them unpacked from there, and answers the
-// path of each that it wrote. It refuses a dir that holds files and no copy of
-// this extension, and touches no file in dir but the extension's own. Each
-// file holds its old bytes or its new ones, never a part. With dryRun it
-// answers the same and writes nothing.
-func WriteExtension(dir string, dryRun bool) ([]string, error) {
+// already hold, so a browser loads them unpacked from there. It removes each
+// file that an earlier binary wrote and this one's copy dropped. It answers the
+// path of each file that it wrote and each that it removed. It refuses a dir
+// that holds files and no copy of this extension, and touches no file in dir
+// but the extension's own. Each file holds its old bytes or its new ones,
+// never a part. With dryRun it answers the same and changes nothing.
+func WriteExtension(dir string, dryRun bool) (written, removed []string, err error) {
 	contents, err := ReadExtensionDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if contents == HoldsOtherFiles {
-		return nil, fmt.Errorf("%s holds files and no copy of this extension, so nothing is written there. "+
+		return nil, nil, fmt.Errorf("%s holds files and no copy of this extension, so nothing is written there. "+
 			"Name a new or empty directory, or one that install wrote", dir)
 	}
 	return writeExtensionFiles(dir, contents, dryRun)
 }
 
 // RefreshExtension brings the copy of the extension in dir to this binary's,
-// as WriteExtension does, and answers the path of each file that it wrote. It
-// writes only where dir already holds a copy, so it never makes a directory
-// that no browser loads from.
-func RefreshExtension(dir string) ([]string, error) {
+// as WriteExtension does. It writes only where dir already holds a copy, so it
+// never makes a directory that no browser loads from.
+func RefreshExtension(dir string) (written, removed []string, err error) {
 	contents, err := ReadExtensionDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if contents != HoldsExtension {
-		return nil, fmt.Errorf("%s holds no copy of this extension, so nothing is written there", dir)
+		return nil, nil, fmt.Errorf("%s holds no copy of this extension, so nothing is written there. "+
+			"Run `ingestion browser-tabs install --extension-dir` with the directory that the browser loads the extension from", dir)
 	}
 	return writeExtensionFiles(dir, contents, false)
 }
 
 // writeExtensionFiles writes each of the extension's files into dir whose
-// bytes differ from what dir holds. Where dir holds nothing, manifest.json
-// goes first, so a run that stops partway leaves a directory that the next
-// run knows as its own. Where dir holds a copy, manifest.json goes last, so
-// the version that a reload reads changes only once every other file holds
-// its new bytes.
-func writeExtensionFiles(dir string, contents ExtensionDirContents, dryRun bool) ([]string, error) {
+// bytes differ from what dir holds, removes each listed file that this
+// binary's copy dropped, and writes the list. Where dir holds nothing,
+// manifest.json goes first, so a run that stops partway leaves a directory
+// that the next run knows as its own. Where dir holds a copy, manifest.json
+// goes last, so the version that a reload reads changes only once every other
+// file is in place.
+func writeExtensionFiles(dir string, contents ExtensionDirContents, dryRun bool) (written, removed []string, err error) {
 	files, err := ExtensionFiles()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if contents == HoldsExtension {
-		files = append(slices.Clone(files[1:]), files[0])
-	}
-	var written []string
-	for _, name := range files {
+	write := func(name string, raw []byte) error {
 		at := filepath.Join(dir, filepath.FromSlash(name))
-		raw, err := Extension.ReadFile("extension/" + name)
-		if err != nil {
-			return written, err
-		}
 		if held, err := os.ReadFile(at); err == nil && bytes.Equal(held, raw) {
-			continue
+			return nil
 		}
 		if !dryRun {
 			if err := writeWhole(at, raw); err != nil {
-				return written, err
+				return err
 			}
 		}
 		written = append(written, at)
+		return nil
 	}
-	return written, nil
+	writeFile := func(name string) error {
+		raw, err := ExtensionFile(name)
+		if err != nil {
+			return err
+		}
+		return write(name, raw)
+	}
+	manifest, rest := files[0], files[1:]
+	if contents != HoldsExtension {
+		if err := writeFile(manifest); err != nil {
+			return written, removed, err
+		}
+	}
+	for _, name := range rest {
+		if err := writeFile(name); err != nil {
+			return written, removed, err
+		}
+	}
+	for _, name := range readWrittenFiles(dir) {
+		at := filepath.Join(dir, filepath.FromSlash(name))
+		if slices.Contains(files, name) {
+			continue
+		}
+		if _, err := os.Lstat(at); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if !dryRun {
+			if err := os.Remove(at); err != nil {
+				return written, removed, err
+			}
+		}
+		removed = append(removed, at)
+	}
+	list, err := json.MarshalIndent(writtenFiles{Files: files}, "", "  ")
+	if err != nil {
+		return written, removed, err
+	}
+	if err := write(WrittenFilesName, append(list, '\n')); err != nil {
+		return written, removed, err
+	}
+	if contents == HoldsExtension {
+		if err := writeFile(manifest); err != nil {
+			return written, removed, err
+		}
+	}
+	return written, removed, nil
 }
 
 // ReadInstallRecord reads the extension's directory from the record that
@@ -319,11 +422,11 @@ type installRecord struct {
 	ExtensionDir string `json:"extension_dir"`
 }
 
-// RemoveExtension removes the extension's files from dir, and dir itself
-// where it holds nothing else, and answers each path it removed. It removes
-// nothing from a dir that holds no copy of this extension. kept says that dir
-// is left, holding files that install did not write. With dryRun it answers
-// the same and removes nothing.
+// RemoveExtension removes the extension's files from dir, each file that its
+// list names, and dir itself where it holds nothing else, and answers each
+// path it removed. It removes nothing from a dir that holds no copy of this
+// extension. kept says that dir is left, holding files that install did not
+// write. With dryRun it answers the same and removes nothing.
 func RemoveExtension(dir string, dryRun bool) (removed []string, kept bool, err error) {
 	contents, err := ReadExtensionDir(dir)
 	if err != nil || contents == HoldsNothing {
@@ -335,6 +438,14 @@ func RemoveExtension(dir string, dryRun bool) (removed []string, kept bool, err 
 	files, err := ExtensionFiles()
 	if err != nil {
 		return nil, false, err
+	}
+	// Removed in reverse: each file that an earlier binary listed, the list,
+	// then this binary's files, with manifest.json last.
+	files = append(files, WrittenFilesName)
+	for _, name := range readWrittenFiles(dir) {
+		if !slices.Contains(files, name) {
+			files = append(files, name)
+		}
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
