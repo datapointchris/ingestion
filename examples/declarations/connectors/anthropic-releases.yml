@@ -1,0 +1,17 @@
+# An anthropic connector polls one of the indexes that Anthropic publishes,
+# through the public web, so a worker needs no [source.anthropic] table. This
+# one reads Claude Code's release feed. Its first poll records every release
+# and lands nothing. Each later poll lands one item for each ISO week that
+# ended since, holding the notes of each release made in it. `index: docs`
+# lands one item a week per docs site, holding each page that is new or that
+# changed, whole. `index: posts` lands each new post on anthropic.com's news
+# and research, and on claude.com's articles and guides.
+name: anthropic-releases
+mode: poll
+source: anthropic
+schedule: "@daily"
+freshness: 30d
+zone: outside
+tags: []
+source_parameters:
+  index: releases

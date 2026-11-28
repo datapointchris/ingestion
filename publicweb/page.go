@@ -6,6 +6,7 @@ package publicweb
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,8 +30,8 @@ import (
 // long.
 const pageTimeout = time.Minute
 
-// MaxPageBytes bounds one page that a Reader reads. A page past it is
-// refused.
+// MaxPageBytes bounds one page that a Reader reads, where its caller names
+// no bound of its own through UpTo. A page past it is refused.
 const MaxPageBytes = 16 << 20
 
 // errPrivateAddress is a dial that Client refuses.
@@ -105,6 +106,9 @@ type Reader struct {
 	client *http.Client
 	// also are the media types beyond HTML that the reader answers.
 	also []string
+	// maxBytes bounds a page that the reader reads, and MaxPageBytes bounds
+	// it where this is zero.
+	maxBytes int
 }
 
 // NewReader is the reader that GETs pages through client, as Client opens
@@ -118,11 +122,18 @@ func (r Reader) Accepting(mediaTypes ...string) Reader {
 	return r
 }
 
+// UpTo is r reading a page of up to maxBytes, in place of MaxPageBytes, such
+// as a site's whole documentation in one file.
+func (r Reader) UpTo(maxBytes int) Reader {
+	r.maxBytes = maxBytes
+	return r
+}
+
 // Read GETs the page at link, and answers its bytes and its media type as
 // the page's Content-Type names it, or why it refused. It refuses a page that
 // did not answer 2xx, a redirect to the site's home or a section above the
 // page, a media type that is neither HTML nor one that the reader accepts, a
-// page past MaxPageBytes, a bot's challenge, and a GET that reached nothing.
+// page past its bound, a bot's challenge, and a GET that reached nothing.
 func (r Reader) Read(ctx context.Context, link string) (body []byte, mediaType string, refused *Refusal) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, http.NoBody)
 	if err != nil {
@@ -149,12 +160,13 @@ func (r Reader) Read(ctx context.Context, link string) (body []byte, mediaType s
 	if err != nil || parsed != "text/html" && parsed != "application/xhtml+xml" && !slices.Contains(r.also, parsed) {
 		return nil, "", &Refusal{Reason: fmt.Sprintf("media type %q", parsed)}
 	}
-	body, err = io.ReadAll(io.LimitReader(resp.Body, MaxPageBytes+1))
+	bound := cmp.Or(r.maxBytes, MaxPageBytes)
+	body, err = io.ReadAll(io.LimitReader(resp.Body, int64(bound)+1))
 	switch {
 	case err != nil:
 		return nil, "", unreached(err)
-	case len(body) > MaxPageBytes:
-		return nil, "", &Refusal{Reason: fmt.Sprintf("larger than %d bytes", MaxPageBytes)}
+	case len(body) > bound:
+		return nil, "", &Refusal{Reason: fmt.Sprintf("larger than %d bytes", bound)}
 	case challenge(body):
 		return nil, "", &Refusal{Reason: "a bot's challenge in place of the page"}
 	}

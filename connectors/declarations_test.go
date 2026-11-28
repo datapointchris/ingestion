@@ -10,9 +10,10 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
 
+	// Registers the anthropic source, the reddit-export format and the ypl
+	// source that the example set names.
+	_ "github.com/datapointchris/ingestion/anthropic"
 	"github.com/datapointchris/ingestion/connectors"
-	// Registers the reddit-export format and the ypl source that the example
-	// set names.
 	_ "github.com/datapointchris/ingestion/redditexport"
 	_ "github.com/datapointchris/ingestion/ypl"
 )

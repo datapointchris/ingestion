@@ -1,0 +1,48 @@
+# Test Platform Docs - Full Content
+
+A stand-in for a docs site's llms-full.txt, which writes front matter above each page.
+
+## Available languages
+
+- English (en) - 3 pages - Full content shown below
+
+---
+
+# English Documentation - Full Content
+
+## Docs
+
+---
+title: First platform page
+url: https://platform.claude.com/docs/en/first-platform-page
+description: A stand-in description of the first platform page.
+---
+
+# First platform page
+
+Text of the first platform page.
+
+---
+title: Second platform page
+url: https://platform.claude.com/docs/en/api/second-platform-page
+---
+
+Text of the second platform page, which opens on no title line.
+
+## A section of the second platform page
+
+More text of the second platform page.
+
+---
+title: Third platform page
+url: https://platform.claude.com/docs/en/third-platform-page
+description: A stand-in description of the third platform page.
+featureMetadata:
+  status: beta
+  supportedModels:
+    - test-model-1
+---
+
+# Third platform page
+
+Text of the third platform page.

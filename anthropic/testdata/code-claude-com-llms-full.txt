@@ -1,0 +1,39 @@
+# Test Docs Site
+
+> A stand-in for a docs site's llms-full.txt, which holds every page of the site in one file.
+
+> Each page opens on its title, with the line that names its source under it.
+
+# First test page
+Source: https://code.claude.com/docs/en/first-test-page
+
+Text of the first test page.
+
+# Second test page
+Source: https://code.claude.com/docs/en/second-test-page
+
+Text of the second test page.
+
+## A section of the second page
+
+```bash
+# a shell comment, which opens no section
+echo test
+```
+
+# Third test page
+Source: https://code.claude.com/docs/en/third-test-page
+
+Text of the third test page.
+
+# Second test page
+Source: https://code.claude.com/docs/en/second-test-page
+
+Text of the second test page.
+
+## A section of the second page
+
+```bash
+# a shell comment, which opens no section
+echo test
+```

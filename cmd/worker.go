@@ -102,19 +102,28 @@ type openedSources struct {
 
 // openSources opens one client for each registered source whose
 // [source.<name>] table cfg holds, with every scope the source asks, or as
-// the login that the table names for a source that signs in as a person. It
-// answers the handler of each stage the source serves through it, and its
-// reader of comments. issuer is the file's, which a table takes where it
-// names none. A poll keeps the bytes that its arrivals carry through blobs. A
-// registered source with no table, or whose table cannot open, is logged and
-// left out, so the worker's other stages run on and its tasks wait queued for
-// a worker that opens it.
+// the login that the table names for a source that signs in as a person. A
+// source that reads the public web alone opens on publicweb.Client, with or
+// without a table. It answers the handler of each stage the source serves
+// through it, and its reader of comments. issuer is the file's, which a table
+// takes where it names none. A poll keeps the bytes that its arrivals carry
+// through blobs. A registered source with no table, or whose table cannot
+// open, is logged and left out, so the worker's other stages run on and its
+// tasks wait queued for a worker that opens it.
 func openSources(ctx context.Context, cfg fileConfig, issuer string, blobs worker.BlobWriter, log *slog.Logger) openedSources {
 	out := openedSources{comments: comments.Readers{}}
 	for _, name := range sources.Names() {
 		r, _ := sources.Lookup(name)
 		claimsNone := "so the worker claims no " + strings.Join(r.Capabilities(), " or ") + " task"
 		table, ok := cfg.Sources[name]
+		if r.PublicWeb {
+			if table.API != "" || table.ClientID != "" || len(table.TokenCommand) > 0 || table.Issuer != "" || table.Login != "" {
+				log.Error("[source."+name+"] names a way to reach "+name+", which reads the public web alone and takes none, "+claimsNone, "source", name)
+				continue
+			}
+			out.handlers = append(out.handlers, r.Handlers("", publicweb.Client(), blobs, log)...)
+			continue
+		}
 		if !ok {
 			log.Warn("the config holds no [source."+name+"] table, "+claimsNone, "source", name)
 			continue
@@ -160,15 +169,19 @@ func sourceHTTPClient(ctx context.Context, name string, r sources.Registration, 
 
 // sourcesHelp lists each registered source: its name and the variable that
 // holds its client's secret or its login's password on one line, and its
-// client's scopes below, then each deliverer that writes through it.
+// client's scopes below, then each deliverer that writes through it. A source
+// that reads the public web alone takes one line saying so.
 func sourcesHelp() string {
 	var b strings.Builder
 	for _, name := range sources.Names() {
 		r, _ := sources.Lookup(name)
 		pad := strings.Repeat(" ", len(name))
-		if r.Login != nil {
+		switch {
+		case r.PublicWeb:
+			fmt.Fprintf(&b, "  %s  reads the public web, so it takes no table and no secret\n", name)
+		case r.Login != nil:
 			fmt.Fprintf(&b, "  %s  %s\n  %s  signs in as the table's login\n", name, sourcePasswordEnv(name), pad)
-		} else {
+		default:
 			fmt.Fprintf(&b, "  %s  %s\n  %s  %s\n", name, sourceSecretEnv(name), pad, strings.Join(r.Scopes, " "))
 		}
 		for _, d := range r.Deliverers {
@@ -381,9 +394,10 @@ var workerRunCmd = &cobra.Command{
 		"The table takes api, client_id, token_command and issuer as a\n" +
 		"[deliver.<name>] table does. A source that signs in as a person, such as\n" +
 		"FreshRSS's Google Reader API, takes api and login instead, and reads the\n" +
-		"login's password from the variable it names. Each source this build\n" +
-		"registers, with the variable that holds its client's secret or its login's\n" +
-		"password, and the scopes its client needs:\n" +
+		"login's password from the variable it names. A source that reads the public\n" +
+		"web alone, such as Anthropic's indexes, runs with no table. Each source this\n" +
+		"build registers, with the variable that holds its client's secret or its\n" +
+		"login's password, and the scopes its client needs:\n" +
 		"\n" +
 		sourcesHelp() +
 		"\n" +

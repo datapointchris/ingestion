@@ -1,14 +1,16 @@
 // Package sources holds each source that this build carries, as the source
 // registers it once from its own init. A registration names the rules for
-// the source's connectors, the scopes for its service client or the login
-// that opens a person's client where the source takes no service client, and an opener
+// the source's connectors, the scopes for its service client, the login
+// that opens a person's client where the source takes no service client, or
+// that the source reads the public web alone and takes no client, and an opener
 // for each stage that a worker runs for it: its poll, its delete, its
 // refresh of metrics, its extractors and its reader of comments, which the
 // comments stage asks a model about. A set checks its connectors
 // against the same registration, through connectors.RegisterSource, and the
 // builtin extractors take its extractors, through extract.Register. A worker
-// opens one client per [source.<name>] table and asks the registration for
-// the handler of each of the source's stages. So a new stage of a source
+// opens one client per [source.<name>] table, or the public web's client for
+// a source that reads it alone, and asks the registration for the handler of
+// each of the source's stages. So a new stage of a source
 // changes this package and the source, and nothing in cmd.
 package sources
 
@@ -43,6 +45,11 @@ type Registration struct {
 	// password reaches the worker in the environment alone. A source that
 	// signs in as a service client leaves it nil.
 	Login func(api, login, password string) *http.Client
+	// PublicWeb marks a source that reads only pages on the public internet,
+	// as anyone may GET them, so it holds no credential and needs no
+	// [source.<name>] table. A worker opens each of its stages on
+	// publicweb.Client, with no api, whether or not its config holds a table.
+	PublicWeb bool
 	// Rules answers why a connector of the source cannot run, one problem
 	// each. A source with none takes no source_parameters.
 	Rules func(connectors.Connector) []string
