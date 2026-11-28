@@ -22,6 +22,10 @@ description: A stand-in description of the first platform page.
 
 Text of the first platform page.
 
+## Test API
+
+### Test first steps
+
 ---
 title: Second platform page
 url: https://platform.claude.com/docs/en/api/second-platform-page
@@ -46,3 +50,8 @@ featureMetadata:
 # Third platform page
 
 Text of the third platform page.
+
+---
+
+Last generated: 2026-11-25T00:00:00.000Z
+Total pages included: 3

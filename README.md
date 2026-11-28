@@ -733,41 +733,49 @@ source_parameters:
 
 | `index` | Reads | Lands |
 | --- | --- | --- |
-| `releases` | `https://github.com/anthropics/claude-code/releases.atom` | one `text/html` item for each ISO week that held a release, keyed `week/claude-code-releases-<week>` |
-| `docs` | `https://code.claude.com/docs/llms-full.txt` and `https://docs.claude.com/llms-full.txt` | one `text/markdown` item per site for each week that changed a page, keyed `week/claude-code-docs-<week>` or `week/claude-platform-docs-<week>` |
-| `posts` | `https://www.anthropic.com/sitemap.xml` and `https://claude.com/sitemap.xml` | one `text/html` item per new post, keyed by its canonical URL's `url/<hash>` |
+| `releases` | Claude Code's GitHub release feed and its `CHANGELOG.md` | one `text/markdown` item for each ISO week that held a release, keyed `week/claude-code-releases-<week>` |
+| `docs` | each docs site's `llms-full.txt`: Claude Code's and the Claude Developer Platform's | one `text/markdown` item per site for each week that changed a page, keyed `week/claude-code-docs-<week>` or `week/claude-platform-docs-<week>` |
+| `posts` | the sitemaps of anthropic.com and claude.com | one `text/html` item per new post, keyed by its canonical URL's `url/<hash>` |
 
-The set refuses any other key, an index other than these three, a connector that runs `once`, and
-a zone other than `outside`.
+`anthropic/releases.go`, `anthropic/docs.go` and `anthropic/posts.go` hold each URL that the
+source reads, and the sections that count as posts. The set refuses any other key, an index other
+than these three, a connector that runs `once`, and a zone other than `outside`.
 
 - **Each connector's first poll records its whole index and lands nothing.** No release, page or
   post from before it ever lands. When a later build adds a site, the site's first read lands
-  nothing too.
+  nothing too. When a first read finds an empty index, the poll records nothing and reads it again
+  next time.
 - **A week's item lands on the first poll after the ISO week ends.** A week is read in UTC and
   opens on Monday, so `2026-W48` runs from 23 to 29 November 2026. A week with nothing new lands
   nothing.
 - **A releases item holds the notes of each release made in its week**, oldest first, each under
-  its version. The feed holds only its ten newest releases. So each daily poll records the
-  releases that it finds. The week's item then takes their notes from the feed. When a release
-  leaves the feed before its week lands, the item names it without its notes. The sighting's
-  `releases_lost` lists its version too. When the feed's oldest entry is newer than every release
-  that a poll read, the poll warns that a release between them may never land.
+  its version. The feed names each release and the time it was made. Each daily poll records the
+  new ones. Once the week ends, the poll reads the changelog. The changelog holds every release's
+  notes, so no release's notes depend on how long the feed keeps it. When the changelog holds no
+  notes of a release, the item names it without notes, and the sighting's `releases_lost` lists
+  it. When the feed's oldest entry is newer than every release that a poll read, the poll warns
+  that a release between them may never land.
 - **A docs item holds each new or changed page whole, smallest first.** So when a reader quotes
   the item up to a bound, as the model read does, it reads the most pages whole. The poll splits
   each site's `llms-full.txt` into pages. A page opens at a `# ` title with a `Source:` line under
-  it, or at front matter whose `url:` names it. The cursor keeps the first 8 bytes of the SHA-256
-  of each page's URL and of its text. When a page leaves the index, nothing lands. Nothing lands
-  either when it returns unchanged. A docs poll GETs a site only once the site's week has ended.
-- **A post is a URL that no poll read before**, below anthropic.com's `/news/` or `/research/`, or
-  claude.com's `/resources/articles/` or `/resources/guides/`. Every other URL lands nothing, such
-  as a listing, a customer story or a page in another language. A sitemap's dates are not read,
-  because a site stamps pages that nobody changed. The post lands with no bytes, as a pushed link
-  does, so its `article-trafilatura` parse GETs the page and keeps it.
+  it, or at front matter whose `url:` names it. The page ends before any headings that the index
+  writes ahead of the next page, and the last page ends before the index's footer. The cursor
+  keeps the first 8 bytes of the SHA-256 of each page's URL and of its text. When a page leaves the
+  index, nothing lands. Nothing lands either when it returns unchanged.
+- **A docs poll reads a site once a week**, on the first poll after the site's week has ended. The
+  item compares the pages with the read before it. Where a week's read was missed, the item of the
+  week that ended last holds every change since the read in its `since` week.
+- **A post is a URL one segment below a section, such as anthropic.com's `/news/<slug>`, that no
+  poll read before.** Every other URL lands nothing, such as a listing, a customer story, a page in
+  another language or a guide's chapter. Each guide lands once, as its own page. That page links
+  each chapter. A sitemap's dates are not read, because a site stamps pages that nobody changed.
+  The post lands with no bytes, as a pushed link does, so its `article-trafilatura` parse GETs the
+  page and keeps it.
 - **When a site's index refuses the GET, the poll warns.** The site then waits for the next poll.
   The poll fails only where every site that it read refused.
 - **Each sighting names its `index` and its `site`.** The site is the item's channel. A week's
   item adds `week`. A releases item adds `releases`, the versions that it holds. A docs item adds
-  `pages_new` and `pages_changed`. A post adds its `section`, such as `news`.
+  `since`, `pages_new` and `pages_changed`. A post adds its `section`, such as `news`.
 
 ### A video parses from its captions, or Whisper transcribes its audio
 
@@ -859,8 +867,8 @@ its author. A deleted or removed comment is left out, and its replies are kept.
 `markdown-sections` reads a `text/markdown` document, one unit per ATX heading. Each unit holds
 the heading's line and every line below it up to the next heading, labeled by the heading's text.
 A `#` line inside a fenced code block, such as a shell comment, opens no section. The text before
-the first heading is one unit with no label. It parses an anthropic docs week and a watched
-folder's `.md` file alike.
+the first heading is one unit with no label. It parses every item that lands as `text/markdown`,
+whatever its source.
 
 `pdf-text` reads a PDF with PyMuPDF, one unit per PDF page, so unit n is PDF page n. A blank page
 keeps its empty unit in place. A unit's label is the page's printed label where the PDF declares

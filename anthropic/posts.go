@@ -19,9 +19,10 @@ type postsSite struct {
 	sitemap string
 	// host is the host of each URL that counts.
 	host string
-	// sections are the paths, below which each URL counts as a post. Every
-	// other URL of the sitemap lands nothing, such as a listing or a page in
-	// another language.
+	// sections are the paths whose each URL one segment below counts as a
+	// post, such as news/<slug>. Every other URL of the sitemap lands
+	// nothing, such as a listing, a page in another language, or a chapter
+	// of a guide, which its guide's own page links.
 	sections []string
 }
 
@@ -67,9 +68,9 @@ type post struct {
 	key, url, section string
 }
 
-// sitemapPosts are the URLs of body, a sitemap, that sit below one of site's
-// sections, under the key and URL that their canonical URL derives, in the
-// sitemap's order.
+// sitemapPosts are the URLs of body, a sitemap, that sit one segment below
+// one of site's sections, under the key and URL that their canonical URL
+// derives, in the sitemap's order.
 func sitemapPosts(body []byte, site postsSite) ([]post, error) {
 	var m sitemap
 	if err := xml.NewDecoder(bytes.NewReader(body)).Decode(&m); err != nil {
@@ -86,7 +87,10 @@ func sitemapPosts(body []byte, site postsSite) ([]post, error) {
 			continue
 		}
 		path := strings.Trim(parsed.Path, "/")
-		i := slices.IndexFunc(site.sections, func(s string) bool { return strings.HasPrefix(path, s+"/") })
+		i := slices.IndexFunc(site.sections, func(s string) bool {
+			slug, ok := strings.CutPrefix(path, s+"/")
+			return ok && slug != "" && !strings.Contains(slug, "/")
+		})
 		if i < 0 {
 			continue
 		}
@@ -100,10 +104,12 @@ func sitemapPosts(body []byte, site postsSite) ([]post, error) {
 }
 
 // pollPosts reads each site's sitemap. A site's first read records each post
-// URL and lands nothing. Each later read lands each URL that no poll read
-// before, as a page with no bytes, so its parse GETs the page, as a pushed
-// link's does. A site whose read is refused waits for the next poll, and the
-// poll fails only where every site was refused.
+// URL and lands nothing. A first read that finds no post is refused, so an
+// empty baseline never lets the next read land the site's back catalog. Each
+// later read lands each URL that no poll read before, as a page with no
+// bytes, so its parse GETs the page, as a pushed link's does. A site whose
+// read is refused waits for the next poll, and the poll fails only where
+// every site was refused.
 func (p Poller) pollPosts(ctx context.Context, poll polling.Poll) polling.Outcome {
 	var was postsCursor
 	if _, err := readCursor(poll, &was); err != nil {
@@ -130,10 +136,15 @@ func (p Poller) pollPosts(ctx context.Context, poll polling.Poll) polling.Outcom
 			refused = append(refused, err.Error())
 			continue
 		}
-		if len(posts) == 0 {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("%s holds no URL below %s", site.sitemap, strings.Join(site.sections, " or ")))
-		}
 		first := !slices.Contains(was.Sites, site.host)
+		if len(posts) == 0 {
+			empty := fmt.Sprintf("%s holds no URL below %s", site.sitemap, strings.Join(site.sections, " or "))
+			if first {
+				refused = append(refused, empty)
+				continue
+			}
+			out.Warnings = append(out.Warnings, empty)
+		}
 		for _, pt := range posts {
 			k := idOf([]byte(pt.url))
 			if seen[k] {
@@ -163,7 +174,7 @@ func (p Poller) pollPosts(ctx context.Context, poll polling.Poll) polling.Outcom
 		return failed(fmt.Errorf("%s", strings.Join(refused, "; ")))
 	}
 	for _, r := range refused {
-		out.Warnings = append(out.Warnings, r+", so its new posts wait for the next poll")
+		out.Warnings = append(out.Warnings, r+", so the site waits for the next poll")
 	}
 	slices.Sort(position.Sites)
 	position.Seen = encodeIDs(seen)

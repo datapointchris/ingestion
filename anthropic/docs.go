@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,8 +42,8 @@ var docsSites = []docsSite{
 	},
 }
 
-// docsIndexBytes bounds one site's llms-full.txt. platform.claude.com's
-// holds every page of its docs, tens of megabytes.
+// docsIndexBytes bounds one site's llms-full.txt, which holds every page of
+// its docs in one file, far past publicweb.MaxPageBytes.
 const docsIndexBytes = 128 << 20
 
 // docsTypes are the media types that a docs index may answer as.
@@ -112,7 +113,7 @@ type docsPage struct {
 //     Platform's docs write each page
 //
 // Whatever comes before the first page, such as the index's own title, is no
-// page.
+// page. Neither is what withoutScaffolding cuts from a page's end.
 func splitDocs(body []byte) (pages []docsPage, repeated int) {
 	var starts []int
 	for i := 0; i <= len(body); {
@@ -131,16 +132,18 @@ func splitDocs(body []byte) (pages []docsPage, repeated int) {
 		return bytes.TrimRight(body[starts[i]:end], "\r")
 	}
 	n := len(starts)
+	// An opening's line is its first, and last its last, which no cut of
+	// scaffolding reaches.
 	type opening struct {
-		line, heading int
-		page          docsPage
+		line, last, heading int
+		page                docsPage
 	}
 	var openings []opening
 	for i := 0; i < n; i++ {
 		l := line(i)
 		switch {
 		case bytes.HasPrefix(l, []byte("# ")) && i+1 < n && bytes.HasPrefix(line(i+1), []byte("Source: ")):
-			openings = append(openings, opening{line: i, heading: -1, page: docsPage{
+			openings = append(openings, opening{line: i, last: i + 1, heading: -1, page: docsPage{
 				url: string(bytes.TrimSpace(line(i + 1)[len("Source: "):])), title: string(bytes.TrimSpace(l[2:])),
 			}})
 			i++
@@ -162,13 +165,13 @@ func splitDocs(body []byte) (pages []docsPage, repeated int) {
 			if closing < 0 || url == "" {
 				continue
 			}
-			o := opening{line: i, heading: -1, page: docsPage{url: url, title: title, fronted: true}}
+			o := opening{line: i, last: closing, heading: -1, page: docsPage{url: url, title: title, fronted: true}}
 			k := closing + 1
 			for k < n && len(bytes.TrimSpace(line(k))) == 0 {
 				k++
 			}
 			if k < n && bytes.HasPrefix(line(k), []byte("# ")) {
-				o.heading, o.page.title = k, string(bytes.TrimSpace(line(k)[2:]))
+				o.heading, o.last, o.page.title = k, k, string(bytes.TrimSpace(line(k)[2:]))
 			}
 			openings = append(openings, o)
 			i = closing
@@ -182,7 +185,7 @@ func splitDocs(body []byte) (pages []docsPage, repeated int) {
 		}
 		from := starts[o.line]
 		p := o.page
-		p.text = bytes.TrimRight(body[from:end], " \t\r\n")
+		p.text = withoutScaffolding(body[from:end], starts[o.last]-from+len(line(o.last)), x == len(openings)-1)
 		if o.heading >= 0 {
 			p.heading = []int{starts[o.heading] - from, starts[o.heading] - from + len(line(o.heading))}
 		}
@@ -194,6 +197,55 @@ func splitDocs(body []byte) (pages []docsPage, repeated int) {
 		pages = append(pages, p)
 	}
 	return pages, repeated
+}
+
+// withoutScaffolding is a page's text without what the index writes after
+// the page rather than in it. Those are the headings of the index's next
+// section, which run up to the next page's opening, and on the last page
+// the index's footer: a "---" line followed by "Name: value" lines alone,
+// such as the time the index was generated. floor is where the page's
+// opening ends, and nothing at or before it is cut.
+func withoutScaffolding(text []byte, floor int, last bool) []byte {
+	text = bytes.TrimRight(text, " \t\r\n")
+	if last {
+		footer := false
+		for end := len(text); end > floor; {
+			start := bytes.LastIndexByte(text[:end], '\n') + 1
+			if start <= floor {
+				break
+			}
+			l := bytes.TrimRight(text[start:end], "\r")
+			if isRule(l) {
+				if footer {
+					text = bytes.TrimRight(text[:start], " \t\r\n")
+				}
+				break
+			}
+			if len(bytes.TrimSpace(l)) > 0 {
+				if !footerLine.Match(l) {
+					break
+				}
+				footer = true
+			}
+			end = start - 1
+		}
+	}
+	for {
+		start := bytes.LastIndexByte(text, '\n') + 1
+		if start <= floor || !isHeading(bytes.TrimRight(text[start:], "\r")) {
+			return text
+		}
+		text = bytes.TrimRight(text[:start], " \t\r\n")
+	}
+}
+
+// footerLine is a line of an index's footer, such as "Total pages included: 965".
+var footerLine = regexp.MustCompile(`^[A-Z][A-Za-z ]*: \S`)
+
+// isHeading says that line is an ATX heading and nothing else.
+func isHeading(line []byte) bool {
+	hashes := len(line) - len(bytes.TrimLeft(line, "#"))
+	return hashes >= 1 && hashes <= 6 && (hashes == len(line) || line[hashes] == ' ' || line[hashes] == '\t')
 }
 
 func isRule(line []byte) bool { return string(bytes.TrimSpace(line)) == "---" }
@@ -339,8 +391,7 @@ func (p Poller) readDocsSite(ctx context.Context, keep func(context.Context, []b
 	if len(added)+len(changed) == 0 {
 		return next, nil, nil
 	}
-	ended := itemkey.ISOWeek(now.AddDate(0, 0, -7))
-	arrival, err := keepDocsWeek(ctx, keep, site, ended, added, changed)
+	arrival, err := keepDocsWeek(ctx, keep, site, lastEnded(now), last.Week, added, changed)
 	if err != nil {
 		return docsSiteCursor{}, nil, fmt.Errorf("%s: %w", site.site, err)
 	}
@@ -348,12 +399,12 @@ func (p Poller) readDocsSite(ctx context.Context, keep func(context.Context, []b
 }
 
 // keepDocsWeek keeps the item of week for site, which lists each page of
-// added and changed, then holds each whole, and answers its arrival. The
-// pages run smallest first, so a reader that quotes the item up to a bound,
-// as the model read does, reads the most pages whole. One site's changelog
-// alone runs past a megabyte.
+// added and changed since the read in the week since, then holds each whole,
+// and answers its arrival. The pages run smallest first. So when a reader
+// quotes the item up to a bound, as the model read does, it reads the most
+// pages whole.
 func keepDocsWeek(ctx context.Context, keep func(context.Context, []byte, string) (string, error),
-	site docsSite, week string, added, changed []docsPage,
+	site docsSite, week, since string, added, changed []docsPage,
 ) (server.ReportArrival, error) {
 	key, err := itemkey.FromWeek(site.series, week)
 	if err != nil {
@@ -371,7 +422,11 @@ func keepDocsWeek(ctx context.Context, keep func(context.Context, []byte, string
 		pages = append(pages, listed{"Changed", pg})
 	}
 	slices.SortStableFunc(pages, func(a, b listed) int { return cmp.Compare(len(a.page.text), len(b.page.text)) })
-	title := fmt.Sprintf("%s: %d %s new or changed in %s", site.title, len(pages), plural(len(pages), "page", "pages"), week)
+	span := week
+	if since < week {
+		span = since + " to " + week
+	}
+	title := fmt.Sprintf("%s: %d %s new or changed in %s", site.title, len(pages), plural(len(pages), "page", "pages"), span)
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "# %s\n\nRead from %s. Each page below is whole, as the index holds it, smallest first.\n\n", title, site.index)
 	for _, l := range pages {
@@ -389,7 +444,7 @@ func keepDocsWeek(ctx context.Context, keep func(context.Context, []byte, string
 	return server.ReportArrival{
 		Key: key, URL: site.home, MediaType: extract.MediaTypeMarkdown, Title: title, BlobSHA256: &sum,
 		Fields: map[string]string{
-			FieldIndex: IndexDocs, FieldSite: site.site, FieldWeek: week,
+			FieldIndex: IndexDocs, FieldSite: site.site, FieldWeek: week, FieldSince: since,
 			FieldPagesNew: strconv.Itoa(len(added)), FieldPagesChanged: strconv.Itoa(len(changed)),
 		},
 	}, nil

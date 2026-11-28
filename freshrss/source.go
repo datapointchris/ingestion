@@ -58,7 +58,7 @@ const (
 
 func init() {
 	sources.Register(sources.Registration{
-		Name: Source, Rules: rules, Login: SignedIn,
+		Name: Source, Reach: sources.ReachPersonLogin, Rules: rules, Login: SignedIn,
 		Poller: func(api string, client *http.Client) polling.Poller {
 			return NewPoller(NewClient(api, client), publicweb.NewReader(publicweb.Client()), extract.Builtin())
 		},

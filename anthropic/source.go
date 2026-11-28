@@ -38,7 +38,9 @@ const ParameterIndex = "index"
 
 // The indexes that a connector polls.
 const (
-	// IndexReleases is Claude Code's release feed on GitHub.
+	// IndexReleases is Claude Code's release feed on GitHub, which names each
+	// release and when it was made, and its changelog, which holds each
+	// release's notes.
 	IndexReleases = "releases"
 	// IndexDocs is the llms-full.txt of each docs site, each of which holds
 	// the site's every page in one file.
@@ -56,12 +58,19 @@ const (
 	// the docs' or the post's host.
 	FieldSite = "site"
 	// FieldWeek is the ISO week that a week's item holds, such as 2026-W48.
+	// A releases item holds the releases made in that week. A docs item holds
+	// what changed between the read in FieldSince's week and the first read
+	// after FieldWeek ended.
 	FieldWeek = "week"
+	// FieldSince is the ISO week of the read that a docs item compares its
+	// pages with. It is FieldWeek where the site was read every week, and an
+	// earlier week where reads were missed.
+	FieldSince = "since"
 	// FieldReleases names each release that a week's item holds, oldest first,
 	// apart by spaces.
 	FieldReleases = "releases"
-	// FieldReleasesLost names each release of the week that had left the feed
-	// by the poll that landed the week's item, so its notes are missing.
+	// FieldReleasesLost names each release of the week whose notes the
+	// changelog did not hold when the week's item landed.
 	FieldReleasesLost = "releases_lost"
 	// FieldPagesNew and FieldPagesChanged count the pages of a docs week's
 	// item that are new to the index and that changed in it.
@@ -74,7 +83,7 @@ const (
 
 func init() {
 	sources.Register(sources.Registration{
-		Name: Source, PublicWeb: true, Rules: rules,
+		Name: Source, Reach: sources.ReachPublicWeb, Rules: rules,
 		Poller: func(_ string, client *http.Client) polling.Poller {
 			return NewPoller(publicweb.NewReader(client), extract.Builtin(), time.Now)
 		},
@@ -90,12 +99,13 @@ func rules(c connectors.Connector) []string {
 			out = append(out, fmt.Sprintf("source_parameters: %s takes %s alone, not %s", Source, ParameterIndex, key))
 		}
 	}
-	switch index := c.SourceParameters[ParameterIndex]; index {
-	case IndexReleases, IndexDocs, IndexPosts:
-	case "":
-		out = append(out, fmt.Sprintf("source_parameters: name the %s that the connector polls: %s, %s or %s", ParameterIndex, IndexReleases, IndexDocs, IndexPosts))
-	default:
-		out = append(out, fmt.Sprintf("source_parameters: %s is %s, %s or %s, not %q", ParameterIndex, IndexReleases, IndexDocs, IndexPosts, index))
+	index, named := c.SourceParameters[ParameterIndex]
+	if _, ok := indexes[index]; !ok {
+		if named {
+			out = append(out, fmt.Sprintf("source_parameters: %s is %s, not %q", ParameterIndex, indexNames(), index))
+		} else {
+			out = append(out, fmt.Sprintf("source_parameters: name the %s that the connector polls: %s", ParameterIndex, indexNames()))
+		}
 	}
 	if c.Once() {
 		out = append(out, "schedule: the first poll records the index and lands nothing, so an "+Source+" connector polls on a schedule")

@@ -2,11 +2,10 @@ package anthropic
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
-	"html"
 	"slices"
 	"strings"
 	"time"
@@ -17,10 +16,13 @@ import (
 	"github.com/datapointchris/ingestion/server"
 )
 
-// The release feed, and the page that lists every release.
+// The release feed, which names each release and when it was made, the
+// changelog, which holds each release's notes under its version, and the
+// page that lists every release.
 const (
-	releasesFeed = "https://github.com/anthropics/claude-code/releases.atom"
-	releasesPage = "https://github.com/anthropics/claude-code/releases"
+	releasesFeed      = "https://github.com/anthropics/claude-code/releases.atom"
+	releasesChangelog = "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md"
+	releasesPage      = "https://github.com/anthropics/claude-code/releases"
 	// releasesSite is the repository that publishes the releases.
 	releasesSite = "github.com/anthropics/claude-code"
 	// releasesSeries names a week of releases in its item's key.
@@ -28,11 +30,16 @@ const (
 	releasesTitle  = "Claude Code releases"
 )
 
-// feedTypes are the media types that a release feed may answer as.
-var feedTypes = []string{"application/atom+xml", "application/xml", "text/xml"}
+// feedTypes are the media types that a release feed may answer as, and
+// changelogTypes those that the changelog may.
+var (
+	feedTypes      = []string{"application/atom+xml", "application/xml", "text/xml"}
+	changelogTypes = []string{"text/plain", "text/markdown"}
+)
 
 // readKept bounds the release tags in a cursor, newest last. The feed holds
-// its ten newest, so a tag older than readKept left the feed long before.
+// only its newest releases, so readKept reaches well past any tag that the
+// feed can still hold.
 const readKept = 50
 
 // What a release poll counts, by the name its log line counts it under.
@@ -61,31 +68,24 @@ type releasesCursor struct {
 type pendingRelease struct {
 	Tag  string `json:"tag"`
 	Week string `json:"week"`
+	// At is when the feed says the release was made, in RFC 3339.
+	At string `json:"at"`
 }
 
 // atomFeed is the release feed as GitHub writes it: an Atom feed of its
 // newest releases, newest first.
 type atomFeed struct {
-	Entries []atomEntry `xml:"entry"`
-}
-
-type atomEntry struct {
-	// ID is tag:github.com,2008:Repository/<id>/<tag>.
-	ID      string `xml:"id"`
-	Title   string `xml:"title"`
-	Updated string `xml:"updated"`
-	Links   []struct {
-		Rel  string `xml:"rel,attr"`
-		Href string `xml:"href,attr"`
-	} `xml:"link"`
-	// Content is the release's notes as HTML.
-	Content string `xml:"content"`
+	Entries []struct {
+		// ID is tag:github.com,2008:Repository/<id>/<tag>.
+		ID      string `xml:"id"`
+		Updated string `xml:"updated"`
+	} `xml:"entry"`
 }
 
 // release is one entry of the feed as a poll reads it.
 type release struct {
-	tag, title, link, notes string
-	at                      time.Time
+	tag string
+	at  time.Time
 }
 
 // parseReleases reads the feed's releases, oldest first. An entry with no
@@ -102,15 +102,9 @@ func parseReleases(body []byte, now time.Time) ([]release, error) {
 		if tag == "" {
 			continue
 		}
-		r := release{tag: tag, title: strings.TrimSpace(e.Title), notes: e.Content, at: now}
+		r := release{tag: tag, at: now}
 		if at, err := time.Parse(time.RFC3339, strings.TrimSpace(e.Updated)); err == nil {
 			r.at = at.UTC()
-		}
-		for _, l := range e.Links {
-			if l.Rel == "alternate" || l.Rel == "" {
-				r.link = l.Href
-				break
-			}
 		}
 		out = append(out, r)
 	}
@@ -118,10 +112,39 @@ func parseReleases(body []byte, now time.Time) ([]release, error) {
 	return out, nil
 }
 
+// changelogNotes reads the changelog's notes of each version, by the version
+// that its "## " heading names, such as 2.1.330.
+func changelogNotes(body []byte) map[string]string {
+	out := map[string]string{}
+	version := ""
+	var notes []string
+	flush := func() {
+		if version != "" {
+			out[version] = strings.TrimSpace(strings.Join(notes, "\n"))
+		}
+	}
+	for line := range strings.SplitSeq(strings.ReplaceAll(string(body), "\r\n", "\n"), "\n") {
+		if heading, ok := strings.CutPrefix(line, "## "); ok {
+			flush()
+			version, notes = strings.TrimSpace(heading), nil
+			continue
+		}
+		if strings.HasPrefix(line, "# ") {
+			flush()
+			version, notes = "", nil
+			continue
+		}
+		notes = append(notes, line)
+	}
+	flush()
+	return out
+}
+
 // pollReleases reads the release feed. The first poll records each release
-// that it holds and lands nothing. Each later poll records each new release
-// under its ISO week, and lands one item for each week before its own that
-// holds one, with each release's notes that the feed still holds.
+// that it holds and lands nothing, and a first feed that holds none fails, so
+// that no baseline is empty. Each later poll records each new release under
+// its ISO week. Once a week has ended, the poll reads the changelog and lands
+// one item for the week, holding each of its releases' notes.
 func (p Poller) pollReleases(ctx context.Context, poll polling.Poll) polling.Outcome {
 	var was releasesCursor
 	held, err := readCursor(poll, &was)
@@ -139,6 +162,9 @@ func (p Poller) pollReleases(ctx context.Context, poll polling.Poll) polling.Out
 	}
 	week := itemkey.ISOWeek(now)
 	if !held {
+		if len(releases) == 0 {
+			return failed(errors.New("the release feed holds no release, so the first poll records no baseline and waits for a feed that holds one"))
+		}
 		position := releasesCursor{Open: week}
 		for _, r := range releases {
 			position.Read = append(position.Read, r.tag)
@@ -164,99 +190,85 @@ func (p Poller) pollReleases(ctx context.Context, poll polling.Poll) polling.Out
 		}
 		read[r.tag] = true
 		position.Read = append(position.Read, r.tag)
-		position.Pending = append(position.Pending, pendingRelease{Tag: r.tag, Week: max(itemkey.ISOWeek(r.at), was.Open)})
+		position.Pending = append(position.Pending, pendingRelease{
+			Tag: r.tag, Week: max(itemkey.ISOWeek(r.at), was.Open), At: r.at.Format(time.RFC3339),
+		})
 		out.Counts[countNewRelease]++
 	}
 	position.Read = position.Read[max(0, len(position.Read)-readKept):]
-	inFeed := map[string]release{}
-	for _, r := range releases {
-		inFeed[r.tag] = r
+	ended := lastEnded(now)
+	var due []string
+	for _, pr := range position.Pending {
+		if pr.Week <= ended && !slices.Contains(due, pr.Week) {
+			due = append(due, pr.Week)
+		}
 	}
-	for _, w := range weeksBefore(position.Pending, week) {
-		var notes []release
-		var lost []string
+	if len(due) == 0 {
+		return withCursor(out, poll.Cursor, position)
+	}
+	slices.Sort(due)
+	log, err := p.read(ctx, releasesChangelog, 0, changelogTypes...)
+	if err != nil {
+		out.Warnings = append(out.Warnings, fmt.Sprintf("%s, so the releases of %s wait for the next poll", err, strings.Join(due, ", ")))
+		return withCursor(out, poll.Cursor, position)
+	}
+	notes := changelogNotes(log)
+	for _, w := range due {
+		var made []pendingRelease
 		for _, pr := range position.Pending {
-			if pr.Week != w {
-				continue
-			}
-			if r, ok := inFeed[pr.Tag]; ok {
-				notes = append(notes, r)
-			} else {
-				lost = append(lost, pr.Tag)
+			if pr.Week == w {
+				made = append(made, pr)
 			}
 		}
-		if len(lost) > 0 {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("the release feed no longer holds %s, so the item of %s lands without its notes",
-				strings.Join(lost, ", "), w))
-		}
-		if len(notes) == 0 {
-			continue
-		}
-		a, err := keepReleaseWeek(ctx, poll.Keep, w, notes, lost)
+		a, lost, err := keepReleaseWeek(ctx, poll.Keep, w, made, notes)
 		if err != nil {
 			return failed(err)
+		}
+		if len(lost) > 0 {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("the changelog holds no notes of %s, so the item of %s names them without their notes",
+				strings.Join(lost, ", "), w))
 		}
 		out.Arrivals = append(out.Arrivals, a)
 		out.Counts[countWeekLanded]++
 	}
-	var waiting []pendingRelease
-	for _, pr := range position.Pending {
-		if pr.Week >= week {
-			waiting = append(waiting, pr)
-		}
-	}
-	position.Pending = waiting
+	position.Pending = slices.DeleteFunc(position.Pending, func(pr pendingRelease) bool { return pr.Week <= ended })
 	return withCursor(out, poll.Cursor, position)
 }
 
-// weeksBefore are the weeks of pending before week, oldest first.
-func weeksBefore(pending []pendingRelease, week string) []string {
-	var out []string
-	for _, pr := range pending {
-		if pr.Week < week && !slices.Contains(out, pr.Week) {
-			out = append(out, pr.Week)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-// keepReleaseWeek keeps the item of week, which holds the notes of releases,
-// oldest first, and says which of the week's releases left the feed before
-// it, and answers its arrival.
+// keepReleaseWeek keeps the item of week, which holds the notes of each
+// release made in it, oldest first, as the changelog holds them under the
+// release's version. It answers the item's arrival, and the tag of each
+// release whose notes the changelog does not hold, which the item names
+// without its notes.
 func keepReleaseWeek(ctx context.Context, keep func(context.Context, []byte, string) (string, error),
-	week string, releases []release, lost []string,
-) (server.ReportArrival, error) {
+	week string, made []pendingRelease, notes map[string]string,
+) (server.ReportArrival, []string, error) {
 	key, err := itemkey.FromWeek(releasesSeries, week)
 	if err != nil {
-		return server.ReportArrival{}, err
+		return server.ReportArrival{}, nil, err
 	}
 	title := fmt.Sprintf("%s, %s", releasesTitle, week)
+	var tags, lost []string
+	for _, pr := range made {
+		tags = append(tags, pr.Tag)
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>%s</title></head><body>\n<article>\n<h1>%s</h1>\n",
-		html.EscapeString(title), html.EscapeString(title))
-	var tags []string
-	for _, r := range releases {
-		tags = append(tags, r.tag)
-	}
-	fmt.Fprintf(&b, "<p>%d %s in %s: %s.</p>\n", len(releases), plural(len(releases), "release", "releases"), week, html.EscapeString(strings.Join(tags, ", ")))
-	for _, r := range releases {
-		version := cmp.Or(r.title, r.tag)
-		fmt.Fprintf(&b, "<section>\n<h2>%s</h2>\n<p>Released %s.", html.EscapeString(version), r.at.Format(time.RFC3339))
-		if r.link != "" {
-			fmt.Fprintf(&b, " <a href=\"%s\">%s</a>", html.EscapeString(r.link), html.EscapeString(r.link))
+	fmt.Fprintf(&b, "# %s\n\n%d %s made in %s, oldest first: %s. Each one's notes are as %s holds them.\n",
+		title, len(made), plural(len(made), "release", "releases"), week, strings.Join(tags, ", "), releasesChangelog)
+	for _, pr := range made {
+		fmt.Fprintf(&b, "\n## %s\n\nReleased %s: %s/tag/%s\n\n", pr.Tag, pr.At, releasesPage, pr.Tag)
+		if n, ok := notes[strings.TrimPrefix(pr.Tag, "v")]; ok {
+			b.WriteString(n + "\n")
+		} else {
+			lost = append(lost, pr.Tag)
+			b.WriteString("The changelog held no notes of this release when this week's item landed.\n")
 		}
-		b.WriteString("</p>\n" + r.notes + "\n</section>\n")
 	}
-	if len(lost) > 0 {
-		fmt.Fprintf(&b, "<p>The feed no longer held %s when this item landed, so its notes are not here.</p>\n", html.EscapeString(strings.Join(lost, ", ")))
-	}
-	b.WriteString("</article></body></html>\n")
-	sum, err := keep(ctx, []byte(b.String()), "text/html; charset=utf-8")
+	sum, err := keep(ctx, []byte(b.String()), extract.MediaTypeMarkdown+"; charset=utf-8")
 	if err != nil {
-		return server.ReportArrival{}, err
+		return server.ReportArrival{}, nil, err
 	}
-	newest := releases[len(releases)-1].at.Format(time.RFC3339)
+	newest := made[len(made)-1].At
 	fields := map[string]string{
 		FieldIndex: IndexReleases, FieldSite: releasesSite, FieldWeek: week, FieldReleases: strings.Join(tags, " "),
 	}
@@ -264,8 +276,8 @@ func keepReleaseWeek(ctx context.Context, keep func(context.Context, []byte, str
 		fields[FieldReleasesLost] = strings.Join(lost, " ")
 	}
 	return server.ReportArrival{
-		Key: key, URL: releasesPage, MediaType: extract.MediaTypeHTML, Title: title, Fields: fields, SourceTS: &newest, BlobSHA256: &sum,
-	}, nil
+		Key: key, URL: releasesPage, MediaType: extract.MediaTypeMarkdown, Title: title, Fields: fields, SourceTS: &newest, BlobSHA256: &sum,
+	}, lost, nil
 }
 
 func plural(n int, one, many string) string {

@@ -25,6 +25,7 @@ import (
 // The URLs that the anthropic source reads, each served from its fixture.
 const (
 	anthropicReleases        = "https://github.com/anthropics/claude-code/releases.atom"
+	anthropicChangelog       = "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md"
 	anthropicCodeDocs        = "https://code.claude.com/docs/llms-full.txt"
 	anthropicPlatformDocs    = "https://platform.claude.com/llms-full.txt"
 	anthropicAnthropicPosts  = "https://www.anthropic.com/sitemap.xml"
@@ -47,7 +48,7 @@ func newStandInAnthropic(t *testing.T) *standInAnthropic {
 	t.Helper()
 	s := &standInAnthropic{bodies: map[string]string{}}
 	for link, file := range map[string]string{
-		anthropicReleases: "releases.atom", anthropicCodeDocs: "code-claude-com-llms-full.txt",
+		anthropicReleases: "releases.atom", anthropicChangelog: "CHANGELOG.md", anthropicCodeDocs: "code-claude-com-llms-full.txt",
 		anthropicPlatformDocs: "platform-claude-com-llms-full.txt", anthropicAnthropicPosts: "anthropic-com-sitemap.xml",
 		anthropicClaudePosts: "claude-com-sitemap.xml",
 	} {
@@ -69,7 +70,7 @@ func newStandInAnthropic(t *testing.T) *standInAnthropic {
 		switch {
 		case strings.HasSuffix(link, ".atom"):
 			w.Header().Set("Content-Type", "application/atom+xml; charset=utf-8")
-		case strings.HasSuffix(link, ".txt"):
+		case strings.HasSuffix(link, ".txt"), strings.HasSuffix(link, ".md"):
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		case strings.HasSuffix(link, ".xml"):
 			w.Header().Set("Content-Type", "application/xml")
@@ -110,7 +111,8 @@ func (s *standInAnthropic) edit(t *testing.T, link, old, new string) {
 	s.bodies[link] = strings.ReplaceAll(s.bodies[link], old, new)
 }
 
-// addRelease puts a release of tag at the head of the feed, made at at.
+// addRelease puts a release of tag at the head of the feed, made at at, and
+// its notes at the head of the changelog.
 func (s *standInAnthropic) addRelease(t *testing.T, tag string, at time.Time) {
 	t.Helper()
 	entry := fmt.Sprintf(`  <entry>
@@ -124,6 +126,8 @@ func (s *standInAnthropic) addRelease(t *testing.T, tag string, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.bodies[anthropicReleases] = strings.Replace(s.bodies[anthropicReleases], "  <entry>", entry, 1)
+	notes := fmt.Sprintf("## %s\n\n- Stand-in change of %s\n\n## ", strings.TrimPrefix(tag, "v"), tag)
+	s.bodies[anthropicChangelog] = strings.Replace(s.bodies[anthropicChangelog], "## ", notes, 1)
 }
 
 // addPost puts link in sitemap, as the site's newest URL.
@@ -169,13 +173,15 @@ func newAnthropicPipeline(t *testing.T) (*pipeline, *extract.Registry) {
 
 // Each anthropic connector's first poll records its index and lands nothing.
 // A release made after it waits until its ISO week ends, and the first poll
-// after lands one item for the week, holding that release's notes. A docs
-// page that changes joins its site's item of the week, whole, and a page that
-// leaves the index lands nothing. The docs item parses into one unit per
-// heading, and a shell comment in a code block opens none. A new URL under
-// anthropic.com's /news/ lands at once, under its canonical URL's key, and
-// its parse GETs the page. A new claude.com /marketplace/ URL lands nothing.
-// A poll with nothing new lands nothing.
+// after lands one item for the week, holding that release's notes from the
+// changelog. A docs page that changes joins its site's item of the week,
+// whole, and a page that leaves the index lands nothing. So does a change to
+// the platform index's footer or to a nav heading between its pages. Each
+// week's item parses into one unit per heading, and a shell comment in a
+// code block opens none. A new URL under anthropic.com's /news/ lands at
+// once, under its canonical URL's key, and its parse GETs the page. A new
+// claude.com guide lands once, and neither its chapter nor a /marketplace/
+// URL lands. A poll with nothing new lands nothing.
 func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAndEachNewPost(t *testing.T) {
 	stand := newStandInAnthropic(t)
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
@@ -207,14 +213,20 @@ func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAndEachNewPost(t *
 	stand.edit(t, anthropicCodeDocs, "Text of the second test page.", "Text of the second test page, changed.")
 	stand.edit(t, anthropicCodeDocs, "# Third test page\nSource: https://code.claude.com/docs/en/third-test-page\n\nText of the third test page.\n\n", "")
 	stand.edit(t, anthropicPlatformDocs, "Text of the second platform page,", "Changed text of the second platform page,")
+	stand.edit(t, anthropicPlatformDocs, "Last generated: 2026-11-25T00:00:00.000Z", "Last generated: 2026-11-26T00:00:00.000Z")
+	stand.edit(t, anthropicPlatformDocs, "### Test first steps", "### Test first steps, renamed")
 	news := "https://www.anthropic.com/news/second-test-post"
+	guide := "https://claude.com/resources/guides/second-test-guide"
 	listing := "https://claude.com/marketplace/another-listing"
 	stand.addPost(anthropicAnthropicPosts, news)
+	stand.addPost(anthropicClaudePosts, guide)
+	stand.addPost(anthropicClaudePosts, guide+"/first-chapter")
 	stand.addPost(anthropicClaudePosts, listing)
 	newsKey, _ := itemkey.FromURL(news)
+	guideKey, _ := itemkey.FromURL(guide)
 	now = time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
-	if got := pollAll(); !slices.Equal(got, []string{newsKey}) {
-		t.Fatalf("the polls before the week ends reported %v, want the new post alone", got)
+	if got := pollAll(); !slices.Equal(got, []string{newsKey, guideKey}) {
+		t.Fatalf("the polls before the week ends reported %v, want the new post and the new guide alone", got)
 	}
 
 	now = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
@@ -225,8 +237,8 @@ func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAndEachNewPost(t *
 	}
 	week := p.item(t, releases)
 	notes := p.blobText(t, week.Item.BlobSHA256)
-	if week.Item.MediaType != extract.MediaTypeHTML || week.Item.Zone != store.Outside || week.Sightings[0].Fields[anthropic.FieldReleases] != "v9.0.4" ||
-		!strings.Contains(notes, "<p>Stand-in note of v9.0.4.</p>") || strings.Contains(notes, "v9.0.3") || strings.Contains(notes, "v9.0.5") {
+	if week.Item.MediaType != extract.MediaTypeMarkdown || week.Item.Zone != store.Outside || week.Sightings[0].Fields[anthropic.FieldReleases] != "v9.0.4" ||
+		!strings.Contains(notes, "- Stand-in change of v9.0.4") || strings.Contains(notes, "v9.0.3") || strings.Contains(notes, "v9.0.5") {
 		t.Errorf("the week's releases item is %s holding %q, want v9.0.4's notes alone", jsonOf(week), notes)
 	}
 	docs := p.item(t, codeDocs)
@@ -237,10 +249,11 @@ func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAndEachNewPost(t *
 		t.Errorf("the week's docs item is %s holding %q, want the changed page alone", jsonOf(docs), text)
 	}
 
-	if n := p.run(t, extractors.Handlers(p.worker, stand.reader(), quiet)...); n != 4 {
+	if n := p.run(t, extractors.Handlers(p.worker, stand.reader(), quiet)...); n != 5 {
 		t.Fatalf("ran %d parses, want one for each landed item", n)
 	}
 	for key, want := range map[string][]string{
+		releases:     {"Claude Code releases, 2026-W48", "v9.0.4"},
 		codeDocs:     {"Claude Code docs: 1 page new or changed in 2026-W48", "Second test page", "A section of the second page"},
 		platformDocs: {"Claude Developer Platform docs: 1 page new or changed in 2026-W48", "Second platform page", "A section of the second platform page"},
 	} {

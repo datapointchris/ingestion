@@ -7,9 +7,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/polling"
 	"github.com/datapointchris/ingestion/publicweb"
 	"github.com/datapointchris/ingestion/server"
@@ -34,20 +37,33 @@ func NewPoller(pages publicweb.Reader, links LinkLandings, now func() time.Time)
 	return Poller{pages: pages, links: links, now: now}
 }
 
+// indexes are the indexes that a connector may name, each with the poll that
+// reads it. A connector's rules and its poll both read this one map.
+var indexes = map[string]func(Poller, context.Context, polling.Poll) polling.Outcome{
+	IndexReleases: Poller.pollReleases,
+	IndexDocs:     Poller.pollDocs,
+	IndexPosts:    Poller.pollPosts,
+}
+
+// indexNames names each index, sorted, as "a, b or c".
+func indexNames() string {
+	names := slices.Sorted(maps.Keys(indexes))
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
+}
+
 // Poll reads the index that the connector's source_parameters name.
 func (p Poller) Poll(ctx context.Context, poll polling.Poll) polling.Outcome {
-	switch index := poll.Connector.SourceParameters[ParameterIndex]; index {
-	case IndexReleases:
-		return p.pollReleases(ctx, poll)
-	case IndexDocs:
-		return p.pollDocs(ctx, poll)
-	case IndexPosts:
-		return p.pollPosts(ctx, poll)
-	default:
-		return failed(fmt.Errorf("connector %s names %s %q, which is not %s, %s or %s",
-			poll.Connector.Name, ParameterIndex, index, IndexReleases, IndexDocs, IndexPosts))
+	index := poll.Connector.SourceParameters[ParameterIndex]
+	read, ok := indexes[index]
+	if !ok {
+		return failed(fmt.Errorf("connector %s names %s %q, which is not %s", poll.Connector.Name, ParameterIndex, index, indexNames()))
 	}
+	return read(p, ctx, poll)
 }
+
+// lastEnded is the newest ISO week that has ended at now: the week before
+// now's. A week's item lands once its week is lastEnded or older.
+func lastEnded(now time.Time) string { return itemkey.ISOWeek(now.AddDate(0, 0, -7)) }
 
 // read GETs the index at link, of one of mediaTypes, and of up to bound
 // bytes where bound is not zero.

@@ -1,20 +1,18 @@
 // Package sources holds each source that this build carries, as the source
 // registers it once from its own init. A registration names the rules for
-// the source's connectors, the scopes for its service client, the login
-// that opens a person's client where the source takes no service client, or
-// that the source reads the public web alone and takes no client, and an opener
+// the source's connectors, how a worker reaches the source, and an opener
 // for each stage that a worker runs for it: its poll, its delete, its
 // refresh of metrics, its extractors and its reader of comments, which the
 // comments stage asks a model about. A set checks its connectors
 // against the same registration, through connectors.RegisterSource, and the
 // builtin extractors take its extractors, through extract.Register. A worker
-// opens one client per [source.<name>] table, or the public web's client for
-// a source that reads it alone, and asks the registration for the handler of
-// each of the source's stages. So a new stage of a source
+// opens one client per source as its Reach says, and asks the registration
+// for the handler of each of the source's stages. So a new stage of a source
 // changes this package and the source, and nothing in cmd.
 package sources
 
 import (
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -31,25 +29,41 @@ import (
 	"github.com/datapointchris/ingestion/worker"
 )
 
+// Reach is how a worker reaches a source, and so what its [source.<name>]
+// table names.
+type Reach int
+
+const (
+	// ReachServiceClient signs in as a service client with the source's
+	// Scopes. Its table names api, client_id or token_command, and an issuer
+	// where the file's is not its own.
+	ReachServiceClient Reach = iota
+	// ReachPersonLogin signs in as a person through the source's Login, as a
+	// Google Reader API does. Its table names api and login, and the password
+	// reaches the worker in the environment alone.
+	ReachPersonLogin
+	// ReachPublicWeb reads only pages on the public internet, as anyone may
+	// GET them, through publicweb.Client with no api. It holds no credential,
+	// so it takes no table, and a worker refuses a table that names a way to
+	// reach it.
+	ReachPublicWeb
+)
+
 // Registration is one source as this build carries it.
 type Registration struct {
 	// Name is what a connector's source names, the suffix of its tasks'
 	// capabilities, and its table's name under [source] in a worker's config.
 	Name string
+	// Reach is how a worker reaches the source.
+	Reach Reach
 	// Scopes is every scope that the source's service client asks its token
-	// for, one client serving each of the source's stages.
+	// for, one client serving each of the source's stages. Only a source that
+	// a service client reaches sets it.
 	Scopes []string
 	// Login opens the client of a source that signs in as a person, with a
-	// login and a password, rather than as a service client, as a Google
-	// Reader API does. Its [source.<name>] table names api and login, and the
-	// password reaches the worker in the environment alone. A source that
-	// signs in as a service client leaves it nil.
+	// login and a password. Only a source that a person's login reaches sets
+	// it, and that source must.
 	Login func(api, login, password string) *http.Client
-	// PublicWeb marks a source that reads only pages on the public internet,
-	// as anyone may GET them, so it holds no credential and needs no
-	// [source.<name>] table. A worker opens each of its stages on
-	// publicweb.Client, with no api, whether or not its config holds a table.
-	PublicWeb bool
 	// Rules answers why a connector of the source cannot run, one problem
 	// each. A source with none takes no source_parameters.
 	Rules func(connectors.Connector) []string
@@ -83,8 +97,15 @@ var registered = map[string]Registration{}
 
 // Register records r, records with connectors what a set checks of it, and
 // adds its extractors to the builtin ones, so landing queues their parses.
-// Registering a source twice panics, as a duplicate is a build error.
+// Registering a source twice panics, as a duplicate is a build error, and so
+// does a Reach that no worker opens or that disagrees with Login and Scopes.
 func Register(r Registration) {
+	switch {
+	case r.Reach < ReachServiceClient || r.Reach > ReachPublicWeb:
+		panic(fmt.Sprintf("sources: %s names Reach %d, which no worker opens", r.Name, r.Reach))
+	case (r.Reach == ReachPersonLogin) != (r.Login != nil), r.Reach != ReachServiceClient && len(r.Scopes) > 0:
+		panic("sources: " + r.Name + " sets Login or Scopes that its Reach does not take, or lacks the Login that it does")
+	}
 	connectors.RegisterSource(connectors.Source{
 		Name: r.Name, Polls: r.Poller != nil, Deletes: r.Deleter != nil, RefreshesMetrics: r.Refresher != nil, Rules: r.Rules,
 	})
