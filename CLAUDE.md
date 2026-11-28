@@ -58,6 +58,7 @@ never ahead of it. A stage's code goes in its own package:
 | `server` | the HTTP API that `ingestion serve` answers. Each row of its route table names the route's scope and what a repeat does. The CLI's retry and the router's key check read those rows. `push.go` holds the keyed push route. It lands a link as an outside item through a push connector, only where an extractor reads the link's kind or fetches its page. It places the item where the push names a destination. `review.go` holds the review list, which answers each choice under the set in force, and the place, archive and drop routes. The place route takes a choice or a destination |
 | `worker` | `ingestion worker run`, which leases tasks by capability under a fencing token, no more of a capability, or of a slot group's capabilities together, at once than its slot limit |
 | `push` | `ingestion push`, which lands a new link through the push route placed at psyche, waits for the item's parse and scan as the item answer's `progress` reads them from their tasks and outputs, writes the scanned parse as the parse-input document that psyche's `relate --parse -` reads, and runs psyche on this machine with it; and in `testdata/`, the copy of psyche's schema that the push's test validates against |
+| `browsertabs` | the browser tab button. In `extension/`, the Manifest V3 extension: its popup asks the service worker to send the link of each open web tab in the window, unpinned, `http` or `https`, and in Vivaldi of the active tab's workspace, in one native message. The worker closes each tab that landed and marks each refused tab's button with the reason. A change of the active tab closes the popup. So where any tab was refused, the worker opens `outcome.html` to list each one. The package also holds the native message's framing. `Serve` pushes each link through a `Pusher`, through `DefaultConnector` where the message names none, under `IdempotencyKey` of the connector and the canonical URL, and answers each outcome. `HostManifest` builds the host's manifest. It admits only the id that `ExtensionID` derives from the extension manifest's `key`. `WriteHostManifest` writes it where a browser reads it. `Browsers` names each browser that `ingestion browser-tabs install` writes the manifest into. `ProfileDir` gives the directory of each browser's profiles on each OS. `WriteExtension` and `RemoveExtension` touch only the extension's own files, in a directory that is empty or holds this extension |
 | `views/review` | the review tab of `ingestion tui`: a reader of the review queue and the parse under the cursor, the order of the queue under each of the sorts and groupings that `store` names, a renderer of each row and of the card that a person decides from into a gotermboard frame, where each unit of the parse opens with its number, which a finding names, and draws as its extractor labels it: a web page's headings as headings and its code in a fence that the code cannot close, a page's or a comment's label as the unit's heading, and a memo's span before its text, and the keys that pick each of review's choices, which `ChoiceBindings` binds one each, with a line each in the bar under the strip, or ask for the read of its comments, through a `Service` port, which `cmd/tui.go` fills with the CLI's own calls. `ChoiceKeys` holds what a choice's key does on either tab: the watch asks for its playlist from the list that `ypl playlists list --json` prints on the person's machine, the psyche choice hands the terminal to psyche relate on this machine once its placement lands, and archive asks what was liked. A placement, archive or drop keeps the card as presented, and its keys' writes run through gotermboard's `keywrites` queue |
 | `views/history` | the history tab of `ingestion tui`: a reader of `GET /api/v1/items` under the outcome filter that `h` and `l` step through, newest landed first and with no chapters, a renderer of each row's outcome, destination, decider and cause into a gotermboard frame, and a key per placing choice and archive, bound as `review.ChoiceBindings` binds them and run through `review.ChoiceKeys`, through a `Service` port that `cmd/tui.go` fills with the CLI's own calls. It reads the choices of the set in force from the review queue's answer. Its keys post to the routes that review's keys post to, so placing or archiving a gate's drop here overrules the gate |
 
@@ -191,6 +192,11 @@ Docling, and the newest done parse otherwise.
   stage. A push of a new link lands it as the person's, placed at psyche and read as is, so only
   its parse and scan run. psyche's relate is its only model call. Only a person runs it, on the
   machine where psyche runs, and nothing in the service calls psyche.
+- **The browser tab button pushes each tab's link as the person, through the CLI.** A browser
+  starts `ingestion` as its native messaging host, with the extension's origin as the one
+  argument. `runBare` hands that start to `browsertabs.Serve`. The host pushes under the CLI's own
+  login, so the extension holds no secret and each push is the person's. It names no
+  destination, so the gates place each item.
 - **A pushed link lands only where an extractor reads it at its source, or fetches its page.**
   `youtube-captions` reads a YouTube video's link through ypl. Any other link that keys as a `url`
   lands as `text/html` with no bytes. Its `article-trafilatura` parse on the worker then GETs the
@@ -389,6 +395,10 @@ pinned `yr` over the ATR-shaped rules in `scan/testdata/atr`. Its `image` job bu
 Dockerfile and runs `yr` in the image over a known post. Each test that reads real outsider text
 takes its directory from an environment variable and skips without it, and it reports counts and
 rule ids alone.
+
+The tab button's test drives the Chromium-family browser that `INGESTION_TEST_BROWSER` names,
+headless on a scratch profile, and skips without it. The browser starts the test binary itself as
+the native messaging host.
 
 ## Releasing
 

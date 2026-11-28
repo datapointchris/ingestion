@@ -1,0 +1,9 @@
+# A push connector takes each link that the browser tab button sends. The
+# button's extension sends the link of every open web tab in a window, and
+# `ingestion`, as the browser's native messaging host, pushes each one. The
+# route lands a link outside, so the connector names no zone.
+name: browser-tabs
+mode: push
+source: browser-tab-sends
+due_interval: 7d
+tags: []

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/datapointchris/ingestion/schemas/browser-tabs-request.schema.json",
+  "title": "The browser tab button's message to its native messaging host",
+  "description": "The one native message that the extension sends ingestion, which the browser starts as its native messaging host. It names the link of each web tab to push.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["urls"],
+  "properties": {
+    "connector": {"description": "The push connector that each link lands through. Where it is absent, the host pushes through its default, browser-tabs.", "type": "string", "minLength": 1},
+    "urls": {"description": "The link of each tab, in the order of the tabs.", "type": "array", "items": {"type": "string"}}
+  }
+}

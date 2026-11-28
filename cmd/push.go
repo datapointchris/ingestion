@@ -167,14 +167,7 @@ func isLink(ref string) bool {
 // pushLink lands link through connector as an item placed at psyche, and
 // answers the item that the service landed or already held.
 func pushLink(ctx context.Context, config, api, connector, link string) (server.PushedItem, error) {
-	body, err := json.Marshal(server.PushRequest{Connector: connector, URL: link, Destination: push.Destination})
-	if err != nil {
-		return server.PushedItem{}, err
-	}
-	var answer server.PushAnswer
-	_, _, err = callJSON(ctx, config, api, call{
-		Route: server.RouteItemsPush, Target: "/api/v1/items", Header: http.Header{"Content-Type": {"application/json"}}, Body: body,
-	}, &answer)
+	item, err := pushOne(ctx, config, api, server.PushRequest{Connector: connector, URL: link, Destination: push.Destination}, "")
 	var refused *refusal
 	switch {
 	case errors.As(err, &refused) && refused.Code == server.CodeDestinationNotDeclared:
@@ -184,9 +177,27 @@ func pushLink(ctx context.Context, config, api, connector, link string) (server.
 		return server.PushedItem{}, fmt.Errorf("%w: %s. --connector names a push connector of the set in force", goclikit.ErrUsage, refused.Message)
 	case errors.As(err, &refused) && (refused.Code == server.CodeLinkNotRead || refused.Code == server.CodeInvalidLink):
 		return server.PushedItem{}, fmt.Errorf("%w: %s", goclikit.ErrUsage, refused.Message)
-	case err != nil:
+	}
+	return item, err
+}
+
+// pushOne sends req, the push of one link, under idempotencyKey, or under a
+// fresh key where it is "", and answers the item that the service landed or
+// already held. The route's refusal is a *refusal, which each caller maps.
+func pushOne(ctx context.Context, config, api string, req server.PushRequest, idempotencyKey string) (server.PushedItem, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
 		return server.PushedItem{}, err
-	case len(answer.Items) != 1:
+	}
+	header := http.Header{"Content-Type": {"application/json"}}
+	if idempotencyKey != "" {
+		header.Set(server.IdempotencyKey, idempotencyKey)
+	}
+	var answer server.PushAnswer
+	if _, _, err := callJSON(ctx, config, api, call{Route: server.RouteItemsPush, Target: "/api/v1/items", Header: header, Body: body}, &answer); err != nil {
+		return server.PushedItem{}, err
+	}
+	if len(answer.Items) != 1 {
 		return server.PushedItem{}, fmt.Errorf("the push of one link answered %d items", len(answer.Items))
 	}
 	return answer.Items[0], nil

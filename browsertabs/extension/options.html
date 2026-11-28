@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Send tabs to ingestion: options</title>
+<style>
+  body { font: 14px sans-serif; margin: 1em; }
+  input { width: 16em; }
+</style>
+<label>Push connector <input id="connector" spellcheck="false" placeholder="the host's default"></label>
+<button id="save">Save</button>
+<p id="saved"></p>
+<p>The push connector that each sent tab lands through. The declarations in force must declare it as a push connector.
+Leave it empty for the host's default, which <code>ingestion browser-tabs --help</code> names.</p>
+<script src="options.js"></script>

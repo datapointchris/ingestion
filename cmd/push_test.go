@@ -16,6 +16,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/datapointchris/ingestion/browsertabs"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/freshrss"
 	"github.com/datapointchris/ingestion/itemkey"
@@ -42,6 +43,12 @@ const fakePsycheEnv = "INGESTION_TEST_FAKE_PSYCHE"
 func TestMain(m *testing.M) {
 	if dir := os.Getenv(fakePsycheEnv); dir != "" {
 		os.Exit(fakePsyche(dir))
+	}
+	// A browser that the tab button's test drives starts this binary as its
+	// native messaging host, as it starts the CLI.
+	if len(os.Args) == 2 && browsertabs.IsOrigin(os.Args[1]) {
+		Execute()
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
