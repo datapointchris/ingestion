@@ -47,8 +47,13 @@ var rootCmd = &cobra.Command{
 }
 
 // runBare opens `ingestion tui` for a person at a terminal, prints the help for a program or an
-// agent with none, and refuses a word that names no command, as cobra would.
+// agent with none, and refuses a word that names no command, as cobra would. A browser starts
+// its native messaging host with the extension's origin as the one argument, so an origin
+// runs the browser tab button's host.
 func runBare(cmd *cobra.Command, args []string) error {
+	if startsBrowserHost(args) {
+		return runBrowserTabsHost(cmd.Context(), configPath(cmd), cmd.InOrStdin(), cmd.OutOrStdout())
+	}
 	if len(args) > 0 {
 		return goclikit.UnknownCommand(cmd, args[0])
 	}

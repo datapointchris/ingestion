@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/datapointchris/ingestion/schemas/browser-tabs-answer.schema.json",
+  "title": "The native messaging host's answer to the browser tab button",
+  "description": "What ingestion, run as the extension's native messaging host, answers its one message: the outcome of each link's push, in the message's order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "tabs"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "error": {"description": "Why the host pushed no link, where the message could not be read. Every tab then stays open.", "type": "string"},
+    "tabs": {"description": "One outcome for each link of the message, in its order.", "type": "array", "items": {"$ref": "#/$defs/tab"}}
+  },
+  "$defs": {
+    "tab": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "outcome"],
+      "properties": {
+        "url": {"description": "The link as the message named it.", "type": "string"},
+        "outcome": {"description": "landed where the service holds the link's item now, and refused where it does not.", "enum": ["landed", "refused"]},
+        "key": {"description": "The landed item's key.", "type": "string"},
+        "created": {"description": "False where the service already held the item, and the push added one more sighting of it.", "type": "boolean"},
+        "code": {"description": "The push route's refusal code, such as link_not_read, or http_ and the status where the refusal named no code. push_failed is a push that the service gave no answer to, or that could not be sent. not_sent is a link that the host did not push, because an earlier push failed.", "type": "string"},
+        "message": {"description": "Why the link was refused, in a sentence for a person.", "type": "string"}
+      },
+      "if": {"properties": {"outcome": {"const": "landed"}}},
+      "then": {"required": ["key", "created"], "not": {"anyOf": [{"required": ["code"]}, {"required": ["message"]}]}},
+      "else": {"required": ["code", "message"], "not": {"anyOf": [{"required": ["key"]}, {"required": ["created"]}]}}
+    }
+  }
+}

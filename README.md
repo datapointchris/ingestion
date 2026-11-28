@@ -524,6 +524,47 @@ newest task past its parse failed.
   hold and releases the first fill in one write. Each task they held returns in its place by when
   it was made, so a held folder's replay resumes where it stood.
 
+### The browser tab button sends each open web tab's link, and closes each tab that landed
+
+The button is a browser extension, and the CLI is its native messaging host. Each push goes out
+under the CLI's own login. So the browser holds no secret. Install it on each machine:
+
+```bash
+ingestion browser-tabs install
+```
+
+`install` writes the host manifest `ingestion.browser_tabs.json` into the `NativeMessagingHosts`
+directory of each Chromium-family browser whose profile directory exists. It looks for Vivaldi,
+Google Chrome, Chromium, Brave and Microsoft Edge, below `$XDG_CONFIG_HOME` on Linux and below
+`~/Library/Application Support` on macOS. The manifest names the running binary and admits only
+the extension. `install` then writes the extension's files to
+`$XDG_DATA_HOME/ingestion/browser-tabs-extension`, or to `--extension-dir`. Load the extension
+unpacked from there at the browser's extensions page, such as `vivaldi://extensions`, with
+developer mode on. A browser reads a host manifest only at startup, so restart it then. The
+manifest's `key` keeps the extension's id the same on every machine. `--dry-run` prints what
+`install` would write, and `uninstall` removes the manifests and the files.
+
+- **The button sends the link of every open web tab in its window, in one native message.** It
+  leaves out pinned tabs and tabs that are not `http` or `https`. Vivaldi keeps each tab's
+  workspace in its `vivExtData`, so in Vivaldi only the active tab's workspace is sent.
+- **The browser starts `ingestion` itself, with the extension's origin as its one argument.** It
+  reads the default config file. It pushes each link through `POST /api/v1/items`, naming the
+  push connector from the extension's options, `browser-tabs` by default, and no destination. So
+  the gates place each item. The `Idempotency-Key` names the connector and the link's canonical
+  URL, so a tab sent again answers its first landing.
+- **Each tab that landed closes, and each refused tab stays open.** The popup lists each refused
+  tab with the route's code and message, such as `link_not_read` for a Reddit post. The tab's
+  button shows `!`, with the reason as its title.
+- **When the service gives no answer, the host pushes no later tab.** That tab reads `push_failed`
+  and each later one `not_sent`, and all of them stay open, so pressing the button again sends
+  them.
+- **The set in force declares the connector as a push connector.** `browser-tabs` in
+  `examples/declarations/` is one. Until the set declares it, each tab is refused with
+  `connector_not_found`.
+
+`schemas/browser-tabs-request.schema.json` holds the message, and
+`schemas/browser-tabs-answer.schema.json` holds the host's answer.
+
 ### A Reddit export lands each save once, under its post's or comment's key
 
 Reddit answers its JSON only to a logged-in browser. So a bookmarklet in that browser exports the
