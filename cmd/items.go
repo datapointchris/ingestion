@@ -116,7 +116,7 @@ var itemsReplayCmd = &cobra.Command{
 		"extractor version, rule set or prompt is replayed this way, and its output is\n" +
 		"written beside the old one's.\n" +
 		"\n" +
-		"--stage is one of " + strings.Join(server.ReplayStages, ", ") + ".\n" +
+		wrapHelp("", "", strings.Fields("--stage is one of "+strings.Join(server.ReplayStages, ", ")+".")) + "\n" +
 		"The service refuses a stage that it holds no replay for, a --key that names\n" +
 		"no item, and a --connector that sighted no item. A stage that calls a model\n" +
 		"first prints how many items it would run on and an estimate of their tokens\n" +
@@ -164,10 +164,12 @@ var itemsReplayCmd = &cobra.Command{
 		"  ingestion items replay --stage parse --key reddit/t3_aq7ggd\n" +
 		"\n" +
 		"  # measure the quality gate against each placement a person made from review\n" +
-		"  ingestion items replay --stage quality --connector reddit-exports --placed-by person\n" +
+		"  ingestion items replay --stage quality --connector reddit-exports \\\n" +
+		"    --placed-by person\n" +
 		"\n" +
 		"  # ask the gate's prompt of another model on one labeled item\n" +
-		"  ingestion items replay --stage quality-arm --model sonnet --key reddit/t3_aq7ggd",
+		"  ingestion items replay --stage quality-arm --model sonnet \\\n" +
+		"    --key reddit/t3_aq7ggd",
 	Args: cobra.NoArgs,
 	RunE: runItemsReplay,
 }

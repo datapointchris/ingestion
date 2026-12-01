@@ -53,7 +53,8 @@ var pushCmd = &cobra.Command{
 	Example: "  ingestion push https://www.youtube.com/watch?v=<video id> --to psyche --relate\n" +
 		"  ingestion push https://example.com/<an article> --to psyche --relate\n" +
 		"  ingestion push reddit/t3_aq7ggd --to psyche --relate\n" +
-		"  ingestion push https://www.reddit.com/r/golang/comments/aq7ggd/ --to psyche --relate --enriched\n" +
+		"  ingestion push https://www.reddit.com/r/golang/comments/aq7ggd/ \\\n" +
+		"    --to psyche --relate --enriched\n" +
 		"  ingestion push reddit/t3_aq7ggd --to psyche --relate --json --wait 0",
 	Args: cobra.ExactArgs(1),
 	RunE: runPush,

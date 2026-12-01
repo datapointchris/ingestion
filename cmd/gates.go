@@ -121,12 +121,12 @@ var gatesProposalsCmd = &cobra.Command{
 	Use:   "proposals",
 	Short: "Read each change to the quality gate's prompt that its misses drafted",
 	Long: "A miss is an answer of the quality gate that a person's word went against:\n" +
-		"a placement from review that disagrees with its verdict or side guess, low-quality\n" +
-		"on an item that it passed, or read on one that it dropped. At each time of\n" +
-		"serve's [gates.proposals] schedule, serve projects the misses labeled since the\n" +
-		"last done proposal, so a failed draft's misses roll into the next. Where it\n" +
-		"finds any, it writes a proposal holding them and queues one prompt-proposal\n" +
-		"task. A time that finds none drafts nothing.\n" +
+		"a placement from review that disagrees with its verdict or side guess,\n" +
+		"low-quality on an item that it passed, or read on one that it dropped. At each\n" +
+		"time of serve's [gates.proposals] schedule, serve projects the misses labeled\n" +
+		"since the last done proposal, so a failed draft's misses roll into the next.\n" +
+		"Where it finds any, it writes a proposal holding them and queues one\n" +
+		"prompt-proposal task. A time that finds none drafts nothing.\n" +
 		"\n" +
 		"Each miss holds keys, enums, numbers and the person's own words, and never an\n" +
 		"item's title, URL or text, or the gate's domains, themes, idea or reason. So\n" +

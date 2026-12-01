@@ -32,7 +32,8 @@ var gatesRoutingRulesCmd = &cobra.Command{
 		"replay picks the same items, and a higher share keeps every item that a lower\n" +
 		"one picked. A rule never weighs in the review tab's order.",
 	Example: "  ingestion gates routing-rules list\n" +
-		"  ingestion gates routing-rules put quiet-feed --block --connector feed-reader --review-share 0.1\n" +
+		"  ingestion gates routing-rules put quiet-feed --block --connector feed-reader \\\n" +
+		"    --review-share 0.1\n" +
 		"  ingestion gates routing-rules retire quiet-feed",
 }
 
@@ -63,9 +64,11 @@ var gatesRoutingRulesPutCmd = &cobra.Command{
 		"rule, a model's confident guess or a person placed stays where it is. Writing\n" +
 		"what the newest version already says appends nothing, and runs the gate again.\n" +
 		"The name cannot be a declared rule's.",
-	Example: "  ingestion gates routing-rules put quiet-feed --block --connector feed-reader --review-share 0.1\n" +
-		"  ingestion gates routing-rules put cooking --keep reading-list --connector reddit-exports \\\n" +
-		"    --field subreddit --value Cooking --review-share 0.05",
+	Example: "  ingestion gates routing-rules put quiet-feed --block --connector feed-reader \\\n" +
+		"    --review-share 0.1\n" +
+		"  ingestion gates routing-rules put cooking --keep reading-list \\\n" +
+		"    --connector reddit-exports --field subreddit --value Cooking \\\n" +
+		"    --review-share 0.05",
 	Args: cobra.ExactArgs(1),
 	RunE: runGatesRoutingRulesPut,
 }

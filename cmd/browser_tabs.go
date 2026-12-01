@@ -29,9 +29,9 @@ var browserTabsCmd = &cobra.Command{
 		"refused tab stays open with its reason on its button, and a page that lists\n" +
 		"every refused tab opens beside them.\n" +
 		"\n" +
-		"The browser starts `ingestion` itself as the native messaging host " + browsertabs.HostName + ",\n" +
-		"with the extension's origin as its one argument. It reads the default config\n" +
-		"file, as a command with no --config does.",
+		"The browser starts `ingestion` itself as the native messaging host\n" +
+		browsertabs.HostName + ", with the extension's origin as its one argument. It\n" +
+		"reads the default config file, as a command with no --config does.",
 	Example: "  ingestion browser-tabs install\n" +
 		"  ingestion browser-tabs install --dry-run\n" +
 		"  ingestion browser-tabs uninstall",
@@ -43,11 +43,11 @@ var browserTabsInstallCmd = &cobra.Command{
 	Long: "Writes the extension's files into --extension-dir. It refuses a directory that\n" +
 		"holds other files and no copy of the extension, and replaces only the\n" +
 		"extension's own files in one that holds it. It records that directory in\n" +
-		"$XDG_STATE_HOME/ingestion/" + installRecordName + ". Then it writes the host manifest\n" +
-		browsertabs.HostName + ".json, which names this binary and admits only the extension, into\n" +
-		"the NativeMessagingHosts directory of each Chromium-family browser whose\n" +
-		"profile directory exists. --dry-run names each browser it finds and each\n" +
-		"path it would write.\n" +
+		"$XDG_STATE_HOME/ingestion/" + installRecordName + ". Then it writes the host\n" +
+		"manifest " + browsertabs.HostName + ".json, which names this binary and admits\n" +
+		"only the extension, into the NativeMessagingHosts directory of each\n" +
+		"Chromium-family browser whose profile directory exists. --dry-run names each\n" +
+		"browser it finds and each path it would write.\n" +
 		"\n" +
 		"Load the extension unpacked from that directory once, at the browser's\n" +
 		"extensions page, and keep developer mode on. Each time the browser starts\n" +
@@ -67,10 +67,11 @@ var browserTabsInstallCmd = &cobra.Command{
 var browserTabsUninstallCmd = &cobra.Command{
 	Use:   "uninstall",
 	Short: "Remove the host manifest from each browser, and the extension's files",
-	Long: "Removes the host manifest " + browsertabs.HostName + ".json from each browser that install\n" +
-		"looks in. Then it removes the extension's own files from --extension-dir, and\n" +
-		"the directory where nothing else is left in it, and the record of that\n" +
-		"directory. Remove the extension from the browser's extensions page too.",
+	Long: "Removes the host manifest " + browsertabs.HostName + ".json from each browser\n" +
+		"that install looks in. Then it removes the extension's own files from\n" +
+		"--extension-dir, and the directory where nothing else is left in it, and the\n" +
+		"record of that directory. Remove the extension from the browser's extensions\n" +
+		"page too.",
 	Example: "  ingestion browser-tabs uninstall\n" +
 		"  ingestion browser-tabs uninstall --dry-run",
 	Args: cobra.NoArgs,

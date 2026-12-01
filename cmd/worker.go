@@ -183,7 +183,8 @@ func sourcesHelp() string {
 		case sources.ReachPersonLogin:
 			fmt.Fprintf(&b, "  %s  %s\n  %s  signs in as the table's login\n", name, sourcePasswordEnv(name), pad)
 		case sources.ReachServiceClient:
-			fmt.Fprintf(&b, "  %s  %s\n  %s  %s\n", name, sourceSecretEnv(name), pad, strings.Join(r.Scopes, " "))
+			indent := "  " + pad + "  "
+			fmt.Fprintf(&b, "  %s  %s\n%s\n", name, sourceSecretEnv(name), wrapHelp(indent, indent, r.Scopes))
 		default:
 			fmt.Fprintf(&b, "  %s  names a reach that this worker does not open\n", name)
 		}
@@ -346,7 +347,8 @@ var workerCmd = &cobra.Command{
 	Use:   "worker",
 	Short: "Run a worker that leases tasks from the service",
 	Example: "  # a worker, as a service client\n" +
-		"  INGESTION_CLIENT_SECRET=... ingestion worker run --config /etc/ingestion/config.toml",
+		"  INGESTION_CLIENT_SECRET=... ingestion worker run \\\n" +
+		"    --config /etc/ingestion/config.toml",
 }
 
 var workerRunCmd = &cobra.Command{
@@ -376,14 +378,16 @@ var workerRunCmd = &cobra.Command{
 		"  " + extract.SlotGroupHeavy + " = 1\n" +
 		"\n" +
 		"It runs each deliverer that a [deliver.<name>] table opens, where <name> is a\n" +
-		"deliverer this build registers: " + strings.Join(deliver.Names(), ", ") + ". A table names:\n" +
+		"deliverer this build registers:\n" +
+		strings.Join(deliver.Names(), ", ") + ". A table names:\n" +
 		"\n" +
 		"  api            the app's address\n" +
 		"  client_id      the service client it writes as, whose secret is in\n" +
 		"                 INGESTION_DELIVER_<NAME>_CLIENT_SECRET, such as\n" +
 		"                 " + deliverSecretEnv(deliver.LifeArticles) + "\n" +
 		"  token_command  in place of client_id, a command that prints the client's token\n" +
-		"  issuer         the OIDC provider that signs its tokens (default the file's issuer)\n" +
+		"  issuer         the OIDC provider that signs its tokens (default the file's\n" +
+		"                 issuer)\n" +
 		"  root           for a deliverer that writes an item by its file, the\n" +
 		"                 [serve.homes] root its paths are below, which serve reads\n" +
 		"\n" +
@@ -418,7 +422,8 @@ var workerRunCmd = &cobra.Command{
 		"  client_id          the service client it dispatches as, whose secret is in\n" +
 		"                     " + modelSecretEnv + "\n" +
 		"  token_command      in place of client_id, a command that prints its token\n" +
-		"  issuer             the OIDC provider that signs its tokens (default the file's)\n" +
+		"  issuer             the OIDC provider that signs its tokens (default the\n" +
+		"                     file's)\n" +
 		"  [model.claude-cli] claude -p on this machine, with no tools and no settings\n" +
 		"  command            the claude binary (default claude, found on PATH)\n" +
 		"  [model.contents]   what the contents stage asks its run for\n" +
@@ -440,13 +445,15 @@ var workerRunCmd = &cobra.Command{
 		"  model              the model (default " + promptproposal.DefaultModel + ")\n" +
 		"  effort             the effort (default " + promptproposal.DefaultEffort + ")\n" +
 		"\n" +
-		"The [model.queue] client needs the scopes " + strings.Join(modelport.QueueScopes, " ") + ".\n" +
+		"The [model.queue] client needs the scopes\n" +
+		strings.Join(modelport.QueueScopes, " ") + ".\n" +
 		"\n" +
 		"The note and the model read quote the owner's current work under a lens\n" +
 		"where a [lens.<lens>.context] table names a context reader this build\n" +
 		"registers: " + strings.Join(lens.Names(), ", ") + ". The table takes api, client_id, token_command and\n" +
 		"issuer as a [deliver.<name>] table does, and its client's secret is in\n" +
-		"INGESTION_LENS_<LENS>_CONTEXT_CLIENT_SECRET, such as " + lensSecretEnv("fleet") + ".\n" +
+		"INGESTION_LENS_<LENS>_CONTEXT_CLIENT_SECRET, such as\n" +
+		lensSecretEnv("fleet") + ".\n" +
 		"With no table, or one that cannot open, each runs without the context.\n" +
 		"A read that fails runs beside the last context read, or none.\n" +
 		"\n" +
@@ -455,7 +462,8 @@ var workerRunCmd = &cobra.Command{
 		"  api                the reader's address\n" +
 		"  client_id          the service client it reads as",
 	Example: "  # a worker, as a service client\n" +
-		"  INGESTION_CLIENT_SECRET=... ingestion worker run --config /etc/ingestion/config.toml",
+		"  INGESTION_CLIENT_SECRET=... ingestion worker run \\\n" +
+		"    --config /etc/ingestion/config.toml",
 	Args: cobra.NoArgs,
 	RunE: runWorker,
 }

@@ -115,7 +115,8 @@ var reviewPlaceCmd = &cobra.Command{
 		"Placing an item again with the same choice, cause, note and playlist changes\n" +
 		"nothing.",
 	Example: "  ingestion review place reddit/t3_1h9xk2 articles --cause subreddit\n" +
-		"  ingestion review place reddit/t3_1h9xk2 suggestion --note \"what would this change for retries?\"\n" +
+		"  ingestion review place reddit/t3_1h9xk2 suggestion \\\n" +
+		"    --note \"what would this change for retries?\"\n" +
 		"  ingestion review place youtube/aqz-KE-bpKQ watch --playlist \"Later\"\n" +
 		"  ingestion review place youtube/aqz-KE-bpKQ psyche\n" +
 		"  ingestion review place reddit/t3_1h9xk2 reading-list",

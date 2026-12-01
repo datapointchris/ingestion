@@ -66,7 +66,8 @@ var serveCmd = &cobra.Command{
 		"  listen            the address the API answers on (default " + defaultListen + ")\n" +
 		"  state_dir         where the store lives (default $XDG_STATE_HOME/" + product + ")\n" +
 		"  public_url        where callers reach the API, served as RFC 9728 metadata\n" +
-		"  records_otlp_url  the OTLP/HTTP logs URL the outbox ships to (none ships nothing)\n" +
+		"  records_otlp_url  the OTLP/HTTP logs URL the outbox ships to (none ships\n" +
+		"                    nothing)\n" +
 		"  [serve.homes]     each named root's directory, such as books = \"/srv/books\",\n" +
 		"                    whose files land by reference rather than as copies (none)\n" +
 		"\n" +
@@ -76,7 +77,8 @@ var serveCmd = &cobra.Command{
 		"sends that home's path as the delivery first kept it:\n" +
 		"\n" +
 		"  [deliver." + deliver.LearningResources + "]\n" +
-		"  root              the [serve.homes] root its file paths are below, such as books\n" +
+		"  root              the [serve.homes] root its file paths are below, such as\n" +
+		"                    books\n" +
 		"\n" +
 		"Where a read by a model carries no person's note, a note stage drafts one. A\n" +
 		"draft whose confidence reaches the floor becomes the read's note, and one\n" +
@@ -93,10 +95,10 @@ var serveCmd = &cobra.Command{
 		"  default_playlist  a playlist's YouTube id, or the title or slug that ypl holds\n" +
 		"\n" +
 		"At each time of its [gates.proposals] schedule, it projects the quality gate's\n" +
-		"misses that a person labeled since the last done proposal. Where it finds any, it\n" +
-		"writes a prompt proposal holding them and queues one prompt-proposal task, which a\n" +
-		"worker with a [model] adapter drafts. `ingestion gates proposals list` prints\n" +
-		"each proposal:\n" +
+		"misses that a person labeled since the last done proposal. Where it finds any,\n" +
+		"it writes a prompt proposal holding them and queues one prompt-proposal task,\n" +
+		"which a worker with a [model] adapter drafts. `ingestion gates proposals list`\n" +
+		"prints each proposal:\n" +
 		"\n" +
 		"  [gates.proposals]\n" +
 		"  schedule          a cron expression in UTC, or in the zone a CRON_TZ=<zone>\n" +
