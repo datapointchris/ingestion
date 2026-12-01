@@ -147,7 +147,10 @@ var reviewDropCmd = &cobra.Command{
 		"it. --cause names the aspect that decided it, such as subreddit, channel,\n" +
 		"theme or title, so a filter can learn from it. Left out, the cause is\n" +
 		"unstated. --cause " + route.CauseLowQuality + " also writes your low-quality mark, which\n" +
-		"teaches the quality gate as `ingestion items mark` does.",
+		"teaches the quality gate as `ingestion items mark` does. --note keeps why you\n" +
+		"dropped it with the decision, and no model reads the item. Where the quality\n" +
+		"gate answered otherwise, the miss that `ingestion gates proposals` drafts from\n" +
+		"carries the note.",
 	Example: "  ingestion review drop reddit/t3_1hb0qa --cause subreddit\n" +
 		"  ingestion review drop youtube/aqz-KE-bpKQ --cause " + route.CauseLowQuality,
 	Args: cobra.ExactArgs(1),
@@ -159,9 +162,10 @@ func init() {
 	reviewListCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
 	for _, c := range []*cobra.Command{reviewPlaceCmd, reviewDropCmd} {
 		c.Flags().String("cause", "", "Name the aspect that decided it, such as subreddit, channel, theme or title")
-		c.Flags().String("note", "", "Carry the questions and why the item was saved, for a model read to answer")
 		c.Flags().Bool("json", false, "Print the service's answer as JSON")
 	}
+	reviewPlaceCmd.Flags().String("note", "", "Carry the questions and why the item was saved, for a model read to answer")
+	reviewDropCmd.Flags().String("note", "", "Keep why you dropped it with the decision, for the quality gate's prompt proposals to read")
 	reviewPlaceCmd.Flags().String("playlist", "", "Name the playlist that a watch adds the video to")
 	reviewArchiveCmd.Flags().String("liked", "", "Name what you liked: "+strings.Join(route.Likes, ", "))
 	reviewArchiveCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
