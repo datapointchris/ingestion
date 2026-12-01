@@ -70,13 +70,13 @@ var gatesTrustCmd = &cobra.Command{
 	Use:   "trust",
 	Short: "Read and promote how far each family of the quality gate is trusted to hide its drops",
 	Long: "A family is one connector under one version of the quality gate's prompt,\n" +
-		"answered by one model at one effort. While a family stands on rung 0, every item that the gate drops waits in\n" +
-		"review as gate-would-drop. Your marks move it. low-quality on a drop agrees\n" +
-		"and climbs. read on a drop, or low-quality on a pass, disagrees. read on a\n" +
-		"pass is kept and moves nothing, because a pass shows its item on any rung.\n" +
-		"Placing on a destination an item that the gate dropped disagrees too,\n" +
-		"whether its drop showed in review or was hidden. Any disagreement returns\n" +
-		"the family to rung 0.\n" +
+		"answered by one model at one effort. While a family stands on rung 0, every\n" +
+		"item that the gate drops waits in review as gate-would-drop. Your marks move\n" +
+		"it. low-quality on a drop agrees and climbs. read on a drop, or low-quality on\n" +
+		"a pass, disagrees. read on a pass is kept and moves nothing, because a pass\n" +
+		"shows its item on any rung. Placing on a destination an item that the gate\n" +
+		"dropped disagrees too, whether its drop showed in review or was hidden. Any\n" +
+		"disagreement returns the family to rung 0.\n" +
 		"\n" +
 		"A straight run of agreeing marks earns asking, and one yes promotes the\n" +
 		"family. A promoted family climbs on the drops that the gate answers after\n" +
@@ -85,7 +85,7 @@ var gatesTrustCmd = &cobra.Command{
 		"quality-drop, which keeps their rows. A new prompt version, model or effort\n" +
 		"starts its families on rung 0.",
 	Example: "  ingestion gates trust list\n" +
-		"  ingestion gates trust promote reddit-exports@1-3f9a0b2c@claude-haiku-4-5@medium",
+		"  ingestion gates trust promote feed-reader@1-3f9a0b2c@claude-haiku-4-5@medium",
 }
 
 var gatesTrustListCmd = &cobra.Command{
@@ -112,7 +112,7 @@ var gatesTrustPromoteCmd = &cobra.Command{
 		"its run reaches it, with no second yes. A disagreement later returns it to\n" +
 		"rung 0, and it climbs back to rung 1 on its own once its run reaches the\n" +
 		"threshold again. Promoting a promoted family changes nothing.",
-	Example: "  ingestion gates trust promote reddit-exports@1-3f9a0b2c@claude-haiku-4-5@medium",
+	Example: "  ingestion gates trust promote feed-reader@1-3f9a0b2c@claude-haiku-4-5@medium",
 	Args:    cobra.ExactArgs(1),
 	RunE:    runGatesTrustPromote,
 }

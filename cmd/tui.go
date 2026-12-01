@@ -64,60 +64,63 @@ func tuiTabList() []tuiTab {
 	return []tuiTab{
 		{
 			tabReview,
-			"review lists the items that wait on a person's placement, grouped by channel. Each row\n" +
-				"gives the channel and the title, then why it waits, the gate's verdict and confidence,\n" +
-				"its quality estimate, its fit to your current work, its side guess, the source's\n" +
-				"length, views and likes per view, and how long ago the item was made at its source.\n" +
-				"A narrow screen cuts the title first. v cycles the grouping: by channel, by connector,\n" +
-				"or none for one list. s cycles the sort, and the strip names both. / filters on the\n" +
-				"title and the channel. The side panel reads the item under the cursor: its card, the\n" +
-				"quality gate's whole answer with its reason, the scan's findings, and its text. enter\n" +
-				"reads it full screen.\n" +
+			"review lists the items that wait on a person's placement, grouped by channel.\n" +
+				"Each row gives the channel and the title, then why it waits, the gate's\n" +
+				"verdict and confidence, its quality estimate, its fit to your current work,\n" +
+				"its side guess, the source's length, views and likes per view, and how long\n" +
+				"ago the item was made at its source. A narrow screen cuts the title first. v\n" +
+				"cycles the grouping: by channel, by connector, or none for one list. s cycles\n" +
+				"the sort, and the strip names both. / filters on the title and the channel.\n" +
+				"The side panel reads the item under the cursor: its card, the quality gate's\n" +
+				"whole answer with its reason, the scan's findings, and its text. enter reads\n" +
+				"it full screen.\n" +
 				"\n" +
-				"A choice's key places the item at once, and the bar under the strip says where each\n" +
-				"sends it:\n" +
+				"A choice's key places the item at once, and the bar under the strip says\n" +
+				"where each sends it:\n" +
 				"\n" +
 				tuiChoiceLines() +
 				"\n" +
-				review.ChoiceBindings[route.ChoiceWatch].Key + " asks which playlist, listing the service's default first and then the playlists\n" +
-				"that `" + playlistsProgram + " playlists list` reads on this machine. " + review.ChoiceBindings[route.ChoicePsyche].Key + " hands the terminal to\n" +
-				push.Program + " relate on this machine once the placement lands, and enter returns to the board.\n" +
-				review.ChoiceBindings[route.ChoiceArchive].Key + " asks what you liked: the channel, the theme or this item alone, and\n" +
-				"the decision keeps the answer as its cause. " + review.KeyDrop + " drops the item after asking what decided it,\n" +
-				"and a drop for low quality marks it low quality too. " + review.KeyNote + " writes a note in $VISUAL or $EDITOR,\n" +
-				"then places the item with the note by the choice, or the destination no choice reaches,\n" +
-				"whose digit you pick. The decision keeps the note with the item, and no destination\n" +
-				"receives it. The fleet choice's model read answers it. Each decision keeps the card as it\n" +
-				"was drawn and how long you took. " + review.KeyComments + " reads what a video's top comments say,\n" +
-				"with one model call that the card shows once it lands, and asks again where the read\n" +
-				"failed. o opens its URL. Each key calls the routes that `ingestion review place`,\n" +
-				"`review archive` and `review drop` call,\n" +
-				"under the same login, so the decision is yours.",
+				review.ChoiceBindings[route.ChoiceWatch].Key + " asks which playlist, listing the service's default first and then the\n" +
+				"playlists that `" + playlistsProgram + " playlists list` reads on this machine. " + review.ChoiceBindings[route.ChoicePsyche].Key + " hands the\n" +
+				"terminal to " + push.Program + " relate on this machine once the placement lands, and enter\n" +
+				"returns to the board. " + review.ChoiceBindings[route.ChoiceArchive].Key + " asks what you liked: the channel, the theme or this\n" +
+				"item alone, and the decision keeps the answer as its cause. " + review.KeyDrop + " drops the item\n" +
+				"after asking what decided it, and a drop for low quality marks it low quality\n" +
+				"too. " + review.KeyNote + " writes a note in $VISUAL or $EDITOR, then places the item with the\n" +
+				"note by the choice, or the destination no choice reaches, whose digit you\n" +
+				"pick. The decision keeps the note with the item, and no destination receives\n" +
+				"it. The fleet choice's model read answers it. Each decision keeps the card as\n" +
+				"it was drawn and how long you took. " + review.KeyComments + " reads what a video's top comments say,\n" +
+				"with one model call that the card shows once it lands, and asks again where\n" +
+				"the read failed. o opens its URL. Each key calls the routes that\n" +
+				"`ingestion review place`, `review archive` and `review drop` call, under the\n" +
+				"same login, so the decision is yours.",
 			func(ctx context.Context, o tuiOptions) tuiBoard {
 				return reviewTab{review.NewBoard(ctx, reviewService(o), review.Outside{Open: openInBrowser})}
 			},
 		},
 		{
 			tabHistory,
-			"history lists every item that came through ingestion, the newest landed first, up to\n" +
-				fmt.Sprint(history.Limit) + ". Each row shows its outcome, where it went, who decided and why, its\n" +
-				"connectors, its phase, how long ago it landed, and its title. An outcome is placed\n" +
-				"at a destination, archived, dropped with its cause, split into a memo's topics, or\n" +
-				"undecided, in review or on its way there. Who decided is a person, a service, a\n" +
-				"rule, a tag, a model, the side gate, or a chapter's book. A book's chapters take\n" +
-				"its decisions, so the tab leaves them out, and `ingestion items list --chapters`\n" +
-				"lists them. " + history.KeyOutcomeBack + " and " + history.KeyOutcome + " step the outcome filter back and on, reading the items\n" +
-				"again under it, so the dropped list audits what the gates, the rules and you\n" +
-				"dropped. v cycles the grouping: none, by outcome, by connector, or by who decided.\n" +
-				"/ filters on the title, the URL, the channel and who decided.\n" +
+			"history lists every item that came through ingestion, the newest landed first,\n" +
+				"up to " + fmt.Sprint(history.Limit) + ". Each row shows its outcome, where it went, who decided and why,\n" +
+				"its connectors, its phase, how long ago it landed, and its title. An outcome\n" +
+				"is placed at a destination, archived, dropped with its cause, split into a\n" +
+				"memo's topics, or undecided, in review or on its way there. Who decided is a\n" +
+				"person, a service, a rule, a tag, a model, the side gate, or a chapter's\n" +
+				"book. A book's chapters take its decisions, so the tab leaves them out, and\n" +
+				"`ingestion items list --chapters` lists them. " + history.KeyOutcomeBack + " and " + history.KeyOutcome + " step the outcome\n" +
+				"filter back and on, reading the items again under it, so the dropped list\n" +
+				"audits what the gates, the rules and you dropped. v cycles the grouping:\n" +
+				"none, by outcome, by connector, or by who decided. / filters on the title,\n" +
+				"the URL, the channel and who decided.\n" +
 				"\n" +
 				"A choice's key places the item under the cursor as review's does, and " + review.ChoiceBindings[route.ChoiceArchive].Key + "\n" +
-				"archives it. Each calls the routes that `ingestion review place` and `review\n" +
-				"archive` call, under the same login, so the decision is yours. Placing an item that\n" +
-				"the gate dropped disagrees with the gate, as a placement from review does.\n" +
-				"Archiving it writes the read mark, which disagrees too. Either returns each family\n" +
-				"of the gate's answer to rung 0. The row stays, and the read after the decision\n" +
-				"draws its new outcome.",
+				"archives it. Each calls the routes that `ingestion review place` and\n" +
+				"`review archive` call, under the same login, so the decision is yours.\n" +
+				"Placing an item that the gate dropped disagrees with the gate, as a placement\n" +
+				"from review does. Archiving it writes the read mark, which disagrees too.\n" +
+				"Either returns each family of the gate's answer to rung 0. The row stays, and\n" +
+				"the read after the decision draws its new outcome.",
 			func(ctx context.Context, o tuiOptions) tuiBoard {
 				return historyTab{history.NewBoard(ctx, historyService{reviewService(o)}, review.Outside{Open: openInBrowser})}
 			},
@@ -125,12 +128,17 @@ func tuiTabList() []tuiTab {
 	}
 }
 
-// tuiChoiceLines gives each choice's key and its help line.
+// tuiChoiceLines gives each choice's key and its help line, with each footer
+// padded to the longest one, so every help starts in one column.
 func tuiChoiceLines() string {
+	footerWidth := 0
+	for _, c := range route.Choices {
+		footerWidth = max(footerWidth, len(review.ChoiceBindings[c.Name].Footer))
+	}
 	var b strings.Builder
 	for _, c := range route.Choices {
 		bound := review.ChoiceBindings[c.Name]
-		fmt.Fprintf(&b, "  %s  %-11s %s\n", bound.Key, bound.Footer, c.Help)
+		fmt.Fprintf(&b, "  %s  %-*s  %s\n", bound.Key, footerWidth, bound.Footer, c.Help)
 	}
 	return b.String()
 }
@@ -155,28 +163,30 @@ var tuiCmd = &cobra.Command{
 	Example: "  ingestion tui\n" +
 		"  ingestion tui --view review\n" +
 		"  COLUMNS=188 LINES=60 ingestion tui --view review --once > frame.txt\n" +
-		"  ingestion tui --view review --json | jq '.items[] | {source, key: .item.key, reason: .item.reason}'\n" +
-		"  ingestion tui --view history --json | jq '.items[].item | {key, outcome, by: .decided.decider}'",
+		"  ingestion tui --view review --json | jq '.items[].item | {key, reason}'\n" +
+		"  ingestion tui --view history --json | jq '.items[].item | {key, outcome}'",
 	Args: cobra.NoArgs,
 	RunE: runTUICommand,
 }
 
 func init() {
 	paragraphs := []string{
-		"One program with a tab per view, each keeping its own cursor, folds and filter. Each\n" +
-			"read refreshes at its own pace, and the table draws its last good read with that\n" +
-			"read's age, so a service that stops answering leaves the table drawn and says why.\n" +
-			"? lists every key and every read, and q quits once every decision sent has ended.\n" +
+		"One program with a tab per view, each keeping its own cursor, folds and\n" +
+			"filter. Each read refreshes at its own pace, and the table draws its last\n" +
+			"good read with that read's age, so a service that stops answering leaves the\n" +
+			"table drawn and says why. ? lists every key and every read, and q quits once\n" +
+			"every decision sent has ended.\n" +
 			"\n" +
-			"Text that a stranger wrote, such as a title, a post or a comment, is drawn with every\n" +
-			"terminal control taken out, and as typed rather than as markdown.\n" +
+			"Text that a stranger wrote, such as a title, a post or a comment, is drawn\n" +
+			"with every terminal control taken out, and as typed rather than as markdown.\n" +
 			"\n" +
-			"The next run opens on the display the last one left: each tab's panel, summaries,\n" +
-			"grouping and folds, kept in $XDG_STATE_HOME/ingestion/tui-display.json.\n" +
+			"The next run opens on the display the last one left: each tab's panel,\n" +
+			"summaries, grouping and folds, kept in\n" +
+			"$XDG_STATE_HOME/ingestion/tui-display.json.\n" +
 			"\n" +
-			"--once prints one frame at COLUMNS by LINES, and --json the snapshot the frame is\n" +
-			"drawn from, of the tab --view names, so a script reads what a person reads. With no\n" +
-			"terminal and neither flag it refuses.",
+			"--once prints one frame at COLUMNS by LINES, and --json the snapshot the\n" +
+			"frame is drawn from, of the tab --view names, so a script reads what a person\n" +
+			"reads. With no terminal and neither flag it refuses.",
 	}
 	for _, tab := range tuiTabList() {
 		paragraphs = append(paragraphs, tab.about)

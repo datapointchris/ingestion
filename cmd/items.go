@@ -45,7 +45,8 @@ var itemsListCmd = &cobra.Command{
 		"item's key, its zone, the phase its records reach, its outcome, the\n" +
 		"connectors that sighted it, when it landed, and its title.\n" +
 		"\n" +
-		"An outcome is where the item's decisions leave it: " + strings.Join(store.Outcomes, ", ") + ".\n" +
+		"An outcome is where the item's decisions leave it:\n" +
+		strings.Join(store.Outcomes, ", ") + ".\n" +
 		"Placed is on a side at a destination, archived is done with no destination,\n" +
 		"dropped is dropped by a gate, a rule or a person, split is a memo whose topics\n" +
 		"carry on, and undecided is what no decision has settled, such as an item in\n" +

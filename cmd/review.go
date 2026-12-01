@@ -53,11 +53,27 @@ var reviewListCmd = &cobra.Command{
 	RunE: runReviewList,
 }
 
-// reviewReasonLines gives each of route.ReviewReasons its help line.
+// reviewReasonLines gives each of route.ReviewReasons its help lines: the name
+// padded to the longest name, then its help wrapped within helpWidth columns
+// under a hanging indent, so each description starts in one column.
 func reviewReasonLines() string {
+	const helpWidth = 80
+	nameWidth := 0
+	for _, r := range route.ReviewReasons {
+		nameWidth = max(nameWidth, len(r.Name))
+	}
+	indent := strings.Repeat(" ", 2+nameWidth+1)
 	var b strings.Builder
 	for _, r := range route.ReviewReasons {
-		fmt.Fprintf(&b, "  %-15s %s\n", r.Name, r.Help)
+		line := fmt.Sprintf("  %-*s", nameWidth, r.Name)
+		for _, word := range strings.Fields(r.Help) {
+			if len(line) > len(indent) && len(line)+1+len(word) > helpWidth {
+				b.WriteString(line + "\n")
+				line = indent[:len(indent)-1]
+			}
+			line += " " + word
+		}
+		b.WriteString(line + "\n")
 	}
 	return b.String()
 }
