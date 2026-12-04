@@ -316,8 +316,8 @@ repos:
   # beside. Filenames are never passed, so files only decides when they fire.
   - repo: local
     hooks:
-      - id: gofumpt
-        name: gofumpt
+      - id: gofumpt-.
+        name: gofumpt-.
         entry: bash -c 'cd . && exec gofumpt -l -w .'
         language: golang
         additional_dependencies:
@@ -328,8 +328,8 @@ repos:
 
       # --allow-parallel-runners, because golangci-lint locks a cache under
       # $HOME, and two worktrees committing at once would meet on it.
-      - id: golangci-lint
-        name: golangci-lint
+      - id: golangci-lint-.
+        name: golangci-lint-.
         entry: bash -c 'cd . && exec golangci-lint run --allow-parallel-runners'
         language: golang
         additional_dependencies:
