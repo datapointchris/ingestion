@@ -1,4 +1,4 @@
-# forge-toolchain: 61
+# forge-toolchain: 62
 name: CI
 
 on:
@@ -88,12 +88,15 @@ jobs:
       #
       # A repo with no compose file has nothing for those hooks to read, so the
       # step downloads nothing there. The pattern is the hook's files pattern.
+      # The file list arrives by process substitution rather than a pipe. Under
+      # pipefail, git ls-files can die of SIGPIPE once grep -q matches, and
+      # `if !` would read that as no compose file.
       - name: Install Docker Compose
         run: |
           docker_compose_version="5.7.1"
           docker_compose_sha256="af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf"
 
-          if ! git ls-files | grep -qE '(^|/)(docker-)?compose([.-][^/]*)?\.ya?ml$'; then
+          if ! grep -qE '(^|/)(docker-)?compose([.-][^/]*)?\.ya?ml$' < <(git ls-files); then
             echo "No compose file is tracked, so the compose hooks have nothing to parse."
             exit 0
           fi
@@ -107,13 +110,13 @@ jobs:
           echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
           DOCKER_CONFIG="$config" docker compose version
 
-      # Every hook in the repo's committed pre-commit config. A push from a
-      # checkout that never ran `pre-commit
-      # install`, or a merge in the web UI, passes every hook by not running it,
-      # and this is the gate that catches both. CI runs the hooks themselves
-      # rather than copies of their checks, because a copy is a second spelling
-      # of the check that drifts from the first. refcheck runs only at commit,
-      # because it tests `~` paths against a box, and a runner installs nothing.
+      # The standard hooks in the repo's committed pre-commit config. A push from
+      # a checkout that never ran `pre-commit install`, or a merge in the web UI,
+      # passes every hook by not running it, and this is the gate that catches
+      # both. CI runs the hooks themselves rather than copies of their checks,
+      # because a copy is a second spelling of the check that drifts from the
+      # first. refcheck is left out: it tests `~` paths, and a runner's home holds
+      # none of the repos a desk installs there.
       - name: Install uv
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
