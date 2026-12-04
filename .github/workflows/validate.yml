@@ -543,29 +543,17 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" codespell
 
-      - name: pre-commit run gofumpt-.
+      - name: pre-commit run gofumpt
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash "$RUNNER_TEMP/run-hook" gofumpt-.
+        run: bash "$RUNNER_TEMP/run-hook" gofumpt
 
-      - name: pre-commit run golangci-lint-.
+      - name: pre-commit run golangci-lint
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash "$RUNNER_TEMP/run-hook" golangci-lint-.
-
-      - name: pre-commit run gofumpt-client
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash "$RUNNER_TEMP/run-hook" gofumpt-client
-
-      - name: pre-commit run golangci-lint-client
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash "$RUNNER_TEMP/run-hook" golangci-lint-client
+        run: bash "$RUNNER_TEMP/run-hook" golangci-lint
 
       - name: pre-commit run gofumpt-client
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
