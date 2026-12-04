@@ -1885,8 +1885,9 @@ delivery goes to the destination that the side decision names, or else to its si
 worker running that destination's deliverer leases the task, whose capability is
 `deliver:<deliverer>`. It writes the item through the app's own API, never its store, and the app
 keeps the item's key as the record's source key. `life-articles` posts the item to life's
-`/api/v1/articles`. It sends the item's title, or its URL where it has none, its URL, the time it
-first landed as the save date, and its key as `source_key`. `learning-resources` posts a PDF to
+`/api/v1/articles`. It sends the item's title, or its URL where it has none, its URL, its source
+time as the save date, or the time it first landed where its source gave none, and its key as
+`source_key`. `learning-resources` posts a PDF to
 learning's `/api/v1/resources` as a book whose copy is that PDF. It sends the item's title, the
 type `book`, the copy `pdf`, its key as `source_key`, and its file as `file_path`: the path of its
 live home below the `[serve.homes]` root that `[deliver.learning-resources]` names as `root`. It

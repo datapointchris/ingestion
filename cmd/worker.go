@@ -444,6 +444,9 @@ var workerRunCmd = &cobra.Command{
 		"  [model.prompt-proposal]  what a prompt proposal's draft asks its run for\n" +
 		"  model              the model (default " + promptproposal.DefaultModel + ")\n" +
 		"  effort             the effort (default " + promptproposal.DefaultEffort + ")\n" +
+		"  [model.comments]   what the read of a video's top comments asks its run for\n" +
+		"  model              the model (default " + comments.DefaultModel + ")\n" +
+		"  effort             the effort (default " + comments.DefaultEffort + ")\n" +
 		"\n" +
 		"The [model.queue] client needs the scopes\n" +
 		strings.Join(modelport.QueueScopes, " ") + ".\n" +
