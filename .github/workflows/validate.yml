@@ -59,6 +59,43 @@ jobs:
           go test -tags yr ./scan/...
           go test -tags yr -run Scan ./cmd/
 
+  go-client:
+    name: "Go tests and vulnerabilities in client"
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: client
+    steps:
+
+      - name: Check out the commit
+        uses: actions/checkout@v7
+
+      # generated:go-client
+      # The go on PATH, which this job's tests or its Go hooks call. Each
+      # job that needs Go installs it here.
+      - name: Install the Go client/go.mod names
+        uses: actions/setup-go@v7
+        with:
+          # Action inputs resolve from the workspace root, not the job's
+          # working-directory, so this needs the component path.
+          go-version-file: "client/go.mod"
+          cache: true
+          cache-dependency-path: "client/go.sum"
+
+      # The whole suite. The go-test hook runs only what -short leaves in, which
+      # is what a commit can afford.
+      - run: go test ./...
+
+      # Two classes of advisory this catches and a lockfile scan does not. An
+      # unmaintained transitive dependency reaches a repo through something it
+      # imports rather than through anything it declares. And the `go` directive
+      # picks the toolchain that compiles the binary, so a stale one takes a
+      # stale standard library with it.
+      - name: Vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          govulncheck ./...
+
   hooks:
     name: "Pre-commit hooks"
     runs-on: ubuntu-26.04
@@ -78,6 +115,17 @@ jobs:
           go-version-file: "./go.mod"
           cache: true
           cache-dependency-path: "./go.sum"
+
+      # The go on PATH, which this job's tests or its Go hooks call. Each
+      # job that needs Go installs it here.
+      - name: Install the Go client/go.mod names
+        uses: actions/setup-go@v7
+        with:
+          # Action inputs resolve from the workspace root, not the job's
+          # working-directory, so this needs the component path.
+          go-version-file: "client/go.mod"
+          cache: true
+          cache-dependency-path: "client/go.sum"
 
       # The docker block's compose hooks call `docker compose`. The image a
       # self-hosted runner starts from ships the Docker CLI without the compose
@@ -495,17 +543,29 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" codespell
 
-      - name: pre-commit run gofumpt
+      - name: pre-commit run gofumpt-.
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash "$RUNNER_TEMP/run-hook" gofumpt
+        run: bash "$RUNNER_TEMP/run-hook" gofumpt-.
 
-      - name: pre-commit run golangci-lint
+      - name: pre-commit run golangci-lint-.
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash "$RUNNER_TEMP/run-hook" golangci-lint
+        run: bash "$RUNNER_TEMP/run-hook" golangci-lint-.
+
+      - name: pre-commit run gofumpt-client
+        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/run-hook" gofumpt-client
+
+      - name: pre-commit run golangci-lint-client
+        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/run-hook" golangci-lint-client
 
       - name: pre-commit run go-vet-repo-mod
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
