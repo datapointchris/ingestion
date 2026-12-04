@@ -287,6 +287,12 @@ bounds the list, and `ingestion items list --help` prints its default. `--json` 
 in `schemas/items-list.schema.json` and `schemas/item.schema.json`. `items show` sends a URL to
 the service, which resolves it to its key.
 
+`items show --resource` prints the item as a resource in gofleetresources' shape, named
+`ingestion/items/<key>` with the key as one encoded segment. Its `NeedsPerson` condition is
+`True` while the item waits in review. The API answers the same resource to
+`GET /api/v1/items/{key}` where `Accept` names `application/vnd.fleet.resource+json`, and its
+own shape otherwise.
+
 Each listed item carries its outcome, where its decisions leave it, beside the decision that left
 it there:
 

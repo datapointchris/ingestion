@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/datapointchris/goclikit"
+	"github.com/datapointchris/gofleetresources"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"golang.org/x/oauth2/clientcredentials"
 
 	"github.com/datapointchris/ingestion/connectors"
@@ -172,6 +175,59 @@ func (p *pipeline) decisions(t *testing.T, key string) (all []server.DecisionVie
 	return shown.Decisions, side, read
 }
 
+// resource reads the item under key as `ingestion items show --resource` prints it. The resource
+// holds to the library's shape, and each condition to the library's condition types.
+func (p *pipeline) resource(t *testing.T, key string) server.ItemResource {
+	t.Helper()
+	out, err := runCLI(t, "items", "show", key, "--resource", "--config", p.config)
+	if err != nil {
+		t.Fatalf("items show %s --resource: %v", key, err)
+	}
+	raw := []byte(out)
+	shape, conditionTypes := librarySchema(t, gofleetresources.ResourceShapeSchemaFile), librarySchema(t, gofleetresources.ResourceConditionTypesSchemaFile)
+	holdsToLibrary(t, shape, raw, key+" as a resource")
+	var resource server.ItemResource
+	if err := json.Unmarshal(raw, &resource); err != nil {
+		t.Fatal(err)
+	}
+	for _, condition := range resource.Status.Conditions {
+		holdsToLibrary(t, conditionTypes, []byte(jsonOf(condition)), key+"'s condition "+string(condition.Type))
+	}
+	return resource
+}
+
+// librarySchema compiles gofleetresources' copy of the library's schema file.
+func librarySchema(t *testing.T, file string) *jsonschema.Schema {
+	t.Helper()
+	copied, err := gofleetresources.SchemaCopies.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(copied))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.AssertFormat()
+	url := "https://github.com/datapointchris/terminal-library-fleet/" + file
+	if err := compiler.AddResource(url, document); err != nil {
+		t.Fatal(err)
+	}
+	return compiler.MustCompile(url)
+}
+
+// holdsToLibrary fails t where raw, which what names, does not hold to schema.
+func holdsToLibrary(t *testing.T, schema *jsonschema.Schema, raw []byte, what string) {
+	t.Helper()
+	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(instance); err != nil {
+		t.Errorf("%s does not hold to the library's schema: %v\n%s", what, err, raw)
+	}
+}
+
 // holdDecisionRecordsToSchema holds each of the item's decisions, as the outbox ships its record, to
 // the record schema's decisions.
 func (p *pipeline) holdDecisionRecordsToSchema(t *testing.T, key string) {
@@ -215,6 +271,14 @@ func TestASaveIsPlacedByItsRuleOrWaitsInReviewForAPersonToPlace(t *testing.T) {
 	if c := p.gated(t); c.saves != 3 || c.byRule != 1 || c.waiting != 1 || !maps.Equal(c.review, map[string]int{"no-parse": 1}) {
 		t.Fatalf("the gate placed %d of %d saves by rule, left %d waiting and sent %v to review, want 1 of 3, 1 waiting and the no-parse one",
 			c.byRule, c.saves, c.waiting, c.review)
+	}
+	if waiting := p.resource(t, unparsable.Key); waiting.Name != "ingestion/items/"+strings.ReplaceAll(unparsable.Key, "/", "%2F") ||
+		waiting.Status.Conditions[0].Reason != gofleetresources.NeedsPersonReasonItemWaitsInReview || waiting.Status.ReviewReason != "no-parse" {
+		t.Errorf("the save waiting in review reads as %s with %+v, want its name and NeedsPerson for no-parse", waiting.Name, waiting.Status)
+	}
+	if ruled := p.resource(t, "reddit/t3_aa1"); ruled.Status.Conditions[0].Reason != gofleetresources.NeedsPersonReasonNothingAsked ||
+		ruled.Spec.Connectors[0] != "reddit-exports" || ruled.Metadata.Identifiers.IngestionItem != "reddit/t3_aa1" {
+		t.Errorf("the ruled save reads as %+v, want NothingAsked and its connector and key", ruled)
 	}
 	if d, side, read := p.decisions(t, "reddit/t3_aa1"); len(d) != 2 || side.Verdict != "personal" || *side.Destination != "reading-list" ||
 		side.DecidedBy != "rule:cooking-subreddits" || read.Verdict != connectors.ReadAsIs {

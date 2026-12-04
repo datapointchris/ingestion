@@ -1,0 +1,13 @@
+# The strict server interface and its router, generated from ../openapi.json by
+# tools/write-api-spec. ingestionfake serves them, so a test answers with the structs a reader
+# decodes.
+package: ingestionclient
+generate:
+  std-http-server: true
+  strict-server: true
+output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
+  additional-initialisms: [TS]
+  type-mapping:
+    number:
+      default: {type: float64}

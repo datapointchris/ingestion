@@ -1,0 +1,6813 @@
+{
+  "components": {
+    "schemas": {
+      "ArchiveRequest": {
+        "properties": {
+          "liked": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "presented": {
+            "$ref": "#/components/schemas/Presented"
+          },
+          "decided_after_ms": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "description": "ArchiveRequest archives an item: done, its record kept with no destination, and the read mark written where the caller may write marks."
+      },
+      "BlobAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "md5": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "created_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "sha256",
+          "md5",
+          "size_bytes",
+          "media_type",
+          "created_ts"
+        ],
+        "description": "BlobAnswer is what a blob write answers: schemas/blob.schema.json."
+      },
+      "ChapterInBook": {
+        "properties": {
+          "book_destination_id": {
+            "type": "string"
+          },
+          "pdf_page_start": {
+            "type": "integer"
+          },
+          "pdf_page_end": {
+            "type": "integer"
+          },
+          "printed_page_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "printed_page_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "book_destination_id",
+          "pdf_page_start",
+          "pdf_page_end",
+          "printed_page_start",
+          "printed_page_end"
+        ],
+        "description": "ChapterInBook is where a book's chapter sits in its destination: the destination's id for its book's record, from the book's settled delivery, and the chapter's pages in the book, from the newest sections that name it."
+      },
+      "ClaimAnswer": {
+        "properties": {
+          "tasks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LeasedTask"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tasks"
+        ],
+        "description": "ClaimAnswer is every task that the claim leased, and none where nothing waits."
+      },
+      "ClaimRequest": {
+        "properties": {
+          "worker_id": {
+            "type": "string"
+          },
+          "capabilities": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "started_ts": {
+            "type": "string"
+          },
+          "max": {
+            "type": "integer"
+          },
+          "max_by_capability": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "slot_groups": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SlotGroup"
+            },
+            "type": "object"
+          },
+          "lease_seconds": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "worker_id",
+          "capabilities",
+          "version",
+          "started_ts",
+          "max",
+          "lease_seconds"
+        ],
+        "description": "ClaimRequest is a worker asking for up to Max tasks whose capability it holds, each leased for LeaseSeconds."
+      },
+      "Condition": {
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "status",
+          "reason"
+        ]
+      },
+      "Connector": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "Source names the external feed the connector reads, as the data\ncatalog names it."
+          },
+          "contract": {
+            "type": "string",
+            "description": "Contract names the contract the source's payloads hold to."
+          },
+          "schedule": {
+            "type": "string",
+            "description": "Schedule is a poll's or a folder's cron expression, or a poll's\nScheduleOnce."
+          },
+          "due_interval": {
+            "type": "string",
+            "description": "DueInterval is how long after its last delivery a drop or a push is\ndue again, such as 30d."
+          },
+          "freshness": {
+            "type": "string",
+            "description": "Freshness is how long a poll or a folder may go without a delivery\nbefore it reads overdue."
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zone": {
+            "type": "string",
+            "description": "Zone is who writes what the connector carries, as its items' default.\nA push connector names none, because the route sets each item's zone by\nwhat the push carries: a link lands outside, and a memo as the owner's."
+          },
+          "read_rule": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string",
+            "description": "Root names the [serve.homes] root a folder connector reads, and Path\nthe directory below it."
+          },
+          "path": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "description": "Format names the drop handler that splits a drop connector's file into\nitems, as RegisterDropHandler registered it. Left out, a dropped file\nlands as one item."
+          },
+          "after_landing": {
+            "type": "string",
+            "description": "AfterLanding is a poll's AfterLandingDelete, which removes each item\nfrom its source once it has landed. Left out, the source keeps it."
+          },
+          "person_sorts": {
+            "type": "boolean",
+            "description": "PersonSorts keeps the quality gate's side guess from placing an item\nthe connector sighted, which then waits in review with the guess beside\nit. A tag or a rule still places it first."
+          },
+          "source_parameters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "SourceParameters are the source's own settings for this connector, such\nas the playlist that a video source reads. The source names the keys it\ntakes and checks their values through its Source's Rules."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "mode",
+          "source",
+          "tags"
+        ],
+        "description": "Connector is one connector's declaration, as connectors/\u003cname\u003e.yml holds it: schemas/connector.schema.json."
+      },
+      "ConnectorView": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zone is nil for a push connector, whatever the stored set holds, because\nthe route sets each item's zone by what the push carries: a link lands\noutside, and a memo as the owner's."
+          },
+          "source": {
+            "type": "string"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "applied_commit": {
+            "type": "string"
+          },
+          "last_run_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_delivery_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "LastError is why the last run failed, null since one succeeded, and\nFailures counts the failed runs since then."
+          },
+          "last_error_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "integer"
+          },
+          "waiting": {
+            "type": "integer"
+          },
+          "review": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_interval": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "freshness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_at": {
+            "type": "string"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "overdue_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OverdueSince is when the connector went overdue, and null while it is not."
+          },
+          "finished_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "FinishedTS is when a connector scheduled once ran a poll that ended\ndone, after which the scheduler never runs it, and null until then."
+          },
+          "held_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "HeldTS is when a person held the connector, and HoldDecidedBy who held\nit. Both are null while it is not held."
+          },
+          "hold_decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "held_tasks": {
+            "type": "integer",
+            "description": "HeldTasks counts the queued tasks held by the connector, through a\nperson's hold or its first fill."
+          },
+          "first_fill": {
+            "$ref": "#/components/schemas/FirstFillView",
+            "description": "FirstFill is answered on one connector alone."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "mode",
+          "zone",
+          "source",
+          "tags",
+          "applied_commit",
+          "last_run_ts",
+          "last_delivery_ts",
+          "last_error",
+          "last_error_ts",
+          "failures",
+          "items",
+          "waiting",
+          "review",
+          "failed",
+          "schedule",
+          "due_interval",
+          "freshness",
+          "due_at",
+          "overdue",
+          "overdue_since",
+          "finished_ts",
+          "held_ts",
+          "hold_decided_by",
+          "held_tasks"
+        ],
+        "description": "ConnectorView is one applied connector, its counts and its due time."
+      },
+      "ConnectorsAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "applied_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AppliedCommit is the commit of the set in force, and null where no set\nhas been applied."
+          },
+          "connectors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ConnectorView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "applied_commit",
+          "connectors"
+        ],
+        "description": "ConnectorsAnswer is what GET /api/v1/connectors answers: schemas/connectors-list.schema.json."
+      },
+      "DecidedView": {
+        "properties": {
+          "gate": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "decider": {
+            "type": "string"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cause": {
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "playlist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "gate",
+          "verdict",
+          "decider",
+          "decided_by",
+          "rule",
+          "confidence",
+          "cause",
+          "destination",
+          "playlist",
+          "decided_ts"
+        ],
+        "description": "DecidedView is the decision that left an item at its outcome: its gate and verdict, who made it, as store.Decision.Decider names them and as decided_by spells it, the rule's name where a rule made it, why, the destination and playlist it placed the item on, and when."
+      },
+      "DecisionView": {
+        "properties": {
+          "gate": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cause": {
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lens": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "playlist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "liked_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleMatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "presented": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Presented"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "gate",
+          "verdict",
+          "decided_by",
+          "confidence",
+          "cause",
+          "destination",
+          "note",
+          "lens",
+          "playlist",
+          "liked_match",
+          "client_id",
+          "presented",
+          "decided_after_ms",
+          "decided_ts"
+        ],
+        "description": "DecisionView is one gate's decision."
+      },
+      "DeclarationsAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "applied_ts": {
+            "type": "string"
+          },
+          "applied_by": {
+            "type": "string"
+          },
+          "unchanged": {
+            "type": "boolean"
+          },
+          "connectors": {
+            "type": "integer"
+          },
+          "routing_rules": {
+            "type": "integer"
+          },
+          "destinations": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "commit",
+          "applied_ts",
+          "applied_by",
+          "unchanged",
+          "connectors",
+          "routing_rules",
+          "destinations"
+        ],
+        "description": "DeclarationsAnswer is what an apply answers: schemas/declarations-applied.schema.json."
+      },
+      "DeclarationsRequest": {
+        "properties": {
+          "commit": {
+            "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces is the commit the caller saw in force, and null where it saw\nnone. An apply that replaces another commit is refused."
+          },
+          "connectors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Connector"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "routing_rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoutingRule"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destinations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Destination"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "commit",
+          "replaces",
+          "connectors",
+          "routing_rules",
+          "destinations"
+        ],
+        "description": "DeclarationsRequest is what PUT /api/v1/declarations reads: schemas/declarations.schema.json."
+      },
+      "DeliveryView": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "destination_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "playlist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unclaimed_capability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UnclaimedCapability is the capability of the delivery's queued task\nwhere no worker heard from lately holds it, and null otherwise."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination",
+          "destination_id",
+          "outcome",
+          "attempts",
+          "last_error",
+          "playlist",
+          "unclaimed_capability"
+        ],
+        "description": "DeliveryView is one delivery to one destination."
+      },
+      "Destination": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string",
+            "description": "Side is personal or fleet, and empty for a destination on neither,\nsuch as one that drops what it takes."
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deliverer": {
+            "type": "string",
+            "description": "Deliverer names the deliverer that writes each item placed here, as\ndeliver.Register registered it. Left out, nothing is delivered, as for\na destination whose reader pulls its items itself."
+          },
+          "default_for_side": {
+            "type": "boolean",
+            "description": "DefaultForSide makes this the destination of an item placed on its side\nwith no destination named, as the quality gate's guess places one."
+          },
+          "push_only": {
+            "type": "boolean",
+            "description": "PushOnly makes this a destination that only a push places an item at,\nsuch as one whose program a person's push hands the item to. Review\noffers it nowhere, and no tag, rule or side default names it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "tags"
+        ],
+        "description": "Destination names a place that delivery writes items to, the side it takes, and the tags that place an item there."
+      },
+      "DropRequest": {
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "presented": {
+            "$ref": "#/components/schemas/Presented"
+          },
+          "decided_after_ms": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "description": "DropRequest drops an item, which keeps its row."
+      },
+      "Finding": {
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "length": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rule",
+          "severity",
+          "unit",
+          "offset",
+          "length"
+        ],
+        "description": "Finding is one scanner rule's match, without its span: where it starts and how many bytes it covers."
+      },
+      "FindingView": {
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "length": {
+            "type": "integer"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rule",
+          "severity",
+          "unit",
+          "offset",
+          "length",
+          "span"
+        ],
+        "description": "FindingView is one scanner finding and the text it matched."
+      },
+      "FirstFillView": {
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "item_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "held": {
+            "type": "integer"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/Tokens"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state",
+          "item_key",
+          "held",
+          "tokens"
+        ],
+        "description": "FirstFillView is a connector's first fill: its state, the one item it ran end to end, the items held behind it, and that item's tokens by model stage."
+      },
+      "GateTrust": {
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "prompt_version": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "description": "Model and Effort are what answered under the family, as the family's\nname holds them."
+          },
+          "effort": {
+            "type": "string"
+          },
+          "rung": {
+            "type": "integer"
+          },
+          "run": {
+            "type": "integer"
+          },
+          "straight_run": {
+            "type": "integer"
+          },
+          "share": {
+            "type": "number"
+          },
+          "threshold": {
+            "type": "integer"
+          },
+          "first_share": {
+            "type": "number"
+          },
+          "asks_promotion": {
+            "type": "boolean"
+          },
+          "promoted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PromotedBy is person:\u003clogin\u003e once a person said yes, and nil before."
+          },
+          "promoted_client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "promoted_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_change": {
+            "type": "string",
+            "description": "LastChange names what moved the row last, and LastItemKey the item it\nmoved on, where one did."
+          },
+          "last_item_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_ts": {
+            "type": "string"
+          },
+          "updated_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "family",
+          "connector",
+          "prompt_version",
+          "model",
+          "effort",
+          "rung",
+          "run",
+          "straight_run",
+          "share",
+          "threshold",
+          "first_share",
+          "asks_promotion",
+          "promoted_by",
+          "promoted_client_id",
+          "promoted_ts",
+          "last_change",
+          "last_item_key",
+          "created_ts",
+          "updated_ts"
+        ],
+        "description": "GateTrust is one family's standing on the trust ladder, as gate_trust holds it."
+      },
+      "GateTrustAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/TrustRule"
+          },
+          "families": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GateTrust"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "rule",
+          "families"
+        ],
+        "description": "GateTrustAnswer is what GET /api/v1/gates/trust answers: schemas/gate-trust-list.schema.json."
+      },
+      "HeartbeatRequest": {
+        "properties": {
+          "token": {
+            "type": "integer"
+          },
+          "lease_seconds": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "lease_seconds"
+        ],
+        "description": "HeartbeatRequest extends a lease by LeaseSeconds from now."
+      },
+      "HoldAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "held_ts": {
+            "type": "string",
+            "description": "HeldTS and HoldDecidedBy are the first hold's, which a second hold\nkeeps."
+          },
+          "hold_decided_by": {
+            "type": "string"
+          },
+          "held": {
+            "type": "integer",
+            "description": "Held counts the queued tasks held by the connector now."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "connector",
+          "held_ts",
+          "hold_decided_by",
+          "held"
+        ],
+        "description": "HoldAnswer is what POST /api/v1/connectors/{name}/hold answers: schemas/connector-hold.schema.json."
+      },
+      "HomeView": {
+        "properties": {
+          "root": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "modified_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "found_ts": {
+            "type": "string"
+          },
+          "gone_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "root",
+          "path",
+          "modified_ts",
+          "found_ts",
+          "gone_ts"
+        ],
+        "description": "HomeView names where the item's file lives under a named root."
+      },
+      "ItemAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemView"
+          },
+          "homes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HomeView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sightings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SightingView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outputs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OutputView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DecisionView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deliveries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DeliveryView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sections": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SectionView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sections are the item's sections, each producer version's in order."
+          },
+          "undelivered": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndeliveredView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Undelivered says why an item placed on a side and read as is reaches\nno deliverer, and is null where it does."
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Waiting says why the item waits at a model stage, and is null where it\nwaits at none."
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StageProgress"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Progress is the parse's and the scan's progress, as\nstore.ItemRecords.Progress reads it from their tasks and outputs."
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Suggestion is the item's latest suggestion, and null where no model\nread holds a sentence."
+          },
+          "quality_answer": {
+            "description": "QualityAnswer is the quality gate's newest done answer, as\nstore.NewestDone picks it and the review route serves it, and null where\nthe gate gave none."
+          },
+          "model_read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutputView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ModelRead is the newest done model read, as store.NewestDone picks it,\nwith the scanner's findings over its sentence, and null where none is\ndone."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "item",
+          "homes",
+          "sightings",
+          "outputs",
+          "decisions",
+          "deliveries",
+          "sections",
+          "undelivered",
+          "waiting",
+          "progress",
+          "suggestion",
+          "quality_answer",
+          "model_read"
+        ],
+        "description": "ItemAnswer is what GET /api/v1/items/{key} answers: schemas/item.schema.json."
+      },
+      "ItemCommentsAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "comments": {
+            "$ref": "#/components/schemas/ReviewComments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "key",
+          "comments"
+        ],
+        "description": "ItemCommentsAnswer is what POST /api/v1/items/{key}/comments answers: schemas/item-comments.schema.json."
+      },
+      "ItemListed": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "connectors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Channel is who published the item, as its sightings name it, and null\nwhere none does."
+          },
+          "phase": {
+            "type": "string"
+          },
+          "waiting_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "description": "Outcome is where the item's decisions leave it, as\nstore.ItemRecords.Outcome decides it, and Decided the decision that left\nit there, null where it waits."
+          },
+          "decided": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecidedView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ReviewReason is why the item waits in review, as route.ReviewReasons\nnames it, and null where it waits on no person."
+          },
+          "created_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "zone",
+          "media_type",
+          "title",
+          "url",
+          "connectors",
+          "channel",
+          "phase",
+          "waiting_at",
+          "side",
+          "outcome",
+          "decided",
+          "review_reason",
+          "created_ts"
+        ],
+        "description": "ItemListed is one item as the list shows it."
+      },
+      "ItemResource": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ItemResourceMetadata"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ItemResourceSpec"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ItemResourceStatus"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "kind",
+          "name",
+          "metadata",
+          "spec",
+          "status"
+        ],
+        "description": "ItemResource is an item as resource-shape-schema.json holds it."
+      },
+      "ItemResourceIdentifiers": {
+        "properties": {
+          "ingestion-item": {
+            "type": "string"
+          },
+          "flow": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ingestion-item"
+        ],
+        "description": "ItemResourceIdentifiers is each identity of an item that another store joins on, under its name in identifiers-shared-across-stores-schema.json."
+      },
+      "ItemResourceMetadata": {
+        "properties": {
+          "created": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created is when the item landed."
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Updated is the newest of when the item's row, a sighting, an output and a\ndecision changed."
+          },
+          "owners": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Owners names the item's parent: a chapter's book, or a topic's memo."
+          },
+          "identifiers": {
+            "$ref": "#/components/schemas/ItemResourceIdentifiers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "created",
+          "updated",
+          "identifiers"
+        ],
+        "description": "ItemResourceMetadata is what an item carries as every resource does, in UTC."
+      },
+      "ItemResourceSpec": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "source_ts": {
+            "type": "string",
+            "format": "date-time",
+            "description": "SourceTS is when the artifact was made at its source, where the source\ngives a time."
+          },
+          "connectors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Connectors names each connector that sighted the item, first first."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "media_type",
+          "zone",
+          "connectors"
+        ],
+        "description": "ItemResourceSpec is what the item's source gave it as it landed."
+      },
+      "ItemResourceStatus": {
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "conditions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Condition"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "children": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Children names each item the item produced: a book's chapters and a\nmemo's topics."
+          },
+          "outcome": {
+            "type": "string",
+            "description": "Outcome is where the item's decisions leave it, as store.Outcomes names\nit."
+          },
+          "side": {
+            "type": "string",
+            "description": "Side is the side that the item's newest side decision placed it on."
+          },
+          "waiting_at": {
+            "type": "string",
+            "description": "WaitingAt names the model stage where the item waits."
+          },
+          "review_reason": {
+            "type": "string",
+            "description": "ReviewReason is why the item waits in review, as route.ReviewReasons\nnames it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state",
+          "conditions",
+          "outcome"
+        ],
+        "description": "ItemResourceStatus is where the item stands: its phase as its state, the conditions derived from its records on this read, and where its decisions leave it."
+      },
+      "ItemView": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blob_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "md5": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parent_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flow_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "waiting_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "zone",
+          "media_type",
+          "title",
+          "url",
+          "source_ts",
+          "blob_sha256",
+          "size_bytes",
+          "md5",
+          "parent_key",
+          "flow_id",
+          "phase",
+          "waiting_at",
+          "created_ts"
+        ],
+        "description": "ItemView is the item, with its bytes' size and MD5 and its derived phase."
+      },
+      "ItemsAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ItemListed"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "items",
+          "next"
+        ],
+        "description": "ItemsAnswer is what GET /api/v1/items answers: schemas/items-list.schema.json."
+      },
+      "LeasedProposal": {
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "prompt_version": {
+            "type": "string"
+          },
+          "prompt_text": {
+            "type": "string",
+            "description": "PromptText is the template of the prompt at PromptVersion, which the\ndraft's edits apply to."
+          },
+          "labeled_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labeled_through": {
+            "type": "string"
+          },
+          "miss_count": {
+            "type": "integer"
+          },
+          "misses": true
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt",
+          "prompt_version",
+          "prompt_text",
+          "labeled_after",
+          "labeled_through",
+          "miss_count",
+          "misses"
+        ],
+        "description": "LeasedProposal is the prompt proposal that a prompt-proposal task drafts: the prompt it changes, at the version it changes, and the misses labeled after LabeledAfter, through LabeledThrough, as one JSON array."
+      },
+      "LeasedSighting": {
+        "properties": {
+          "connector": {
+            "type": "string"
+          },
+          "external_key": {
+            "type": "string"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connector",
+          "external_key",
+          "fields"
+        ],
+        "description": "LeasedSighting is one connector's sighting of a delete task's item, which the task removes from that connector's source: the source's own key for the item, and the fields read from its payload, such as a playlist item's id."
+      },
+      "LeasedTask": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "item_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flow_id": {
+            "type": "string",
+            "description": "FlowID is the flow of the task's item, a W3C trace id, which each call\nthat the task makes for the item carries in its traceparent. A task\nthat names no item carries none."
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "lease_token": {
+            "type": "integer"
+          },
+          "lease_expires_ts": {
+            "type": "string"
+          },
+          "waited_seconds": {
+            "type": "integer",
+            "description": "WaitedSeconds is how long before this claim a report first said the\ntask waits, and 0 where none has."
+          },
+          "media_type": {
+            "type": "string",
+            "description": "MediaType and BlobSHA256 are the item's, so a worker reads its bytes\nholding no scope to read items. A poll carries neither, and BlobSHA256\nis null where the item holds no bytes."
+          },
+          "blob_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zone": {
+            "type": "string",
+            "description": "Zone, Title, URL and LandedTS are the item's too, so a deliverer writes\nit holding no scope to read items. A deliver task's Title, URL and\nSourceTS are its delivery's, as they were when it was first queued, so\na retry sends what the first attempt sent. SourceTS is when the item\nwas made at its source, and null where its source gave no time. Path\nis a deliver task's file below its deliverer's root, kept the same way,\nand absent for a deliverer that writes no file. A poll carries none of\nthem."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "landed_ts": {
+            "type": "string"
+          },
+          "source_ts": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "playlist": {
+            "type": "string",
+            "description": "Playlist is a watch's deliver task's: the playlist that the delivery\nadds the video to, kept the same way. Every other task carries none."
+          },
+          "chapter": {
+            "$ref": "#/components/schemas/ChapterInBook",
+            "description": "Chapter is a deliver task's of a book's chapter, kept the same way:\nthe destination's id for its book's record, and where the chapter\nsits in the book. Every other task carries none."
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Destination names where a deliver task writes its item, and is null\nfor every other task."
+          },
+          "stage_outputs": {
+            "items": {
+              "$ref": "#/components/schemas/StageOutput"
+            },
+            "type": "array",
+            "description": "StageOutputs are the item's outputs at a model stage's task's stage,\nso a task whose run is already dispatched follows that run rather than\nstarting another. Every other task carries none."
+          },
+          "parse": {
+            "$ref": "#/components/schemas/ParseRef",
+            "description": "Parse is the done parse that the prompt of a model stage's task quotes,\nas the claim read it: the item's reading parse, or the one extractor's\nthat the stage reads. The task's call reads it, and its output names it.\nIt is absent where the stage quotes no parse or the item holds none."
+          },
+          "lens": {
+            "type": "string",
+            "description": "Lens, Note and NoteDraft are a model read's task's: the lens of the\nitem's newest read decision, the note that a person wrote on it, and\nthe note stage's draft where the decision took one instead. A draft\nnever rides in Note, so a reader that knows only Note never reads a\nmodel's draft as the owner's. A note task carries Lens alone, and every\nother task none of them."
+          },
+          "note": {
+            "type": "string"
+          },
+          "note_draft": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "description": "Model is a measurement arm's task's. The task asks its run for this\nmodel in place of the worker's configured one. Every other task\ncarries none."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Cursor and Declaration are a poll's: its connector's position, where an\nearlier poll moved it, and the connector's declaration as the set in\nforce holds it, so the source's handler reads what its connector names.\nDeclaration is absent where the connector is missing from the set in\nforce. Every other task carries neither."
+          },
+          "declaration": true,
+          "sighting": {
+            "$ref": "#/components/schemas/LeasedSighting",
+            "description": "Sighting is a delete task's: the sighting whose source the task removes\nthe item from. Every other task carries none."
+          },
+          "proposal_id": {
+            "type": "string",
+            "description": "ProposalID and Proposal are a prompt-proposal task's: the prompt proposal that\nit drafts, and the misses that the draft reads. Its StageOutputs hold\nthe proposal's run, once one was sent. Every other task carries\nneither."
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/LeasedProposal"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Keys are a refresh-metrics task's: the key of each item in review that\na connector of its source sighted, as the claim read them, whose\nmetrics the task reads again. Every other task carries none."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "item_key",
+          "connector",
+          "stage",
+          "capability",
+          "attempts",
+          "lease_token",
+          "lease_expires_ts",
+          "media_type",
+          "blob_sha256",
+          "title",
+          "url",
+          "destination"
+        ],
+        "description": "LeasedTask is one leased task, with the token for every heartbeat and report on it."
+      },
+      "Mark": {
+        "properties": {
+          "item_key": {
+            "type": "string"
+          },
+          "sequence": {
+            "type": "integer"
+          },
+          "mark": {
+            "type": "string"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gate_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "GateVerdict and GateDecidedBy are the quality gate's newest decision on\nthe item when the mark was made, and PromptVersion the version of the\nprompt that answered it. Each is nil where the gate had decided nothing."
+          },
+          "gate_decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agreement": {
+            "type": "string",
+            "description": "Agreement is agreed, disagreed or neither, as the mark read against\nGateVerdict."
+          },
+          "families": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Families names each family whose standing the mark moved."
+          },
+          "marked_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item_key",
+          "sequence",
+          "mark",
+          "decided_by",
+          "client_id",
+          "gate_verdict",
+          "gate_decided_by",
+          "prompt_version",
+          "agreement",
+          "families",
+          "marked_ts"
+        ],
+        "description": "Mark is a person's word on an item, as marks holds it."
+      },
+      "MarkAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "mark": {
+            "$ref": "#/components/schemas/Mark"
+          },
+          "families": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GateTrust"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "mark",
+          "families"
+        ],
+        "description": "MarkAnswer is what a mark answers: schemas/item-mark.schema.json."
+      },
+      "MarkRequest": {
+        "properties": {
+          "mark": {
+            "type": "string",
+            "enum": [
+              "low-quality",
+              "read"
+            ]
+          },
+          "login": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mark"
+        ],
+        "description": "MarkRequest marks an item low-quality or read."
+      },
+      "Match": {
+        "properties": {
+          "connector": {
+            "type": "string",
+            "description": "Connector holds for an item that connector sighted.",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "tag": {
+            "type": "string",
+            "description": "Tag holds for an item a sighting tagged with it.",
+            "pattern": "^[a-z0-9][a-z0-9._:-]*$"
+          },
+          "field": {
+            "type": "string",
+            "description": "Field names a field of the source's payload, such as a Reddit save's\nsubreddit, and Values the values it holds for.",
+            "minLength": 1
+          },
+          "values": {
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "type": "array",
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "description": "Match is what a routing rule holds for.",
+        "dependentRequired": {
+          "field": [
+            "values"
+          ],
+          "values": [
+            "field"
+          ]
+        },
+        "minProperties": 1
+      },
+      "OutputView": {
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "producer": {
+            "type": "string"
+          },
+          "producer_version": {
+            "type": "string"
+          },
+          "lens": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lens_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input_producer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FindingView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rules_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer": true,
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dispatch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answered_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tokens"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage",
+          "producer",
+          "producer_version",
+          "lens",
+          "lens_version",
+          "note_digest",
+          "input_producer",
+          "input_version",
+          "state",
+          "units",
+          "findings",
+          "rules_version",
+          "answer",
+          "run_id",
+          "dispatch_id",
+          "model",
+          "effort",
+          "answered_model",
+          "tokens",
+          "error"
+        ],
+        "description": "OutputView is one stage's output, with a parse's units counted and each finding beside its span."
+      },
+      "ParseAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "extractor": {
+            "type": "string"
+          },
+          "extractor_version": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Unit"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rules_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ParseFinding"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "key",
+          "zone",
+          "title",
+          "url",
+          "media_type",
+          "extractor",
+          "extractor_version",
+          "text",
+          "units",
+          "rules_version",
+          "findings"
+        ],
+        "description": "ParseAnswer is what GET /api/v1/items/{key}/parse answers: schemas/item-parse.schema.json."
+      },
+      "ParseFinding": {
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "length": {
+            "type": "integer"
+          },
+          "span": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rule",
+          "severity",
+          "unit",
+          "offset",
+          "length",
+          "span"
+        ],
+        "description": "ParseFinding is one finding of the newest scan of the parse, with the text it matched."
+      },
+      "ParseRef": {
+        "properties": {
+          "extractor": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "extractor",
+          "version"
+        ],
+        "description": "ParseRef names one parse by its extractor and version."
+      },
+      "PlaceRequest": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "choice": {
+            "type": "string"
+          },
+          "playlist": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "presented": {
+            "$ref": "#/components/schemas/Presented"
+          },
+          "decided_after_ms": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "description": "PlaceRequest places an item on Destination, one the set in force declares, or by Choice, one of review's placing choices, and names one of the two."
+      },
+      "PlacementAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "decisions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DecisionView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "key",
+          "decisions"
+        ],
+        "description": "PlacementAnswer is what a placement, an archive or a drop answers: schemas/review-placement.schema.json."
+      },
+      "Presented": {
+        "properties": {
+          "sort": {
+            "type": "string"
+          },
+          "grouping": {
+            "type": "string"
+          },
+          "rank": {
+            "type": "integer"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "shown": {
+            "type": "integer"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "side_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "drawn_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sort",
+          "grouping",
+          "rank",
+          "position",
+          "shown",
+          "quality",
+          "fit",
+          "verdict",
+          "verdict_confidence",
+          "side",
+          "side_confidence",
+          "drawn_ts"
+        ],
+        "description": "Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the quality gate's quality, fit, verdict and side guess with their confidences, and when the card was drawn."
+      },
+      "PromoteRequest": {
+        "properties": {
+          "login": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "description": "PromoteRequest promotes a gate family."
+      },
+      "PromotionAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "family": {
+            "$ref": "#/components/schemas/GateTrust"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "family"
+        ],
+        "description": "PromotionAnswer is what a promotion answers: schemas/gate-trust-promotion.schema.json."
+      },
+      "PushAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PushedItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "items"
+        ],
+        "description": "PushAnswer is what a push or a drop answers: schemas/push.schema.json."
+      },
+      "PushRequest": {
+        "properties": {
+          "connector": {
+            "type": "string",
+            "description": "Connector names the push connector that the link arrives through, one\nthat the set in force declares."
+          },
+          "url": {
+            "type": "string",
+            "description": "URL is the link, an http or https URL naming a host."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Destination is where the person places the item, one that the set in\nforce declares. Empty leaves the item to the gates."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connector",
+          "url"
+        ],
+        "description": "PushRequest is what POST /api/v1/items reads as a link."
+      },
+      "PushedItem": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean",
+            "description": "Created is false where the item was already landed, and this was one\nmore sighting of it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "zone",
+          "created"
+        ],
+        "description": "PushedItem is one item a push or a drop landed."
+      },
+      "Refusal": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error",
+          "message",
+          "code"
+        ],
+        "description": "Refusal is the body of every answer that refuses a request, as goapiauth's own refusals write it."
+      },
+      "ReleaseAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "released": {
+            "type": "integer",
+            "description": "Released counts the held queued tasks that this request returned to the\nclaims, which is 0 for a connector already released."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "connector",
+          "released"
+        ],
+        "description": "ReleaseAnswer is what POST /api/v1/connectors/{name}/release answers: schemas/connector-release.schema.json."
+      },
+      "ReplayAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "integer"
+          },
+          "queued": {
+            "type": "boolean"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tokens"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "stage",
+          "connector",
+          "key",
+          "placed_by",
+          "model",
+          "items",
+          "queued",
+          "estimate"
+        ],
+        "description": "ReplayAnswer is what POST /api/v1/replays answers: schemas/replay.schema.json."
+      },
+      "ReplayRequest": {
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placed_by": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage",
+          "connector",
+          "key",
+          "confirm"
+        ],
+        "description": "ReplayRequest asks to run Stage again over the items that Connector and Key select, each absent selecting every item."
+      },
+      "ReportArrival": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "external_key": {
+            "type": "string",
+            "description": "ExternalKey is the source's own key for the item, such as a playlist\nitem's id, which a deleter removes."
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "source_ts": {
+            "type": "string"
+          },
+          "blob_sha256": {
+            "type": "string",
+            "description": "BlobSHA256 names the item's bytes, which the worker kept through the\nblob route before it reported the arrival, such as a page's HTML."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "media_type"
+        ],
+        "description": "ReportArrival is one item that a poll found at its source."
+      },
+      "ReportDelivery": {
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "destination_id": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "outcome"
+        ],
+        "description": "ReportDelivery is how one write of a deliver task's item ended: its outcome, the destination's id for the record that holds the item, and the destination's answer where the delivery is pending or refused."
+      },
+      "ReportMetrics": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "metrics"
+        ],
+        "description": "ReportMetrics is one item's metrics as a refresh read them again at its source, by name, such as a video's views."
+      },
+      "ReportOutput": {
+        "properties": {
+          "producer": {
+            "type": "string"
+          },
+          "producer_version": {
+            "type": "string"
+          },
+          "lens": {
+            "type": "string"
+          },
+          "lens_version": {
+            "type": "string"
+          },
+          "note_digest": {
+            "type": "string",
+            "description": "NoteDigest is store.NoteDigest of the note that a model read answered."
+          },
+          "state": {
+            "type": "string"
+          },
+          "blob_sha256": {
+            "type": "string"
+          },
+          "dispatch_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "answered_model": {
+            "type": "string"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Tokens"
+          },
+          "input_producer": {
+            "type": "string",
+            "description": "InputProducer and InputVersion name the parse that a later stage read."
+          },
+          "input_version": {
+            "type": "string"
+          },
+          "findings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Finding"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Findings and Spans are a scan's, and a model read's over its\nsuggestion sentence. A scan that found nothing sends an empty list,\nwhich reads apart from a stage that sends none. RulesVersion is the\nversion of the rules that made them."
+          },
+          "rules_version": {
+            "type": "string"
+          },
+          "quality": {
+            "type": "integer"
+          },
+          "fit": {
+            "type": "integer"
+          },
+          "side_guess": {
+            "type": "string"
+          },
+          "side_confidence": {
+            "type": "number"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/Unit"
+            },
+            "type": "array",
+            "description": "Units are a parse's, numbered from 1 in order, which the service writes\nas rows of parse_units under the producer and its version."
+          },
+          "spans": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Span"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer": true,
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "producer",
+          "producer_version",
+          "state",
+          "findings",
+          "spans"
+        ],
+        "description": "ReportOutput is one output a worker reports: each field of an outputs row that the stage's work decides, and a parse's units."
+      },
+      "ReportPage": {
+        "properties": {
+          "blob_sha256": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "blob_sha256"
+        ],
+        "description": "ReportPage is the page that a parse GET at its item's URL, because the item held no bytes, and kept through the blob route before it reported."
+      },
+      "ReportRequest": {
+        "properties": {
+          "token": {
+            "type": "integer"
+          },
+          "retry_after_seconds": {
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "Outcome is OutcomeDone, OutcomeFailed or OutcomeRetry."
+          },
+          "error": {
+            "type": "string"
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "Wait marks a retry that waits on the far end, or on a stopping worker,\nrather than one that a fault in the run caused. Such a retry spends no\nattempt, and the service counts how long the task has waited since the\nfirst, as the claim's waited_seconds."
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/ReportOutput"
+            },
+            "type": "array"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/ReportDelivery"
+          },
+          "arrivals": {
+            "items": {
+              "$ref": "#/components/schemas/ReportArrival"
+            },
+            "type": "array"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/ReportMetrics"
+            },
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/ReportPage",
+            "description": "Page is the page that a parse fetched and kept for an item that held\nno bytes, which the service makes the item's bytes."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "outcome"
+        ],
+        "description": "ReportRequest ends a lease with the result of the task's run, under the token that holds the lease."
+      },
+      "RetireRuleRequest": {
+        "properties": {
+          "login": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "description": "RetireRuleRequest retires a routing rule, for the person a service names."
+      },
+      "ReviewAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReviewItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destinations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReviewDestination"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReviewChoice"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watch_default_playlist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "items",
+          "destinations",
+          "choices",
+          "watch_default_playlist"
+        ],
+        "description": "ReviewAnswer is what GET /api/v1/review answers: schemas/review-list.schema.json."
+      },
+      "ReviewChoice": {
+        "properties": {
+          "choice": {
+            "type": "string"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "playlist": {
+            "type": "boolean"
+          },
+          "runs_here": {
+            "type": "boolean"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "choice",
+          "side",
+          "destination",
+          "playlist",
+          "runs_here",
+          "missing"
+        ],
+        "description": "ReviewChoice is one of review's choices under the set in force: the side and the destination it places an item on, each nil for archive and drop, whether its pick names a playlist, whether the client that picks it runs psyche relate on its own machine, and why it places nothing where the set declares no destination it takes."
+      },
+      "ReviewComments": {
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "answer": true,
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state",
+          "answer",
+          "task_id",
+          "error"
+        ],
+        "description": "ReviewComments is how the read of an item's comments stands, and its answer once done."
+      },
+      "ReviewDestination": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "side"
+        ],
+        "description": "ReviewDestination is a declared destination and the side it gives an item."
+      },
+      "ReviewGuess": {
+        "properties": {
+          "side": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "side",
+          "confidence"
+        ],
+        "description": "ReviewGuess is the quality gate's side guess on an item."
+      },
+      "ReviewItem": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Reason is why the item waits, as schemas/review-list.schema.json\nenumerates it."
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rule is the routing rule that would have decided an item that waits as\nrule-would-hide, and nil under any other reason."
+          },
+          "guess": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewGuess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quality_answer": {
+            "description": "QualityAnswer is the quality gate's newest done answer as the store\nkeeps it, and null where the gate gave none."
+          },
+          "note_draft": {
+            "description": "NoteDraft is the note stage's newest done draft as the store keeps it,\nand null where none was drafted."
+          },
+          "media_type": {
+            "type": "string",
+            "description": "MediaType is the item's, and SourceTS when its artifact was made at its\nsource, such as a video's upload, and null where the source gave none."
+          },
+          "source_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Channel is who published the item, as its sightings name it, such as a\nvideo's channel or a save's subreddit as r/\u003cname\u003e, and null where none\ndoes. ChannelFields are the sighting fields that a drop decided by the\nchannel stands for, empty where a drop names the channel's field as its\nown cause."
+          },
+          "channel_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "length_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "LengthS is how long the item runs in seconds, and Views, Likes and\nCommentCount how it was received, each null where no sighting carries\nit."
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comment_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewComments"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Comments is how the read of what the item's top comments say stands,\nand nil where no source of this build reads the item's comments."
+          },
+          "connectors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sightings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReviewSighting"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiting_since_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "zone",
+          "title",
+          "url",
+          "reason",
+          "rule",
+          "guess",
+          "quality_answer",
+          "note_draft",
+          "media_type",
+          "source_ts",
+          "channel",
+          "channel_fields",
+          "length_s",
+          "views",
+          "likes",
+          "comment_count",
+          "comments",
+          "connectors",
+          "sightings",
+          "waiting_since_ts"
+        ],
+        "description": "ReviewItem is one item that waits on a person's placement, and why."
+      },
+      "ReviewRule": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "destination"
+        ],
+        "description": "ReviewRule is the routing rule whose review share drew an item: its name, and the destination that a keep would place it on, which is nil where a block would drop it."
+      },
+      "ReviewSighting": {
+        "properties": {
+          "connector": {
+            "type": "string"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connector",
+          "tags",
+          "fields",
+          "metrics"
+        ],
+        "description": "ReviewSighting is one connector's arrival of a waiting item: the tags the side gate read and the source's fields, such as a Reddit save's subreddit."
+      },
+      "RoutingRule": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/Match"
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "match",
+          "destination"
+        ],
+        "description": "RoutingRule names one destination for the items that match it."
+      },
+      "RoutingRuleAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RoutingRuleView"
+          },
+          "appended": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "rule",
+          "appended"
+        ],
+        "description": "RoutingRuleAnswer is what a write of a routing rule answers: schemas/routing-rule-version.schema.json."
+      },
+      "RoutingRuleRequest": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "block",
+              "keep"
+            ]
+          },
+          "match": {
+            "$ref": "#/components/schemas/Match"
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "review_share": {
+            "type": "number",
+            "maximum": 1,
+            "minimum": 0
+          },
+          "login": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "proposal": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "match",
+          "review_share"
+        ],
+        "description": "RoutingRuleRequest accepts a routing rule: schemas/routing-rules.schema.json#/$defs/accepted.",
+        "else": {
+          "not": {
+            "required": [
+              "destination"
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "action": {
+              "const": "keep"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "then": {
+          "required": [
+            "destination"
+          ]
+        }
+      },
+      "RoutingRuleView": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "sequence": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/Match"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review_share": {
+            "type": "number"
+          },
+          "retired": {
+            "type": "boolean"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "sequence",
+          "action",
+          "match",
+          "destination",
+          "review_share",
+          "retired",
+          "proposal",
+          "decided_by",
+          "client_id",
+          "decided_ts"
+        ],
+        "description": "RoutingRuleView is one version of an accepted routing rule: schemas/routing-rules.schema.json#/$defs/version."
+      },
+      "RoutingRulesAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoutingRuleView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "rules"
+        ],
+        "description": "RoutingRulesAnswer is what GET /api/v1/routing-rules answers: schemas/routing-rules-list.schema.json."
+      },
+      "RuleMatch": {
+        "properties": {
+          "connector": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connector",
+          "field",
+          "values"
+        ],
+        "description": "RuleMatch is a match in a declared routing rule's shape, which a rule takes as it stands: it holds for an item that Connector sighted, where the sighting's Field holds one of Values."
+      },
+      "RunAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_at": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "connector",
+          "mode",
+          "task_id",
+          "due_at"
+        ],
+        "description": "RunAnswer is what POST /api/v1/connectors/{name}/runs answers: schemas/connector-run.schema.json."
+      },
+      "SectionView": {
+        "properties": {
+          "producer": {
+            "type": "string"
+          },
+          "producer_version": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer"
+          },
+          "parent_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "level": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pdf_page_start": {
+            "type": "integer"
+          },
+          "pdf_page_end": {
+            "type": "integer"
+          },
+          "printed_page_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "printed_page_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_placed_by": {
+            "type": "string"
+          },
+          "child_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "producer",
+          "producer_version",
+          "n",
+          "parent_n",
+          "level",
+          "kind",
+          "title",
+          "pdf_page_start",
+          "pdf_page_end",
+          "printed_page_start",
+          "printed_page_end",
+          "start_placed_by",
+          "child_key"
+        ],
+        "description": "SectionView is one entry of an item's sections, as the sections table holds it."
+      },
+      "SightingView": {
+        "properties": {
+          "connector": {
+            "type": "string"
+          },
+          "external_key": {
+            "type": "string"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zone": {
+            "type": "string"
+          },
+          "cursor_position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first_seen_ts": {
+            "type": "string"
+          },
+          "last_seen_ts": {
+            "type": "string"
+          },
+          "metrics_read_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MetricsReadTS is when the metrics were last taken from the source, by\nan arrival or by a refresh of an item in review, and null where no read\nstamped them."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connector",
+          "external_key",
+          "tags",
+          "fields",
+          "metrics",
+          "zone",
+          "cursor_position",
+          "first_seen_ts",
+          "last_seen_ts",
+          "metrics_read_ts"
+        ],
+        "description": "SightingView is one connector's arrival of the item."
+      },
+      "SlotGroup": {
+        "properties": {
+          "capabilities": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "capabilities",
+          "max"
+        ],
+        "description": "SlotGroup is the capabilities of one slot group in a claim, and the most of them together that the claim leases."
+      },
+      "Span": {
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "span": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rule",
+          "span"
+        ],
+        "description": "Span is the text one finding matched."
+      },
+      "StageOutput": {
+        "properties": {
+          "producer": {
+            "type": "string"
+          },
+          "producer_version": {
+            "type": "string"
+          },
+          "note_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input_producer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "dispatch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "producer",
+          "producer_version",
+          "note_digest",
+          "input_producer",
+          "input_version",
+          "state",
+          "dispatch_id",
+          "model",
+          "effort",
+          "error"
+        ],
+        "description": "StageOutput is one output that a model stage's task carries: which prompt wrote it over which parse, how far it got, and the dispatch it waits on."
+      },
+      "StageProgress": {
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "State is running where a task of the stage is queued or leased, done\nwhere one of its outputs is done, and failed otherwise, since no task\nof it is left to run."
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Error is why the stage failed, from its newest task where that failed\nand from a failed output otherwise, and nil where neither says."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage",
+          "state",
+          "error"
+        ],
+        "description": "StageProgress is how far one stage has gone with an item, read from the stage's tasks as well as its outputs."
+      },
+      "SuggestionFindingView": {
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "in": {
+            "type": "string"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rule",
+          "severity",
+          "in",
+          "span"
+        ],
+        "description": "SuggestionFindingView is one scanner finding beside a suggestion, in its source or in its sentence."
+      },
+      "SuggestionView": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "item_key": {
+            "type": "string"
+          },
+          "sentence": {
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Summary is the same read's summary, and nil where it answered a\nsuggestion alone. The scanner reads only the sentence."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zone": {
+            "type": "string"
+          },
+          "findings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SuggestionFindingView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt_version": {
+            "type": "string"
+          },
+          "lens": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lens names the read's lens and its version, as \"fleet 1-9dcd3940\"."
+          },
+          "suggested_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "item_key",
+          "sentence",
+          "summary",
+          "title",
+          "url",
+          "zone",
+          "findings",
+          "prompt_version",
+          "lens",
+          "suggested_ts"
+        ],
+        "description": "SuggestionView is an item's latest suggestion, as schemas/suggestion.schema.json publishes it: its newest done model read whose answer holds a sentence, with the scanner's findings first."
+      },
+      "TaskParseAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "extractor": {
+            "type": "string"
+          },
+          "extractor_version": {
+            "type": "string"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Unit"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "key",
+          "extractor",
+          "extractor_version",
+          "units"
+        ],
+        "description": "TaskParseAnswer is what GET /api/v1/tasks/{id}/parse answers: schemas/task-parse.schema.json."
+      },
+      "TaskRetryAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskView"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "task"
+        ],
+        "description": "TaskRetryAnswer is what POST /api/v1/tasks/{id}/retries answers: schemas/task-retry.schema.json."
+      },
+      "TaskView": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "item_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Connector names a poll's connector, and the connector whose sighting a\ndelete removes from its source."
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ProposalID names the prompt proposal that a prompt-proposal task drafts."
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Source names the source whose metrics a refresh-metrics task reads\nagain."
+          },
+          "stage": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lapsed": {
+            "type": "boolean"
+          },
+          "lease_holder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lease_expires_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "has_error": {
+            "type": "boolean"
+          },
+          "not_before_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiting_since_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_ts": {
+            "type": "string"
+          },
+          "updated_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "item_key",
+          "connector",
+          "destination",
+          "model",
+          "proposal_id",
+          "source",
+          "stage",
+          "capability",
+          "state",
+          "held_by",
+          "lapsed",
+          "lease_holder",
+          "lease_expires_ts",
+          "attempts",
+          "has_error",
+          "not_before_ts",
+          "waiting_since_ts",
+          "created_ts",
+          "updated_ts"
+        ],
+        "description": "TaskView is one task as the list shows it."
+      },
+      "TasksAnswer": {
+        "properties": {
+          "tasks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TaskView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Worker"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workers_hidden": {
+            "type": "integer",
+            "description": "WorkersHidden counts the workers not heard from within\nWorkersHeardWithin, which the list leaves out unless asked for all."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tasks",
+          "workers",
+          "workers_hidden"
+        ],
+        "description": "TasksAnswer is what GET /api/v1/tasks answers: schemas/tasks-list.schema.json."
+      },
+      "Tokens": {
+        "properties": {
+          "uncached_input": {
+            "type": "integer"
+          },
+          "cache_write": {
+            "type": "integer"
+          },
+          "cache_read": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "uncached_input",
+          "cache_write",
+          "cache_read",
+          "output"
+        ],
+        "description": "Tokens is a model run's tokens by kind."
+      },
+      "TrustRule": {
+        "properties": {
+          "run": {
+            "type": "integer",
+            "description": "Run is the straight run of a person's agreeing marks that earns asking,\nand climbs each rung above 1."
+          },
+          "first": {
+            "type": "number"
+          },
+          "lower": {
+            "type": "number"
+          },
+          "floor": {
+            "type": "number"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shares is the share of drops shown on each rung from 1 up."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "run",
+          "first",
+          "lower",
+          "floor",
+          "shares"
+        ],
+        "description": "TrustRule is the ladder that every family climbs, as a reader shows it."
+      },
+      "UndeliveredView": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason",
+          "side",
+          "destination",
+          "message"
+        ],
+        "description": "UndeliveredView is why an item reaches no deliverer, in the words of connectors.Undelivered."
+      },
+      "Unit": {
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "n",
+          "label",
+          "text"
+        ],
+        "description": "Unit is one part of a parse, such as a post or a page, numbered from 1."
+      },
+      "UnpairedAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "integer"
+          },
+          "unrowed": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UnpairedFile"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BlobAnswer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leftovers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UnpairedFile"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unnamed": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BlobAnswer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "files",
+          "rows",
+          "unrowed",
+          "missing",
+          "leftovers",
+          "unnamed"
+        ],
+        "description": "UnpairedAnswer is what GET /api/v1/blobs/unpaired answers: schemas/blobs-unpaired.schema.json."
+      },
+      "UnpairedFile": {
+        "properties": {
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size_bytes": {
+            "type": "integer"
+          },
+          "modified_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sha256",
+          "path",
+          "size_bytes",
+          "modified_ts"
+        ],
+        "description": "UnpairedFile is one file in the volume that no row pairs with."
+      },
+      "VersionAnswer": {
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "description": "VersionAnswer is what GET /api/v1/version answers: the version of the serve that answered."
+      },
+      "WaitingView": {
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "HeldBy is the connector that holds the task, by a person's hold or its\nfirst fill."
+          },
+          "dispatch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "DispatchID is the run's dispatch, where the port started one."
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "LastError is why the task's last try did not go through, such as a\ndispatch service that did not answer, where it ended so."
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage",
+          "reason",
+          "capability",
+          "held_by",
+          "dispatch_id",
+          "last_error",
+          "message"
+        ],
+        "description": "WaitingView is why an item waits at a model stage."
+      },
+      "Worker": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "capabilities": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "started_ts": {
+            "type": "string"
+          },
+          "heartbeat_ts": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "capabilities",
+          "version",
+          "started_ts",
+          "heartbeat_ts"
+        ],
+        "description": "Worker is one worker process, as its claims and heartbeats record it."
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "The routes of ingestion's API that name their request and answer types. A route whose 200 lists application/vnd.fleet.resource+json answers that resource where Accept names it, and its own shape otherwise. x-ingestion-scope names the scope a service's token needs, and a person's token reaches every route. x-ingestion-repeat says what a second copy of a request does: read, keyed, byContent or once.",
+    "title": "ingestion",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/blobs/unpaired": {
+      "get": {
+        "operationId": "listUnpairedBlobs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnpairedAnswer"
+                }
+              }
+            },
+            "description": "Each blob that no row names, and each row whose bytes are gone"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Each blob that no row names, and each row whose bytes are gone",
+        "x-ingestion-repeat": "read"
+      }
+    },
+    "/api/v1/connectors": {
+      "get": {
+        "operationId": "listConnectors",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorsAnswer"
+                }
+              }
+            },
+            "description": "Each connector in the set in force"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Each connector in the set in force",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.connectors.read"
+      }
+    },
+    "/api/v1/connectors/{name}": {
+      "get": {
+        "operationId": "showConnector",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorView"
+                }
+              }
+            },
+            "description": "One connector in the set in force"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "One connector in the set in force",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.connectors.read"
+      }
+    },
+    "/api/v1/connectors/{name}/hold": {
+      "post": {
+        "operationId": "holdConnector",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HoldAnswer"
+                }
+              }
+            },
+            "description": "Hold a connector's model stages for a person"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Hold a connector's model stages for a person",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.connectors.hold"
+      }
+    },
+    "/api/v1/connectors/{name}/release": {
+      "post": {
+        "operationId": "releaseConnector",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseAnswer"
+                }
+              }
+            },
+            "description": "Lift a connector's hold and release its first fill"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Lift a connector's hold and release its first fill",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.connectors.release"
+      }
+    },
+    "/api/v1/connectors/{name}/runs": {
+      "post": {
+        "operationId": "runConnector",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names the request across a retry, so a retry under the same key answers what the first attempt did.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAnswer"
+                }
+              }
+            },
+            "description": "Run a scheduled connector now"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAnswer"
+                }
+              }
+            },
+            "description": "Run a scheduled connector now"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAnswer"
+                }
+              }
+            },
+            "description": "Run a scheduled connector now"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Run a scheduled connector now",
+        "x-ingestion-repeat": "keyed",
+        "x-ingestion-scope": "ingestion.connectors.run"
+      }
+    },
+    "/api/v1/declarations": {
+      "put": {
+        "operationId": "applyDeclarations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclarationsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclarationsAnswer"
+                }
+              }
+            },
+            "description": "Put a declaration set in force"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Put a declaration set in force",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.declarations.apply"
+      }
+    },
+    "/api/v1/gates/trust": {
+      "get": {
+        "operationId": "listGateTrust",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateTrustAnswer"
+                }
+              }
+            },
+            "description": "The trust ladder, and each quality gate family's standing on it"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "The trust ladder, and each quality gate family's standing on it",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.items.read"
+      }
+    },
+    "/api/v1/gates/trust/{family}/promote": {
+      "post": {
+        "operationId": "promoteGateFamily",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionAnswer"
+                }
+              }
+            },
+            "description": "Promote a quality gate family a rung"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Promote a quality gate family a rung",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.trust.promote"
+      }
+    },
+    "/api/v1/items": {
+      "get": {
+        "operationId": "listItems",
+        "parameters": [
+          {
+            "description": "After is the next cursor that an earlier page answered, and the page after it answers.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Outcome keeps the items at one outcome, as store.Outcomes names them.",
+            "in": "query",
+            "name": "outcome",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chapters keeps each chapter of a book, which the list leaves out without it.",
+            "in": "query",
+            "name": "chapters",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Limit caps the page at 1 or more. DefaultItemsListed caps it where it names none, and\nMaxItemsListed caps every page.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsAnswer"
+                }
+              }
+            },
+            "description": "A page of items, newest first"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "A page of items, newest first",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.items.read"
+      },
+      "post": {
+        "operationId": "pushItem",
+        "parameters": [
+          {
+            "description": "Names the request across a retry, so a retry under the same key answers what the first attempt did.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Connector names the push connector that the memo lands through, such as phone. A memo names\none, and a link names its connector in its body instead.",
+            "in": "query",
+            "name": "connector",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "RecordedAt is when the memo was recorded, as an RFC 3339 time, and becomes the item's source\ntime.",
+            "in": "query",
+            "name": "recorded_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushRequest"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "description": "A memo's recording, M4A, MP3 or WAV, which the route tells by its opening bytes whatever the Content-Type",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushAnswer"
+                }
+              }
+            },
+            "description": "Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushAnswer"
+                }
+              }
+            },
+            "description": "Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON",
+        "x-ingestion-repeat": "keyed",
+        "x-ingestion-scope": "ingestion.items.push"
+      }
+    },
+    "/api/v1/items/{key}": {
+      "get": {
+        "operationId": "showItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemAnswer"
+                }
+              },
+              "application/vnd.fleet.resource+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResource"
+                }
+              }
+            },
+            "description": "One item with every record of it, or the item as a resource"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "One item with every record of it, or the item as a resource",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.items.read"
+      }
+    },
+    "/api/v1/items/{key}/comments": {
+      "post": {
+        "operationId": "readItemComments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemCommentsAnswer"
+                }
+              }
+            },
+            "description": "Ask for the read of an item's top comments, and how it stands"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Ask for the read of an item's top comments, and how it stands",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.comments.read"
+      }
+    },
+    "/api/v1/items/{key}/marks": {
+      "post": {
+        "operationId": "markItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkAnswer"
+                }
+              }
+            },
+            "description": "Mark an item low-quality or read"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Mark an item low-quality or read",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.marks.write"
+      }
+    },
+    "/api/v1/items/{key}/parse": {
+      "get": {
+        "operationId": "showItemParse",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Extractor keeps the parses that one extractor wrote, such as pdf-text.",
+            "in": "query",
+            "name": "extractor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Version keeps the parses at one extractor version.",
+            "in": "query",
+            "name": "version",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseAnswer"
+                }
+              }
+            },
+            "description": "The item's newest done parse, or the one that the query picks"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "The item's newest done parse, or the one that the query picks",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.items.read"
+      }
+    },
+    "/api/v1/replays": {
+      "post": {
+        "operationId": "replayStage",
+        "parameters": [
+          {
+            "description": "Names the request across a retry, so a retry under the same key answers what the first attempt did.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayAnswer"
+                }
+              }
+            },
+            "description": "Run a stage again over the items a replay selects, or estimate a model stage's replay"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayAnswer"
+                }
+              }
+            },
+            "description": "Run a stage again over the items a replay selects, or estimate a model stage's replay"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Run a stage again over the items a replay selects, or estimate a model stage's replay",
+        "x-ingestion-repeat": "keyed",
+        "x-ingestion-scope": "ingestion.items.replay"
+      }
+    },
+    "/api/v1/review": {
+      "get": {
+        "operationId": "listReview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewAnswer"
+                }
+              }
+            },
+            "description": "Each item that waits on a person, the longest waiting first"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Each item that waits on a person, the longest waiting first",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.review.read"
+      }
+    },
+    "/api/v1/review/{key}/archive": {
+      "post": {
+        "operationId": "archiveItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacementAnswer"
+                }
+              }
+            },
+            "description": "Keep an item on the personal side with no destination"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Keep an item on the personal side with no destination",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.review.place"
+      }
+    },
+    "/api/v1/review/{key}/drop": {
+      "post": {
+        "operationId": "dropItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DropRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacementAnswer"
+                }
+              }
+            },
+            "description": "Drop an item from review"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Drop an item from review",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.review.place"
+      }
+    },
+    "/api/v1/review/{key}/place": {
+      "post": {
+        "operationId": "placeItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacementAnswer"
+                }
+              }
+            },
+            "description": "Place an item by a review choice or on a destination"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Place an item by a review choice or on a destination",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.review.place"
+      }
+    },
+    "/api/v1/routing-rules": {
+      "get": {
+        "operationId": "listRoutingRules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingRulesAnswer"
+                }
+              }
+            },
+            "description": "The newest version of each routing rule that a person accepted"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "The newest version of each routing rule that a person accepted",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.items.read"
+      }
+    },
+    "/api/v1/routing-rules/{name}": {
+      "put": {
+        "operationId": "putRoutingRule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingRuleAnswer"
+                }
+              }
+            },
+            "description": "Write a version of an accepted routing rule"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Write a version of an accepted routing rule",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.routing-rules.write"
+      }
+    },
+    "/api/v1/routing-rules/{name}/retire": {
+      "post": {
+        "operationId": "retireRoutingRule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingRuleAnswer"
+                }
+              }
+            },
+            "description": "Retire an accepted routing rule"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Retire an accepted routing rule",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.routing-rules.write"
+      }
+    },
+    "/api/v1/tasks": {
+      "get": {
+        "operationId": "listTasks",
+        "parameters": [
+          {
+            "description": "State keeps the tasks in each state named, repeated, such as queued or failed.",
+            "explode": true,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Limit caps the list at 1 to MaxListed tasks.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Workers is all to answer every worker, and absent to answer those heard from within\nWorkersHeardWithin.",
+            "in": "query",
+            "name": "workers",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TasksAnswer"
+                }
+              }
+            },
+            "description": "The tasks in the states asked for, and the workers heard from"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "The tasks in the states asked for, and the workers heard from",
+        "x-ingestion-repeat": "read"
+      }
+    },
+    "/api/v1/tasks/claims": {
+      "post": {
+        "operationId": "claimTasks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimAnswer"
+                }
+              }
+            },
+            "description": "Lease the tasks that a worker's capabilities take"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Lease the tasks that a worker's capabilities take",
+        "x-ingestion-repeat": "once",
+        "x-ingestion-scope": "ingestion.tasks.claim"
+      }
+    },
+    "/api/v1/tasks/{id}/heartbeats": {
+      "post": {
+        "operationId": "heartbeatTask",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeartbeatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskView"
+                }
+              }
+            },
+            "description": "Extend the lease that a worker holds on a task"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Extend the lease that a worker holds on a task",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.tasks.claim"
+      }
+    },
+    "/api/v1/tasks/{id}/parse": {
+      "get": {
+        "operationId": "showTaskParse",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Token is the lease token of the task, which the claim that leased it answered.",
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Extractor keeps the parses that one extractor wrote, such as pdf-text.",
+            "in": "query",
+            "name": "extractor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Version keeps the parses at one extractor version.",
+            "in": "query",
+            "name": "version",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskParseAnswer"
+                }
+              }
+            },
+            "description": "The newest done parse of the item whose task the caller leases"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "The newest done parse of the item whose task the caller leases",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.tasks.claim"
+      }
+    },
+    "/api/v1/tasks/{id}/reports": {
+      "post": {
+        "operationId": "reportTask",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskView"
+                }
+              }
+            },
+            "description": "End a leased task with what its worker found"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "End a leased task with what its worker found",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.tasks.claim"
+      }
+    },
+    "/api/v1/tasks/{id}/retries": {
+      "post": {
+        "operationId": "retryTask",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRetryAnswer"
+                }
+              }
+            },
+            "description": "Queue a failed task again"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Queue a failed task again",
+        "x-ingestion-repeat": "byContent"
+      }
+    },
+    "/api/v1/version": {
+      "get": {
+        "operationId": "showVersion",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionAnswer"
+                }
+              }
+            },
+            "description": "The version of the serve that answers"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "The version of the serve that answers",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.tasks.claim"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ]
+}

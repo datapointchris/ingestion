@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/datapointchris/gofleetresources"
 	slateclient "github.com/datapointchris/slate/client"
 )
 
@@ -17,10 +18,6 @@ const Slate = "slate"
 
 // SlateScopes is what the slate reader's service client asks for.
 var SlateScopes = []string{"slate.records.read"}
-
-// ResourceMediaType asks slate for a record in the fleet's one resource shape.
-// slate answers its own default shape to a request without it.
-const ResourceMediaType = "application/vnd.fleet.resource+json"
 
 func init() {
 	Register(Slate, Registration{Scopes: SlateScopes, Open: func(api string, client *http.Client) Reader {
@@ -77,7 +74,7 @@ func (r slateReader) Read(ctx context.Context) (Context, error) {
 }
 
 func askForResources(_ context.Context, req *http.Request) error {
-	req.Header.Set("Accept", ResourceMediaType)
+	req.Header.Set("Accept", gofleetresources.MediaType)
 	return nil
 }
 

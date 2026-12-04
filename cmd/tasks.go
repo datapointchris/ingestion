@@ -252,6 +252,8 @@ type call struct {
 	Header   http.Header
 	Body     []byte
 	Deadline time.Duration
+	// Answered, where set, takes the header of the 2xx answer that callJSON reads.
+	Answered *http.Header
 }
 
 // callJSON sends c on the server the config file at path names, or api where
@@ -336,6 +338,9 @@ func callJSON(ctx context.Context, path, api string, c call, into any) (int, []b
 		}
 		switch resp.StatusCode {
 		case http.StatusOK, http.StatusCreated, http.StatusAccepted:
+			if c.Answered != nil {
+				*c.Answered = resp.Header
+			}
 			return resp.StatusCode, raw, json.Unmarshal(raw, into)
 		case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 			if route.Repeat != server.RepeatOnce {

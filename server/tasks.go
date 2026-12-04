@@ -10,8 +10,8 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -836,12 +836,15 @@ type TaskRetryAnswer struct {
 // input of a task it holds and of no other. The extractor and version queries
 // narrow it, as on the item's parse route.
 func (h taskHandlers) parse(w http.ResponseWriter, r *http.Request) {
-	token, err := strconv.ParseInt(r.URL.Query().Get("token"), 10, 64)
-	if err != nil {
-		Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "token is the lease token of the task, not %q", r.URL.Query().Get("token"))
+	query, ok := readQuery[TaskParseQuery](w, r)
+	if !ok {
 		return
 	}
-	task, err := h.store.Leased(r.Context(), r.PathValue("id"), token)
+	if !r.URL.Query().Has("token") {
+		Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "token is the lease token of the task, and the query names none")
+		return
+	}
+	task, err := h.store.Leased(r.Context(), r.PathValue("id"), query.Token)
 	if h.leaseRefused(w, r, err) {
 		return
 	}
@@ -849,7 +852,7 @@ func (h taskHandlers) parse(w http.ResponseWriter, r *http.Request) {
 		Refuse(w, http.StatusNotFound, CodeParseNotFound, "task %s is for no item, so it has no parse", task.ID)
 		return
 	}
-	pick := store.ParsePick{Extractor: r.URL.Query().Get("extractor"), Version: r.URL.Query().Get("version")}
+	pick := store.ParsePick{Extractor: query.Extractor, Version: query.Version}
 	p, err := h.store.Parse(r.Context(), *task.ItemKey, pick)
 	switch {
 	case errors.Is(err, store.ErrNoParse):
@@ -880,7 +883,11 @@ type TaskParseAnswer struct {
 }
 
 func (h taskHandlers) list(w http.ResponseWriter, r *http.Request) {
-	q := store.TaskQuery{States: r.URL.Query()["state"]}
+	query, ok := readQuery[TasksQuery](w, r)
+	if !ok {
+		return
+	}
+	q := store.TaskQuery{States: query.State}
 	for _, s := range q.States {
 		switch s {
 		case store.TaskQueued, store.TaskLeased, store.TaskDone, store.TaskFailed:
@@ -889,13 +896,12 @@ func (h taskHandlers) list(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 || n > MaxListed {
-			Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "limit is from 1 to %d, not %q", MaxListed, raw)
+	if query.Limit != nil {
+		if *query.Limit < 1 || *query.Limit > MaxListed {
+			Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "limit is from 1 to %d, not %d", MaxListed, *query.Limit)
 			return
 		}
-		q.Limit = n
+		q.Limit = *query.Limit
 	}
 	tasks, err := h.store.Tasks(r.Context(), q)
 	if err != nil {
@@ -904,12 +910,12 @@ func (h taskHandlers) list(w http.ResponseWriter, r *http.Request) {
 	}
 	now := h.store.Now()
 	since := store.Stamp(now.Add(-WorkersHeardWithin))
-	switch r.URL.Query().Get("workers") {
+	switch query.Workers {
 	case "":
 	case "all":
 		since = ""
 	default:
-		Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "workers is all or absent, not %q", r.URL.Query().Get("workers"))
+		Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "workers is all or absent, not %q", query.Workers)
 		return
 	}
 	workers, hidden, err := h.store.Workers(r.Context(), since)
@@ -992,6 +998,9 @@ func leaseOf(w http.ResponseWriter, seconds int) (time.Duration, bool) {
 // field is refused with 422 naming it, apart from a body that does not parse,
 // so a worker built ahead of the service can tell the two apart.
 func decode(w http.ResponseWriter, r *http.Request, into any) bool {
+	if route := routeOf(r); route.Types != nil && route.Types.request != reflect.TypeOf(into).Elem() {
+		panic(fmt.Sprintf("server: %s reads its body as %T, which its row in routeTable does not name", route.Pattern, into))
+	}
 	return decodeFrom(w, http.MaxBytesReader(w, r.Body, 64<<20), into)
 }
 
@@ -1007,21 +1016,13 @@ func decodeFrom(w http.ResponseWriter, body io.Reader, into any) bool {
 	if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
 		field = strings.Trim(field, `"`)
 		status := http.StatusUnprocessableEntity
-		JSON(w, status, unknownField{
-			refusal: refusal{
-				Error: http.StatusText(status), Code: CodeUnknownField,
-				Message: fmt.Sprintf("this route reads no field %s, so the caller may be built ahead of this service", field),
-			},
-			Field: field,
+		JSON(w, status, Refusal{
+			Error: http.StatusText(status), Code: CodeUnknownField,
+			Message: fmt.Sprintf("this route reads no field %s, so the caller may be built ahead of this service", field),
+			Field:   field,
 		})
 		return false
 	}
 	Refuse(w, http.StatusBadRequest, CodeInvalidBody, "the body is not one this route reads: %v", err)
 	return false
-}
-
-// unknownField is the refusal of a body naming a field the route does not read.
-type unknownField struct {
-	refusal
-	Field string `json:"field"`
 }

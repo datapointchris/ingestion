@@ -305,8 +305,11 @@ func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw 
 // time, and without it the landing time stands. A memo past MaxMemoBytes
 // answers 413.
 func (h connectorHandlers) pushMemo(w http.ResponseWriter, r *http.Request, body io.Reader, mediaType string) {
-	query := r.URL.Query()
-	name, recordedAt := query.Get("connector"), query.Get("recorded_at")
+	query, ok := readQuery[MemoQuery](w, r)
+	if !ok {
+		return
+	}
+	name, recordedAt := query.Connector, query.RecordedAt
 	if name == "" {
 		Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "a memo names its push connector in the query, as ?connector=phone, so nothing was stored")
 		return

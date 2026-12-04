@@ -50,10 +50,10 @@ func TestConnectorsApplyTheExampleSetAndAnInvalidSetChangesNothing(t *testing.T)
 	provider := authtest.NewProvider(t)
 	gate := verifiedGate{provider.Verifier(t, "ingestion-cli-", "ingestion-svc-")}
 	log := slog.New(slog.DiscardHandler)
-	api := httptest.NewServer(server.Handler(server.Config{Store: st, Gate: gate, Issuer: provider.URL, Version: "test", Log: log},
+	api := httptest.NewServer(answersHoldToTheDocument(t, server.Handler(server.Config{Store: st, Gate: gate, Issuer: provider.URL, Version: "test", Log: log},
 		server.ConnectorRoutes(server.ConnectorConfig{
 			Store: st, Lander: lander, Scheduler: connectors.NewScheduler(st, lander, log), Roots: []string{"books"}, Log: log,
-		})))
+		}))))
 	t.Cleanup(api.Close)
 	tokenFile := filepath.Join(dir, "token.json")
 	config := filepath.Join(dir, "config.toml")

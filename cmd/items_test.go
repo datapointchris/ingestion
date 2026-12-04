@@ -52,8 +52,8 @@ func TestItemsListAndShowReadTheServiceAndUnpairedExits3OnAStrayBlob(t *testing.
 	provider := authtest.NewProvider(t)
 	gate := verifiedGate{provider.Verifier(t, "ingestion-cli-", "ingestion-svc-")}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	api := httptest.NewServer(server.Handler(server.Config{Store: st, Gate: gate, Issuer: provider.URL, Version: "test", Log: log},
-		server.BlobRoutes(lander, log), server.ItemRoutes(st, log)))
+	api := httptest.NewServer(answersHoldToTheDocument(t, server.Handler(server.Config{Store: st, Gate: gate, Issuer: provider.URL, Version: "test", Log: log},
+		server.BlobRoutes(lander, log), server.ItemRoutes(st, log))))
 	t.Cleanup(api.Close)
 	tokenFile := filepath.Join(dir, "token.json")
 	token := `{"access_token":"` + provider.Person(t, "ingestion-cli-test", "person") + `","token_type":"Bearer","expires_in":300}`

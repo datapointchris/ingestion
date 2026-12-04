@@ -31,6 +31,17 @@ tasks:
     cmds:
       - go install .
 
+  # The CI step and the pre-commit hook run the same scripts, because no runner installs task.
+  api-spec-write:
+    desc: Write openapi.json from the route table's types, and client/ from it
+    cmds:
+      - tools/write-api-spec
+
+  api-spec-check:
+    desc: Fail where openapi.json or the Go code generated from it is stale
+    cmds:
+      - tools/check-api-spec-is-current
+
   test:
     desc: Run the test suite
     cmds:

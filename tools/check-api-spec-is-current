@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Fail where openapi.json, or the Go code that client/ generates from it, differs from what the
+# route table's types write now. It writes every file into a scratch directory and compares each
+# with the checkout.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+"$root/tools/write-api-spec" "$scratch"
+
+stale=()
+for file in openapi.json client/openapi.json client/types.gen.go client/client.gen.go client/server.gen.go client/operation_scopes.gen.go; do
+  cmp -s "$root/$file" "$scratch/$file" || stale+=("$file")
+done
+if ((${#stale[@]})); then
+  echo "stale against the route table's types: ${stale[*]}. Run \`task api-spec-write\` and commit what it writes." >&2
+  exit 1
+fi

@@ -316,8 +316,8 @@ repos:
   # beside. Filenames are never passed, so files only decides when they fire.
   - repo: local
     hooks:
-      - id: gofumpt-.
-        name: gofumpt-.
+      - id: gofumpt
+        name: gofumpt
         entry: bash -c 'cd . && exec gofumpt -l -w .'
         language: golang
         additional_dependencies:
@@ -328,8 +328,8 @@ repos:
 
       # --allow-parallel-runners, because golangci-lint locks a cache under
       # $HOME, and two worktrees committing at once would meet on it.
-      - id: golangci-lint-.
-        name: golangci-lint-.
+      - id: golangci-lint
+        name: golangci-lint
         entry: bash -c 'cd . && exec golangci-lint run --allow-parallel-runners'
         language: golang
         additional_dependencies:
@@ -385,6 +385,21 @@ repos:
         # A commit gate runs the fast tests; CI runs everything. Without this a
         # repo with DB integration tests has to keep a hook of its own.
         args: [-short]
+
+# > custom:after:go - openapi.json and the Go client generated from it match the route table
+  - repo: local
+    hooks:
+      # tools/check-api-spec-is-current reflects openapi.json from the route table's types. It
+      # generates the client module's types, request functions and server interface from that
+      # document. It fails on any committed copy that differs, and names `task api-spec-write` to
+      # rewrite every file. CI runs the same script as a step of its own in validate.yml.
+      - id: api-spec-check
+        name: openapi.json and the Go client generated from it match the route table
+        entry: tools/check-api-spec-is-current
+        language: system
+        pass_filenames: false
+        # A route's types reach into any package, so every Go change runs it.
+        files: '(\.go$|^openapi\.json$|^client/|^tools/|^go\.(mod|sum)$)'
 
 # generated:docker - Docker
   #

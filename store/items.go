@@ -37,6 +37,12 @@ func (s *Store) Item(ctx context.Context, key string) (ItemRecords, error) {
 	return itemRecords(ctx, tx, key)
 }
 
+// Children reads every item whose parent is key: a book's chapters and a
+// memo's topics.
+func (s *Store) Children(ctx context.Context, key string) ([]Item, error) {
+	return readInto[Item](ctx, s.read, table("items"), `parent_key = ? ORDER BY length(key), key`, key)
+}
+
 // Records reads the records of the item under key as this write sees them,
 // and ErrNoItem where the store holds none.
 func (t *Tx) Records(ctx context.Context, key string) (ItemRecords, error) {

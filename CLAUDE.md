@@ -55,7 +55,7 @@ never ahead of it. A stage's code goes in its own package:
 | `modelport` | the one port that carries every model call, and its `queue` and `claude-cli` adapters |
 | `prompts` | each model stage's prompt template and answer schema, one directory per stage, embedded and versioned by a digest of both |
 | `outbox` | the relay that ships each logged change past its mark, with outsider text on a channel of its own |
-| `server` | the HTTP API that `ingestion serve` answers. Each row of its route table names the route's scope and what a repeat does. The CLI's retry and the router's key check read those rows. `push.go` holds the keyed push route. It lands a link as an outside item through a push connector, only where an extractor reads the link's kind or fetches its page. It places the item where the push names a destination. `review.go` holds the review list, which answers each choice under the set in force, and the place, archive and drop routes. The place route takes a choice or a destination |
+| `server` | the HTTP API that `ingestion serve` answers. Each row of its route table names the route's scope and what a repeat does. The CLI's retry and the router's key check read those rows. A typed row also names its operation, its query, its request, its answer by status, and the resource it serves. `openapi.json` is reflected from those types. `readQuery` decodes a route's query into its type. `item_resource.go` holds the item as a fleet resource, which `GET /api/v1/items/{key}` answers where `Accept` names `gofleetresources.MediaType`. `push.go` holds the keyed push route. It lands a link as an outside item through a push connector, only where an extractor reads the link's kind or fetches its page. It places the item where the push names a destination. `review.go` holds the review list, which answers each choice under the set in force, and the place, archive and drop routes. The place route takes a choice or a destination |
 | `worker` | `ingestion worker run`, which leases tasks by capability under a fencing token, no more of a capability, or of a slot group's capabilities together, at once than its slot limit |
 | `push` | `ingestion push`, which lands a new link through the push route placed at psyche, waits for the item's parse and scan as the item answer's `progress` reads them from their tasks and outputs, writes the scanned parse as the parse-input document that psyche's `relate --parse -` reads, and runs psyche on this machine with it; and in `testdata/`, the copy of psyche's schema that the push's test validates against |
 | `browsertabs` | the browser tab button. In `extension/`, the Manifest V3 extension: its popup asks the service worker to send the link of each open web tab in the window, unpinned, `http` or `https`, and in Vivaldi of the active tab's workspace, in one native message. The worker closes each tab that landed and marks each refused tab's button with the reason. A change of the active tab closes the popup. So where any tab was refused, the worker opens `outcome.html` to list each one. The host's answer names `extension_version`, the version on disk once the host refreshed the directory. Where it differs from the worker's own, the worker reloads itself once the press is handled. Where the answer names a `refresh_error`, the worker opens `outcome.html` with it and does not reload. Before the reload, it keeps each open outcome page and tab mark in local storage. After the reload, the new version opens and marks them again. `ExtensionVersion` derives the version from the SHA-256 of the embedded files, so any change to a file changes it. `ExtensionFile` stamps it into each `manifest.json` that is written. The package also holds the native message's framing. `Serve` pushes each link through a `Pusher`, through `DefaultConnector` where the message names none, under `IdempotencyKey` of the connector and the canonical URL, and answers each outcome. `HostManifest` builds the host's manifest. It admits only the id that `ExtensionID` derives from the extension manifest's `key`. `WriteHostManifest` writes it where a browser reads it. `Browsers` names each browser that `ingestion browser-tabs install` writes the manifest into. `ProfileDir` gives the directory of each browser's profiles on each OS. `WriteExtension` and `RemoveExtension` touch only the extension's own files, in a directory that is empty or holds this extension. `RefreshExtension` rewrites each file that differs from this binary's copy, `manifest.json` last, and writes only where the directory holds this extension. Each write removes each file that `WrittenFilesName` lists and this copy dropped, then lists its own. `RefreshForHost` answers the version on disk once the refresh ends, and why it failed, for `Serve` to answer. `WriteInstallRecord` and `ReadInstallRecord` keep the directory that install wrote, for the host |
@@ -73,6 +73,21 @@ and `server` the card sent with a decision, against the same file a catalog read
 `ingestion-text.schema.json` together. The second file holds each outsider-written field. A
 test in the package that writes a shape validates real output against its file. A data catalog
 builds its contracts from these files, so a reader points at them rather than copying the fields.
+
+`openapi.json` is the OpenAPI document of every typed route. `server/openapi_document_test.go`
+reflects it from the route table's Go types, with each type's comment as its description.
+`client/` is a module of its own, `github.com/datapointchris/ingestion/client`. oapi-codegen
+generates its types, its client and a strict server interface from the document.
+The module embeds a copy of the document, and holds each operation's scope as a constant, such
+as `MarkItemScope`. `client/ingestionfake` serves that interface in another repo's test, from the
+answers the test supplies. It checks each JSON body against the document first, and refuses a
+break as the service does. So the document carries what a handler checks of a body: the published
+schema that `publishedBodyChecks` names is laid over the reflected one, and `bodyValues` gives a
+property the Go list its handler checks. `tools/`'s `go.mod` pins each code generator and API
+checker, run as `go -C tools tool <name>`. `task api-spec-write` rewrites the document and the
+generated code, and `task api-spec-check` fails where a committed copy differs. The cmd tests serve the API through
+`answersHoldToTheDocument`, so each typed answer that a scenario reads, a refusal included, is
+validated against the document.
 
 `examples/declarations/` holds a declaration set to start from. A test reads it whole and checks
 each file against its schema.
@@ -393,7 +408,14 @@ the prompt's version, and gets back the structured answer.
   A done output is kept against a later one that is not done, so a failed rerun fails only its
   task.
 - **Each route's row in `server/routes.go` declares what a repeat does.** The CLI's sender reads
-  the row to decide a retry, and sets the `Idempotency-Key` of a keyed route itself.
+  the row to decide a retry, and sets the `Idempotency-Key` of a keyed route itself. A keyed
+  route's retry answers 200 with the stored answer, so the document declares 200 on every keyed
+  route.
+- **Every route is a row of `routeTable`, and `Router.Handle` refuses one that is not.** A row
+  names its types, or says in `Untyped` why the document leaves it out. A handler reads its query
+  through `readQuery` and its body through `decode`, and each panics on a type that the row does
+  not name. A change to a typed row's types changes `openapi.json`. CI refuses a change that
+  breaks a reader, by `oasdiff breaking --fail-on ERR` against the base.
 - **A CLI command whose server gave no answer exits 4**, and does nothing locally.
 
 ## Testing
@@ -423,6 +445,11 @@ A push that cut a version also builds the image `ghcr.io/datapointchris/ingestio
 then pushes `deploy/` as the OCI artifact `ghcr.io/datapointchris/ingestion/manifests:<version>`,
 with that image pinned by digest, and signs both with cosign. `release/pin-manifests` writes the
 pinned copy, and `release/install-tools` installs each tool it names at a pinned SHA-256.
+
+The client releases on a tag stream of its own, `client/vX.Y.Z`, because the module proxy serves
+`client/`'s module only from a tag under that prefix. `release/resolve-version` names the next
+tag with svu, from the conventional commits under `client/`. `release/publish-github-release`
+publishes the tag's GitHub release. That release never takes Latest from the CLI's.
 
 ## Never write the breaking-change trailer in a commit message
 

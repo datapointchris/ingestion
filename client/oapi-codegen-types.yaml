@@ -1,0 +1,16 @@
+# The types of every request body and answer, generated from ../openapi.json by
+# tools/write-api-spec.
+package: ingestionclient
+generate:
+  models: true
+# An enum's constants carry their type's name, as RoutingRuleRequestActionKeep, so two enums that
+# share a value never collide.
+compatibility:
+  always-prefix-enum-values: true
+output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
+  additional-initialisms: [TS]
+  # A float64 keeps every digit the API sends.
+  type-mapping:
+    number:
+      default: {type: float64}

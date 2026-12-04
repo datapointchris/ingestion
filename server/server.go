@@ -90,7 +90,7 @@ func Handler(cfg Config, routes ...Routes) http.Handler {
 	// The version a caller compares its own with, behind the same token as
 	// the routes it calls.
 	r.Handle(RouteVersion, func(w http.ResponseWriter, _ *http.Request) {
-		JSON(w, http.StatusOK, map[string]string{"version": cfg.Version})
+		JSON(w, http.StatusOK, VersionAnswer{Version: cfg.Version})
 	})
 	for _, register := range routes {
 		register(r)
@@ -132,12 +132,16 @@ const (
 	CodeDigestMismatch   = "digest_mismatch"
 )
 
-// refusal is the body of every answer that refuses a request, as goapiauth's
-// own refusals write it.
-type refusal struct {
+// Refusal is the body of every answer that refuses a request, as goapiauth's
+// own refusals write it. A client branches on Code, and Message is for a
+// person. A refusal of a body field the route does not read names it in
+// Field. Some refusals carry more fields beside these, which a client reads
+// where it knows them.
+type Refusal struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
 	Code    string `json:"code"`
+	Field   string `json:"field,omitempty"`
 }
 
 // JSON answers status with body encoded as JSON.
@@ -150,5 +154,5 @@ func JSON(w http.ResponseWriter, status int, body any) {
 // Refuse answers status with a refusal carrying code and the sentence that
 // format and args make.
 func Refuse(w http.ResponseWriter, status int, code, format string, args ...any) {
-	JSON(w, status, refusal{Error: http.StatusText(status), Message: fmt.Sprintf(format, args...), Code: code})
+	JSON(w, status, Refusal{Error: http.StatusText(status), Message: fmt.Sprintf(format, args...), Code: code})
 }

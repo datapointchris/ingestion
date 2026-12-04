@@ -34,6 +34,13 @@ shift
 pin() {
   license=
   case $1 in
+    # release/resolve-version runs it to version the client's tag stream.
+    svu)
+      version=3.4.1
+      sha256=7ee8c91998c15109130638dc661a912d5f426e2f8642f6f6c04e6502be920770
+      url=https://github.com/caarlos0/svu/releases/download/v$version/svu_${version}_linux_amd64.tar.gz
+      member=svu
+      ;;
     kustomize)
       version=5.8.3
       sha256=cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61

@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -42,12 +44,16 @@ const (
 )
 
 // Route is one row of the API's route table: its pattern as ServeMux reads it
-// ("POST /api/v1/x"), the scope a service's token needs, and what a repeat
-// does. An empty scope admits a person's token alone.
+// ("POST /api/v1/x"), the scope a service's token needs, what a repeat does,
+// and the types it reads and answers. An empty scope admits a person's token
+// alone. A row names its Types, or says in Untyped why openapi.json leaves it
+// out, and never both.
 type Route struct {
 	Pattern string
 	Scope   string
 	Repeat  Repeat
+	Types   *RouteTypes
+	Untyped string
 }
 
 // Method is the route's HTTP method.
@@ -56,53 +62,190 @@ func (r Route) Method() string {
 	return method
 }
 
+// Path is the route's path as ServeMux reads it, with its {wildcards}.
+func (r Route) Path() string {
+	_, path, _ := strings.Cut(r.Pattern, " ")
+	return path
+}
+
 // The route table. Each package registers its rows with Router.Handle, and a
 // client sends through the row of the route it calls.
 var (
-	RouteVersion          = Route{"GET /api/v1/version", ScopeTasksClaim, RepeatRead}
-	RouteTaskClaims       = Route{"POST /api/v1/tasks/claims", ScopeTasksClaim, RepeatOnce}
-	RouteTaskHeartbeats   = Route{"POST /api/v1/tasks/{id}/heartbeats", ScopeTasksClaim, RepeatByContent}
-	RouteTaskReports      = Route{"POST /api/v1/tasks/{id}/reports", ScopeTasksClaim, RepeatByContent}
-	RouteTaskParse        = Route{"GET /api/v1/tasks/{id}/parse", ScopeTasksClaim, RepeatRead}
-	RouteTaskRetries      = Route{"POST /api/v1/tasks/{id}/retries", "", RepeatByContent}
-	RouteTasks            = Route{"GET /api/v1/tasks", "", RepeatRead}
-	RouteBlob             = Route{"GET /api/v1/blobs/{sha256}", ScopeTasksClaim, RepeatRead}
-	RouteBlobWrite        = Route{"PUT /api/v1/blobs/{sha256}", ScopeTasksClaim, RepeatByContent}
-	RouteBlobsUnpaired    = Route{"GET /api/v1/blobs/unpaired", "", RepeatRead}
-	RouteItems            = Route{"GET /api/v1/items", ScopeItemsRead, RepeatRead}
-	RouteItemsPush        = Route{"POST /api/v1/items", ScopeItemsPush, RepeatKeyed}
-	RouteItem             = Route{"GET /api/v1/items/{key}", ScopeItemsRead, RepeatRead}
-	RouteItemParse        = Route{"GET /api/v1/items/{key}/parse", ScopeItemsRead, RepeatRead}
-	RouteReplays          = Route{"POST /api/v1/replays", ScopeItemsReplay, RepeatKeyed}
-	RouteDeclarations     = Route{"PUT /api/v1/declarations", ScopeDeclarationsApply, RepeatByContent}
-	RouteConnectors       = Route{"GET /api/v1/connectors", ScopeConnectorsRead, RepeatRead}
-	RouteConnector        = Route{"GET /api/v1/connectors/{name}", ScopeConnectorsRead, RepeatRead}
-	RouteConnectorRuns    = Route{"POST /api/v1/connectors/{name}/runs", ScopeConnectorsRun, RepeatKeyed}
-	RouteConnectorHold    = Route{"POST /api/v1/connectors/{name}/hold", ScopeConnectorsHold, RepeatByContent}
-	RouteConnectorRelease = Route{"POST /api/v1/connectors/{name}/release", ScopeConnectorsRelease, RepeatByContent}
-	RouteConnectorDrops   = Route{"POST /api/v1/connectors/{name}/drops", ScopeItemsDrop, RepeatKeyed}
-	RouteReview           = Route{"GET /api/v1/review", ScopeReviewRead, RepeatRead}
-	RouteReviewPlace      = Route{"POST /api/v1/review/{key}/place", ScopeReviewPlace, RepeatByContent}
-	RouteReviewArchive    = Route{"POST /api/v1/review/{key}/archive", ScopeReviewPlace, RepeatByContent}
-	RouteReviewDrop       = Route{"POST /api/v1/review/{key}/drop", ScopeReviewPlace, RepeatByContent}
-	RouteGateAgreement    = Route{"GET /api/v1/gates/agreement", ScopeItemsRead, RepeatRead}
-	RouteItemMarks        = Route{"POST /api/v1/items/{key}/marks", ScopeMarksWrite, RepeatByContent}
-	RouteItemComments     = Route{"POST /api/v1/items/{key}/comments", ScopeCommentsRead, RepeatByContent}
-	RouteGateTrust        = Route{"GET /api/v1/gates/trust", ScopeItemsRead, RepeatRead}
+	RouteVersion = Route{
+		Pattern: "GET /api/v1/version", Scope: ScopeTasksClaim, Repeat: RepeatRead,
+		Types: typesOf[VersionAnswer]("showVersion", "The version of the serve that answers"),
+	}
+	RouteTaskClaims = Route{
+		Pattern: "POST /api/v1/tasks/claims", Scope: ScopeTasksClaim, Repeat: RepeatOnce,
+		Types: typesOf[ClaimAnswer]("claimTasks", "Lease the tasks that a worker's capabilities take").taking(reflect.TypeFor[ClaimRequest]()),
+	}
+	RouteTaskHeartbeats = Route{
+		Pattern: "POST /api/v1/tasks/{id}/heartbeats", Scope: ScopeTasksClaim, Repeat: RepeatByContent,
+		Types: typesOf[TaskView]("heartbeatTask", "Extend the lease that a worker holds on a task").taking(reflect.TypeFor[HeartbeatRequest]()),
+	}
+	RouteTaskReports = Route{
+		Pattern: "POST /api/v1/tasks/{id}/reports", Scope: ScopeTasksClaim, Repeat: RepeatByContent,
+		Types: typesOf[TaskView]("reportTask", "End a leased task with what its worker found").taking(reflect.TypeFor[ReportRequest]()),
+	}
+	RouteTaskParse = Route{
+		Pattern: "GET /api/v1/tasks/{id}/parse", Scope: ScopeTasksClaim, Repeat: RepeatRead,
+		Types: typesOf[TaskParseAnswer]("showTaskParse", "The newest done parse of the item whose task the caller leases").reading(reflect.TypeFor[TaskParseQuery]()),
+	}
+	RouteTaskRetries = Route{
+		Pattern: "POST /api/v1/tasks/{id}/retries", Scope: "", Repeat: RepeatByContent,
+		Types: typesOf[TaskRetryAnswer]("retryTask", "Queue a failed task again"),
+	}
+	RouteTasks = Route{
+		Pattern: "GET /api/v1/tasks", Scope: "", Repeat: RepeatRead,
+		Types: typesOf[TasksAnswer]("listTasks", "The tasks in the states asked for, and the workers heard from").reading(reflect.TypeFor[TasksQuery]()),
+	}
+	RouteBlob = Route{
+		Pattern: "GET /api/v1/blobs/{sha256}", Scope: ScopeTasksClaim, Repeat: RepeatRead,
+		Untyped: "it answers an artifact's bytes rather than JSON",
+	}
+	RouteBlobWrite = Route{
+		Pattern: "PUT /api/v1/blobs/{sha256}", Scope: ScopeTasksClaim, Repeat: RepeatByContent,
+		Untyped: "it takes an artifact's bytes rather than JSON",
+	}
+	RouteBlobsUnpaired = Route{
+		Pattern: "GET /api/v1/blobs/unpaired", Scope: "", Repeat: RepeatRead,
+		Types: typesOf[UnpairedAnswer]("listUnpairedBlobs", "Each blob that no row names, and each row whose bytes are gone"),
+	}
+	RouteItems = Route{
+		Pattern: "GET /api/v1/items", Scope: ScopeItemsRead, Repeat: RepeatRead,
+		Types: typesOf[ItemsAnswer]("listItems", "A page of items, newest first").reading(reflect.TypeFor[ItemsQuery]()),
+	}
+	RouteItemsPush = Route{
+		Pattern: "POST /api/v1/items", Scope: ScopeItemsPush, Repeat: RepeatKeyed,
+		Types: typesOf[PushAnswer]("pushItem", "Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON").
+			taking(reflect.TypeFor[PushRequest]()).takingBytes("A memo's recording, M4A, MP3 or WAV, which the route tells by its opening bytes whatever the Content-Type").
+			reading(reflect.TypeFor[MemoQuery]()).answering(http.StatusCreated),
+	}
+	RouteItem = Route{
+		Pattern: "GET /api/v1/items/{key}", Scope: ScopeItemsRead, Repeat: RepeatRead,
+		Types: typesOf[ItemAnswer]("showItem", "One item with every record of it, or the item as a resource").servingResource(reflect.TypeFor[ItemResource]()),
+	}
+	RouteItemParse = Route{
+		Pattern: "GET /api/v1/items/{key}/parse", Scope: ScopeItemsRead, Repeat: RepeatRead,
+		Types: typesOf[ParseAnswer]("showItemParse", "The item's newest done parse, or the one that the query picks").reading(reflect.TypeFor[ParsePickQuery]()),
+	}
+	RouteReplays = Route{
+		Pattern: "POST /api/v1/replays", Scope: ScopeItemsReplay, Repeat: RepeatKeyed,
+		Types: typesOf[ReplayAnswer]("replayStage", "Run a stage again over the items a replay selects, or estimate a model stage's replay").
+			taking(reflect.TypeFor[ReplayRequest]()).answering(http.StatusCreated),
+	}
+	RouteDeclarations = Route{
+		Pattern: "PUT /api/v1/declarations", Scope: ScopeDeclarationsApply, Repeat: RepeatByContent,
+		Types: typesOf[DeclarationsAnswer]("applyDeclarations", "Put a declaration set in force").taking(reflect.TypeFor[DeclarationsRequest]()),
+	}
+	RouteConnectors = Route{
+		Pattern: "GET /api/v1/connectors", Scope: ScopeConnectorsRead, Repeat: RepeatRead,
+		Types: typesOf[ConnectorsAnswer]("listConnectors", "Each connector in the set in force"),
+	}
+	RouteConnector = Route{
+		Pattern: "GET /api/v1/connectors/{name}", Scope: ScopeConnectorsRead, Repeat: RepeatRead,
+		Types: typesOf[ConnectorView]("showConnector", "One connector in the set in force"),
+	}
+	RouteConnectorRuns = Route{
+		Pattern: "POST /api/v1/connectors/{name}/runs", Scope: ScopeConnectorsRun, Repeat: RepeatKeyed,
+		Types: typesOf[RunAnswer]("runConnector", "Run a scheduled connector now").answering(http.StatusCreated, http.StatusAccepted),
+	}
+	RouteConnectorHold = Route{
+		Pattern: "POST /api/v1/connectors/{name}/hold", Scope: ScopeConnectorsHold, Repeat: RepeatByContent,
+		Types: typesOf[HoldAnswer]("holdConnector", "Hold a connector's model stages for a person"),
+	}
+	RouteConnectorRelease = Route{
+		Pattern: "POST /api/v1/connectors/{name}/release", Scope: ScopeConnectorsRelease, Repeat: RepeatByContent,
+		Types: typesOf[ReleaseAnswer]("releaseConnector", "Lift a connector's hold and release its first fill"),
+	}
+	RouteConnectorDrops = Route{
+		Pattern: "POST /api/v1/connectors/{name}/drops", Scope: ScopeItemsDrop, Repeat: RepeatKeyed,
+		Untyped: "it takes a drop's file in the format its connector declares rather than JSON",
+	}
+	RouteReview = Route{
+		Pattern: "GET /api/v1/review", Scope: ScopeReviewRead, Repeat: RepeatRead,
+		Types: typesOf[ReviewAnswer]("listReview", "Each item that waits on a person, the longest waiting first"),
+	}
+	RouteReviewPlace = Route{
+		Pattern: "POST /api/v1/review/{key}/place", Scope: ScopeReviewPlace, Repeat: RepeatByContent,
+		Types: typesOf[PlacementAnswer]("placeItem", "Place an item by a review choice or on a destination").taking(reflect.TypeFor[PlaceRequest]()),
+	}
+	RouteReviewArchive = Route{
+		Pattern: "POST /api/v1/review/{key}/archive", Scope: ScopeReviewPlace, Repeat: RepeatByContent,
+		Types: typesOf[PlacementAnswer]("archiveItem", "Keep an item on the personal side with no destination").taking(reflect.TypeFor[ArchiveRequest]()),
+	}
+	RouteReviewDrop = Route{
+		Pattern: "POST /api/v1/review/{key}/drop", Scope: ScopeReviewPlace, Repeat: RepeatByContent,
+		Types: typesOf[PlacementAnswer]("dropItem", "Drop an item from review").taking(reflect.TypeFor[DropRequest]()),
+	}
+	RouteGateAgreement = Route{
+		Pattern: "GET /api/v1/gates/agreement", Scope: ScopeItemsRead, Repeat: RepeatRead,
+		Untyped: "package accuracy owns its answer",
+	}
+	RouteItemMarks = Route{
+		Pattern: "POST /api/v1/items/{key}/marks", Scope: ScopeMarksWrite, Repeat: RepeatByContent,
+		Types: typesOf[MarkAnswer]("markItem", "Mark an item low-quality or read").taking(reflect.TypeFor[MarkRequest]()),
+	}
+	RouteItemComments = Route{
+		Pattern: "POST /api/v1/items/{key}/comments", Scope: ScopeCommentsRead, Repeat: RepeatByContent,
+		Types: typesOf[ItemCommentsAnswer]("readItemComments", "Ask for the read of an item's top comments, and how it stands"),
+	}
+	RouteGateTrust = Route{
+		Pattern: "GET /api/v1/gates/trust", Scope: ScopeItemsRead, Repeat: RepeatRead,
+		Types: typesOf[GateTrustAnswer]("listGateTrust", "The trust ladder, and each quality gate family's standing on it"),
+	}
 	// RouteGateTrustPromote's family is <connector>@<prompt version>@<model>@<effort>.
-	RouteGateTrustPromote  = Route{"POST /api/v1/gates/trust/{family}/promote", ScopeTrustPromote, RepeatByContent}
-	RouteGateProposals     = Route{"GET /api/v1/gates/proposals", ScopeItemsRead, RepeatRead}
-	RouteRoutingRules      = Route{"GET /api/v1/routing-rules", ScopeItemsRead, RepeatRead}
-	RouteRoutingRule       = Route{"PUT /api/v1/routing-rules/{name}", ScopeRoutingRulesWrite, RepeatByContent}
-	RouteRoutingRuleRetire = Route{"POST /api/v1/routing-rules/{name}/retire", ScopeRoutingRulesWrite, RepeatByContent}
+	RouteGateTrustPromote = Route{
+		Pattern: "POST /api/v1/gates/trust/{family}/promote", Scope: ScopeTrustPromote, Repeat: RepeatByContent,
+		Types: typesOf[PromotionAnswer]("promoteGateFamily", "Promote a quality gate family a rung").taking(reflect.TypeFor[PromoteRequest]()),
+	}
+	RouteGateProposals = Route{
+		Pattern: "GET /api/v1/gates/proposals", Scope: ScopeItemsRead, Repeat: RepeatRead,
+		Untyped: "package promptproposal owns its answer",
+	}
+	RouteRoutingRules = Route{
+		Pattern: "GET /api/v1/routing-rules", Scope: ScopeItemsRead, Repeat: RepeatRead,
+		Types: typesOf[RoutingRulesAnswer]("listRoutingRules", "The newest version of each routing rule that a person accepted"),
+	}
+	RouteRoutingRule = Route{
+		Pattern: "PUT /api/v1/routing-rules/{name}", Scope: ScopeRoutingRulesWrite, Repeat: RepeatByContent,
+		Types: typesOf[RoutingRuleAnswer]("putRoutingRule", "Write a version of an accepted routing rule").taking(reflect.TypeFor[RoutingRuleRequest]()),
+	}
+	RouteRoutingRuleRetire = Route{
+		Pattern: "POST /api/v1/routing-rules/{name}/retire", Scope: ScopeRoutingRulesWrite, Repeat: RepeatByContent,
+		Types: typesOf[RoutingRuleAnswer]("retireRoutingRule", "Retire an accepted routing rule").taking(reflect.TypeFor[RetireRuleRequest]()),
+	}
 )
+
+// routeTable is every row of the route table. Router.Handle serves only a row it holds, so
+// openapi.json, which a test writes from it, names every route that serve answers.
+var routeTable = []Route{
+	RouteVersion, RouteTaskClaims, RouteTaskHeartbeats, RouteTaskReports, RouteTaskParse, RouteTaskRetries, RouteTasks,
+	RouteBlob, RouteBlobWrite, RouteBlobsUnpaired, RouteItems, RouteItemsPush, RouteItem, RouteItemParse, RouteReplays,
+	RouteDeclarations, RouteConnectors, RouteConnector, RouteConnectorRuns, RouteConnectorHold, RouteConnectorRelease,
+	RouteConnectorDrops, RouteReview, RouteReviewPlace, RouteReviewArchive, RouteReviewDrop, RouteGateAgreement,
+	RouteItemMarks, RouteItemComments, RouteGateTrust, RouteGateTrustPromote, RouteGateProposals, RouteRoutingRules,
+	RouteRoutingRule, RouteRoutingRuleRetire,
+}
 
 // Handle serves route with h. A service reaches it only while its token
 // carries the route's scope. A keyed route refuses a request with no
-// Idempotency-Key before h runs, and h reads the key with requestKey.
+// Idempotency-Key before h runs, and h reads the key with requestKey. h reads
+// its query and body through readQuery and decode, which hold it to the types
+// that its row names.
 func (r *Router) Handle(route Route, h http.HandlerFunc) {
+	if !slices.ContainsFunc(routeTable, func(row Route) bool { return row.Pattern == route.Pattern }) {
+		panic("server: " + route.Pattern + " is no row of routeTable, so openapi.json would not name it")
+	}
+	if (route.Types == nil) == (route.Untyped == "") {
+		panic("server: " + route.Pattern + " names its Types or says why it has none, and not both")
+	}
 	if route.Repeat == RepeatKeyed {
 		h = keyed(h)
+	}
+	served := h
+	h = func(w http.ResponseWriter, req *http.Request) {
+		served(w, req.WithContext(context.WithValue(req.Context(), routeContext{}, route)))
 	}
 	r.mux.HandleFunc(route.Pattern, h)
 	if route.Scope != "" {
@@ -110,16 +253,29 @@ func (r *Router) Handle(route Route, h http.HandlerFunc) {
 	}
 }
 
+type routeContext struct{}
+
+// routeOf is the row that r's route was served under, and the zero Route
+// where a handler runs without the Router.
+func routeOf(r *http.Request) Route {
+	route, _ := r.Context().Value(routeContext{}).(Route)
+	return route
+}
+
 type requestKeyContext struct{}
+
+// MaxIdempotencyKeyLength is the most characters an Idempotency-Key holds.
+const MaxIdempotencyKeyLength = 200
 
 // keyed reads a keyed route's Idempotency-Key into the request, and refuses
 // a request that carries none.
 func keyed(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimSpace(r.Header.Get(IdempotencyKey))
-		if key == "" || len(key) > 200 {
+		if key == "" || len(key) > MaxIdempotencyKeyLength {
 			Refuse(w, http.StatusBadRequest, CodeIdempotencyKeyMissing,
-				"this route carries an %s header of at most 200 characters, which names the request across a retry, so nothing was done", IdempotencyKey)
+				"this route carries an %s header of at most %d characters, which names the request across a retry, so nothing was done",
+				IdempotencyKey, MaxIdempotencyKeyLength)
 			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), requestKeyContext{}, key)))
