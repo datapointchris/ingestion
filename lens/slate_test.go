@@ -6,78 +6,40 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"strings"
+	"net/http/httputil"
+	"net/url"
+	"slices"
+	"sync"
 	"testing"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/datapointchris/slate/client/slatefake"
+
+	"github.com/datapointchris/ingestion/lens/slatestandin"
 )
 
-// slateAnswers is each route the reader asks, with the stand-in answer that
-// testdata/slate holds for it and the pointer into slate's published OpenAPI
-// that the answer holds to.
-var slateAnswers = map[string]struct{ file, schema string }{
-	"/api/v1/focus": {
-		"testdata/slate/focus.json",
-		"#/paths/~1api~1v1~1focus/get/responses/200/content/application~1json/schema",
-	},
-	"/api/v1/initiatives": {
-		"testdata/slate/initiatives.json",
-		"#/paths/~1api~1v1~1initiatives/get/responses/200/content/application~1json/schema",
-	},
-}
-
-// TestSlateReaderReadsSlatesPublishedAnswers holds each stand-in answer to
-// slate's OpenAPI, then reads them through the registered reader, so the
-// reader decodes what slate answers.
-func TestSlateReaderReadsSlatesPublishedAnswers(t *testing.T) {
-	spec, err := os.ReadFile("testdata/slate/openapi.json")
+// TestSlateReaderReadsSlatesResources reads what slate's generated fake
+// answers through the registered reader, and records each request on the way,
+// so the reader asks for the initiatives as resources and decodes them.
+func TestSlateReaderReadsSlatesResources(t *testing.T) {
+	fake, err := url.Parse(slatefake.Serve(t, slatestandin.Answers{}).URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(spec))
-	if err != nil {
-		t.Fatal(err)
-	}
-	compiler := jsonschema.NewCompiler()
-	compiler.DefaultDraft(jsonschema.Draft2020)
-	if err := compiler.AddResource("openapi.json", doc); err != nil {
-		t.Fatal(err)
-	}
-	for route, a := range slateAnswers {
-		schema, err := compiler.Compile("openapi.json" + a.schema)
-		if err != nil {
-			t.Fatalf("%s: %v", route, err)
-		}
-		raw, err := os.ReadFile(a.file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		answer, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := schema.Validate(answer); err != nil {
-			t.Fatalf("%s's stand-in answer breaks slate's schema: %v", route, err)
-		}
-	}
-
-	var asked []string
+	proxy := httputil.NewSingleHostReverseProxy(fake)
+	var mu sync.Mutex
+	var asked [][2]string
 	slate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		asked = append(asked, r.URL.RequestURI())
-		a, ok := slateAnswers[r.URL.Path]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		raw, err := os.ReadFile(a.file)
-		if err != nil {
-			t.Error(err)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(raw)
+		mu.Lock()
+		asked = append(asked, [2]string{r.URL.RequestURI(), r.Header.Get("Accept")})
+		mu.Unlock()
+		proxy.ServeHTTP(w, r)
 	}))
 	defer slate.Close()
+	requests := func() [][2]string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(asked)
+	}
 
 	reg, ok := Lookup(Slate)
 	if !ok {
@@ -104,11 +66,12 @@ func TestSlateReaderReadsSlatesPublishedAnswers(t *testing.T) {
 	if !bytes.Equal(gotJSON, wantJSON) {
 		t.Fatalf("read\n%s\nwant\n%s", gotJSON, wantJSON)
 	}
-	if strings.Join(asked, " ") != "/api/v1/focus /api/v1/initiatives?status=active" {
-		t.Fatalf("asked %q", asked)
+	wantAsked := [][2]string{{"/api/v1/focus", ""}, {"/api/v1/initiatives?status=active", ResourceMediaType}}
+	if got := requests(); !slices.Equal(got, wantAsked) {
+		t.Fatalf("asked %q, want %q", got, wantAsked)
 	}
 
-	if _, err := reader.Read(context.Background()); err != nil || len(asked) != 2 {
-		t.Fatalf("a second read within the cache asked slate again: %q, %v", asked, err)
+	if _, err := reader.Read(context.Background()); err != nil || len(requests()) != 2 {
+		t.Fatalf("a second read within the cache asked slate again: %q, %v", requests(), err)
 	}
 }

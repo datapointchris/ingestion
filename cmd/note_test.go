@@ -5,18 +5,20 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"net/http/httputil"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/datapointchris/goapiauth/authtest"
+	"github.com/datapointchris/slate/client/slatefake"
 
 	"github.com/datapointchris/ingestion/accuracy"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/lens"
+	"github.com/datapointchris/ingestion/lens/slatestandin"
 	"github.com/datapointchris/ingestion/modelport"
 	"github.com/datapointchris/ingestion/note"
 	"github.com/datapointchris/ingestion/route"
@@ -33,9 +35,10 @@ const (
 	slateSecret = "slate-secret"
 )
 
-// standInSlate answers slate's focus and active initiatives with the answers
-// that lens/testdata/slate holds to slate's published schemas, to a caller
-// whose token carries lens.SlateScopes, and records each request it answered.
+// standInSlate answers slate's focus and active initiatives as
+// slatestandin.Answers holds them, through slate's generated fake, to a
+// caller whose token carries lens.SlateScopes, and records each request it
+// answered.
 type standInSlate struct {
 	*httptest.Server
 	mu    sync.Mutex
@@ -46,7 +49,11 @@ func newStandInSlate(t *testing.T, provider *authtest.Provider) *standInSlate {
 	t.Helper()
 	provider.Register(slateClient, slateSecret, lens.SlateScopes...)
 	verifier := provider.Verifier(t, "slate-cli-", "slate-svc-")
-	answers := map[string]string{"/api/v1/focus": "focus.json", "/api/v1/initiatives": "initiatives.json"}
+	fake, err := url.Parse(slatefake.Serve(t, slatestandin.Answers{}).URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(fake)
 	s := &standInSlate{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -55,20 +62,10 @@ func newStandInSlate(t *testing.T, provider *authtest.Provider) *standInSlate {
 			http.Error(w, `{"detail":"Unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
-		file, ok := answers[r.URL.Path]
-		if !ok || r.Method != http.MethodGet {
-			http.NotFound(w, r)
-			return
-		}
-		raw, err := os.ReadFile(filepath.Join("..", "lens", "testdata", "slate", file))
-		if err != nil {
-			t.Error(err)
-		}
 		s.mu.Lock()
 		s.asked = append(s.asked, r.URL.RequestURI())
 		s.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(raw)
+		proxy.ServeHTTP(w, r)
 	}))
 	t.Cleanup(s.Close)
 	return s
