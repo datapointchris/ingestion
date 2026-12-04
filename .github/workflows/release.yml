@@ -40,8 +40,8 @@ jobs:
   # The Go client generated from openapi.json, tagged client/vX.Y.Z. The module
   # proxy serves client/'s module only from a tag under that prefix, so the tag
   # is the whole release, and its GitHub release only lists the changes.
-  # go-semantic-release can neither write nor read a prefixed tag, so svu
-  # versions this stream from the conventional commits under client/. It runs
+  # The CLI's release job writes unprefixed tags only, so svu versions this
+  # stream from the conventional commits under client/. It runs
   # after the CLI's release, so a run whose release failed tags no client.
   client-release:
     name: Tag and publish the client release
