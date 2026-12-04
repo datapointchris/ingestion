@@ -175,24 +175,15 @@ func (p *pipeline) decisions(t *testing.T, key string) (all []server.DecisionVie
 	return shown.Decisions, side, read
 }
 
-// resource reads the item under key as its resource, which holds to the library's shape and
-// answers under the media type that Accept named.
+// resource reads the item under key as `ingestion items show --resource` prints it. The resource
+// holds to the library's shape, and each condition to the library's condition types.
 func (p *pipeline) resource(t *testing.T, key string) server.ItemResource {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, p.api.URL+"/api/v1/items/"+url.PathEscape(key), nil)
+	out, err := runCLI(t, "items", "show", key, "--resource", "--config", p.config)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("items show %s --resource: %v", key, err)
 	}
-	req.Header.Set("Accept", gofleetresources.MediaType)
-	resp, err := p.person.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != gofleetresources.MediaType {
-		t.Fatalf("%s as a resource answered %d as %q: %s", key, resp.StatusCode, resp.Header.Get("Content-Type"), raw)
-	}
+	raw := []byte(out)
 	shape, conditionTypes := librarySchema(t, gofleetresources.ResourceShapeSchemaFile), librarySchema(t, gofleetresources.ResourceConditionTypesSchemaFile)
 	holdsToLibrary(t, shape, raw, key+" as a resource")
 	var resource server.ItemResource

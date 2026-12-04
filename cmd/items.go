@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/datapointchris/goclikit"
+	"github.com/datapointchris/gofleetresources"
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/modelread"
@@ -86,7 +87,8 @@ var itemsShowCmd = &cobra.Command{
 		"link reaches its post or video.",
 	Example: "  ingestion items show reddit/t3_aq7ggd\n" +
 		"  ingestion items show https://www.reddit.com/r/golang/comments/aq7ggd/\n" +
-		"  ingestion items show url/0123456789abcdef --json",
+		"  ingestion items show url/0123456789abcdef --json\n" +
+		"  ingestion items show reddit/t3_aq7ggd --resource",
 	Args: cobra.ExactArgs(1),
 	RunE: runItemsShow,
 }
@@ -185,6 +187,7 @@ func init() {
 	itemsListCmd.Flags().Bool("keys", false, "Print each item's key alone, one per line")
 	itemsListCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
 	itemsShowCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
+	itemsShowCmd.Flags().Bool("resource", false, "Print the item as JSON in gofleetresources' resource shape")
 	itemsReplayCmd.Flags().String("stage", "", "Run this stage again: "+strings.Join(server.ReplayStages, ", "))
 	itemsReplayCmd.Flags().String("connector", "", "Run it over the items this connector sighted")
 	itemsReplayCmd.Flags().String("key", "", "Run it over the item under this key or URL")
@@ -379,11 +382,16 @@ func writeItems(w io.Writer, items []server.ItemListed) {
 
 func runItemsShow(cmd *cobra.Command, args []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
+	asResource, _ := cmd.Flags().GetBool("resource")
 	api, _ := cmd.Flags().GetString("api")
 	// The server resolves a URL to its key, so a CLI of another release reaches
 	// the item that the service's own itemkey names.
+	target := "/api/v1/items/" + url.PathEscape(strings.TrimSpace(args[0]))
+	if asResource {
+		return printItemResource(cmd, api, target)
+	}
 	var answer server.ItemAnswer
-	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteItem, "/api/v1/items/"+url.PathEscape(strings.TrimSpace(args[0])), &answer)
+	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteItem, target, &answer)
 	if err := argumentRefusal(err); err != nil {
 		return err
 	}
@@ -394,6 +402,25 @@ func runItemsShow(cmd *cobra.Command, args []string) error {
 	}
 	writeItem(w, answer)
 	return nil
+}
+
+// printItemResource prints the item at target as the fleet resource that the
+// service answers where Accept names gofleetresources.MediaType. A service of
+// an older release answers its own shape, which names no resource, and the
+// command refuses it.
+func printItemResource(cmd *cobra.Command, api, target string) error {
+	var resource server.ItemResource
+	_, raw, err := callJSON(cmd.Context(), configPath(cmd), api, call{
+		Route: server.RouteItem, Target: target, Header: http.Header{"Accept": {gofleetresources.MediaType}},
+	}, &resource)
+	if err := argumentRefusal(err); err != nil {
+		return err
+	}
+	if resource.Kind == "" || resource.Name == "" {
+		return fmt.Errorf("the service answered its own shape rather than the item as a resource, so it predates the resource")
+	}
+	_, err = cmd.OutOrStdout().Write(raw)
+	return err
 }
 
 func writeItem(w io.Writer, a server.ItemAnswer) {
