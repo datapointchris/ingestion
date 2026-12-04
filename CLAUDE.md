@@ -440,6 +440,11 @@ then pushes `deploy/` as the OCI artifact `ghcr.io/datapointchris/ingestion/mani
 with that image pinned by digest, and signs both with cosign. `release/pin-manifests` writes the
 pinned copy, and `release/install-tools` installs each tool it names at a pinned SHA-256.
 
+The client releases on a tag stream of its own, `client/vX.Y.Z`, because the module proxy serves
+`client/`'s module only from a tag under that prefix. `release/resolve-version` names the next
+tag with svu, from the conventional commits under `client/`. `release/publish-github-release`
+publishes the tag's GitHub release. That release never takes Latest from the CLI's.
+
 ## Never write the breaking-change trailer in a commit message
 
 Those words cut a major once the repo is past 0.x. A major on a Go module with no `/vN` path is an

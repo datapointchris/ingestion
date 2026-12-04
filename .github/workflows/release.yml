@@ -37,6 +37,71 @@ jobs:
       # converged while leaving the old binary in place.
       prime-module-proxy: true
 
+  # The Go client generated from openapi.json, tagged client/vX.Y.Z. The module
+  # proxy serves client/'s module only from a tag under that prefix, so the tag
+  # is the whole release, and its GitHub release only lists the changes.
+  # go-semantic-release can neither write nor read a prefixed tag, so svu
+  # versions this stream from the conventional commits under client/.
+  client-release:
+    name: Tag and publish the client release
+    needs: [validate]
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install svu
+        run: |
+          release/install-tools "$RUNNER_TEMP/bin" svu
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+
+      - name: Resolve and tag the client version
+        id: client
+        run: release/resolve-version --prefix client/v --push --path client >>"$GITHUB_OUTPUT"
+
+      - name: Build release notes
+        if: steps.client.outputs.tag != ''
+        env:
+          TAG: ${{ steps.client.outputs.tag }}
+          PREVIOUS: ${{ steps.client.outputs.previous }}
+        run: |
+          range="${PREVIOUS:+${PREVIOUS}..}${TAG}"
+          module=$(sed -n 's/^module //p' client/go.mod)
+          {
+            echo '## Changes'
+            echo
+            git log --no-merges --pretty='- %s (%h)' "$range" -- client
+            echo
+            echo '## Published'
+            echo
+            echo '```bash'
+            echo "go get ${module}@${TAG#client/}"
+            echo '```'
+            if [ -n "$PREVIOUS" ]; then
+              echo
+              echo "**Full changelog**: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${TAG}"
+            fi
+          } >release-notes.md
+          cat release-notes.md
+
+      # The tag already exists. It never takes Latest from the CLI's.
+      - name: Publish the release
+        if: steps.client.outputs.tag != ''
+        env:
+          TAG: ${{ steps.client.outputs.tag }}
+        run: |
+          release/publish-github-release "$TAG" --verify-tag --title "$TAG" \
+            --notes-file release-notes.md --latest=false
+
   # The one image both `ingestion serve` and `ingestion worker run` run from,
   # built only for a push that cut a version, so the version baked in is that
   # tag. It is tagged by version and latest.
