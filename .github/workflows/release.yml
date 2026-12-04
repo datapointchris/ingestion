@@ -41,10 +41,11 @@ jobs:
   # proxy serves client/'s module only from a tag under that prefix, so the tag
   # is the whole release, and its GitHub release only lists the changes.
   # go-semantic-release can neither write nor read a prefixed tag, so svu
-  # versions this stream from the conventional commits under client/.
+  # versions this stream from the conventional commits under client/. It runs
+  # after the CLI's release, so a run whose release failed tags no client.
   client-release:
     name: Tag and publish the client release
-    needs: [validate]
+    needs: [release]
     runs-on: ubuntu-26.04
     defaults:
       run:
