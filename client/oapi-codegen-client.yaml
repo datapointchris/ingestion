@@ -1,0 +1,12 @@
+# The client's request functions, generated from ../openapi.json by tools/write-api-spec. The
+# types they decode into are generated apart, as slate's client keeps them.
+package: ingestionclient
+generate:
+  client: true
+output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
+  additional-initialisms: [TS]
+  client-response-bytes-function: true
+  type-mapping:
+    number:
+      default: {type: float64}

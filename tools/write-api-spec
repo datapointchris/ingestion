@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Write openapi.json from the route table's types, then the Go types, client and server interface
+# that oapi-codegen generates from it into client/. TestOpenAPIDocumentIsCurrent writes the
+# document where INGESTION_OPENAPI_DOCUMENT_OUT names. Every path is absolute, because the
+# generator runs inside tools/'s own module, where `go -C tools` sets the working directory.
+#
+#   tools/write-api-spec           writes into the checkout
+#   tools/write-api-spec <dir>     writes the same files under <dir>, for a check to compare
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+out=${1:-$root}
+mkdir -p "$out/client"
+out=$(cd "$out" && pwd)
+
+# -count=1 runs the test even where go test holds a cached pass, which would write nothing.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+if ! (cd "$root" && INGESTION_OPENAPI_DOCUMENT_OUT="$out/openapi.json" \
+  go test ./server/ -run '^TestOpenAPIDocumentIsCurrent$' -count=1) >"$log" 2>&1; then
+  cat "$log" >&2
+  exit 1
+fi
+for part in types client server; do
+  go -C "$root/tools" tool oapi-codegen -config "$root/client/oapi-codegen-$part.yaml" \
+    -o "$out/client/$part.gen.go" "$out/openapi.json"
+done

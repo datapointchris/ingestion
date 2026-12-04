@@ -59,6 +59,43 @@ jobs:
           go test -tags yr ./scan/...
           go test -tags yr -run Scan ./cmd/
 
+  go-client:
+    name: "Go tests and vulnerabilities in client"
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: client
+    steps:
+
+      - name: Check out the commit
+        uses: actions/checkout@v7
+
+      # generated:go-client
+      # The go on PATH, which this job's tests or its Go hooks call. Each
+      # job that needs Go installs it here.
+      - name: Install the Go client/go.mod names
+        uses: actions/setup-go@v7
+        with:
+          # Action inputs resolve from the workspace root, not the job's
+          # working-directory, so this needs the component path.
+          go-version-file: "client/go.mod"
+          cache: true
+          cache-dependency-path: "client/go.sum"
+
+      # The whole suite. The go-test hook runs only what -short leaves in, which
+      # is what a commit can afford.
+      - run: go test ./...
+
+      # Two classes of advisory this catches and a lockfile scan does not. An
+      # unmaintained transitive dependency reaches a repo through something it
+      # imports rather than through anything it declares. And the `go` directive
+      # picks the toolchain that compiles the binary, so a stale one takes a
+      # stale standard library with it.
+      - name: Vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          govulncheck ./...
+
   hooks:
     name: "Pre-commit hooks"
     runs-on: ubuntu-26.04
@@ -78,6 +115,17 @@ jobs:
           go-version-file: "./go.mod"
           cache: true
           cache-dependency-path: "./go.sum"
+
+      # The go on PATH, which this job's tests or its Go hooks call. Each
+      # job that needs Go installs it here.
+      - name: Install the Go client/go.mod names
+        uses: actions/setup-go@v7
+        with:
+          # Action inputs resolve from the workspace root, not the job's
+          # working-directory, so this needs the component path.
+          go-version-file: "client/go.mod"
+          cache: true
+          cache-dependency-path: "client/go.sum"
 
       # The docker block's compose hooks call `docker compose`. The image a
       # self-hosted runner starts from ships the Docker CLI without the compose
@@ -507,6 +555,18 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" golangci-lint
 
+      - name: pre-commit run gofumpt-client
+        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/run-hook" gofumpt-client
+
+      - name: pre-commit run golangci-lint-client
+        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/run-hook" golangci-lint-client
+
       - name: pre-commit run go-vet-repo-mod
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
         env:
@@ -570,6 +630,45 @@ jobs:
             echo "| --- | --- | ---: |"
             cat "$RUNNER_TEMP/hook-results"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # > custom:after:hooks - openapi.json breaks no reader, and every generated copy is current
+      #
+      # BASE is the base of the pull request, or the commit before the push. A hand-run release
+      # and a branch's first push name none, so the newest release stands in. That release is
+      # the nearest thing to the routes that deployed readers call. The checkout is shallow, so
+      # the base is fetched, and a failed fetch fails the step rather than skipping the check.
+      # Only a base that holds no openapi.json has nothing to compare.
+      #
+      # oasdiff exits 0 on a breaking change unless --fail-on names a level. The client names
+      # each request function after its operation id. So the severity levels raise changes such
+      # as a renamed operation id to errors.
+      - name: Refuse a change to openapi.json that breaks a reader
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -o pipefail
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            BASE=$(git ls-remote --tags --refs origin 'refs/tags/v*' | cut -f2 | sort -V | sed -n '$s|^refs/tags/||p')
+            if [ -z "$BASE" ]; then
+              echo "::notice::no release exists yet, so no breaking change is checked"
+              exit 0
+            fi
+            git fetch --quiet --no-tags --depth=1 origin "refs/tags/$BASE:refs/tags/$BASE"
+          else
+            git fetch --quiet --no-tags --depth=1 origin "$BASE"
+          fi
+          if ! git cat-file -e "$BASE:openapi.json" 2>/dev/null; then
+            echo "::notice::$BASE holds no openapi.json, so no breaking change is checked"
+            exit 0
+          fi
+          git show "$BASE:openapi.json" >"$RUNNER_TEMP/base-openapi.json"
+          go -C tools tool oasdiff breaking --fail-on ERR \
+            --severity-levels "$GITHUB_WORKSPACE/tools/oasdiff-severity-levels" \
+            "$RUNNER_TEMP/base-openapi.json" "$GITHUB_WORKSPACE/openapi.json"
+
+      # The hooks job above has no step for the api-spec-check hook, so it runs here.
+      - name: Refuse a stale openapi.json, client or server interface
+        run: tools/check-api-spec-is-current
 
 # > custom:after:all - the image, and yr scanning in it
 

@@ -78,14 +78,14 @@ type DeclarationsAnswer struct {
 // invalidDeclarations is the refusal of a set holding invalid declarations,
 // naming each.
 type invalidDeclarations struct {
-	refusal
+	Refusal
 	Invalid []connectors.Invalid `json:"invalid"`
 }
 
 // declarationsMoved is the refusal of an apply built against a set that is no
 // longer in force, naming the commit in force and the one it replaces.
 type declarationsMoved struct {
-	refusal
+	Refusal
 	Current  *string `json:"applied_commit"`
 	Replaces *string `json:"replaces"`
 }
@@ -259,7 +259,7 @@ func (h connectorHandlers) apply(w http.ResponseWriter, r *http.Request) {
 	if errors.As(err, &moved) {
 		status := http.StatusConflict
 		JSON(w, status, declarationsMoved{
-			refusal: refusal{
+			Refusal: Refusal{
 				Error: http.StatusText(status), Code: CodeDeclarationsMoved,
 				Message: "the apply replaces " + orNone(moved.Replaces) + ", and " + orNone(moved.Current) +
 					" is in force, so nothing is applied",
@@ -272,7 +272,7 @@ func (h connectorHandlers) apply(w http.ResponseWriter, r *http.Request) {
 	if errors.As(err, &invalid) {
 		status := http.StatusUnprocessableEntity
 		JSON(w, status, invalidDeclarations{
-			refusal: refusal{
+			Refusal: Refusal{
 				Error: http.StatusText(status), Code: CodeInvalidDeclarations,
 				Message: "the set holds invalid declarations, so none of it is applied and the set in force stays as it was",
 			},

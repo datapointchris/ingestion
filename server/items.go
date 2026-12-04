@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/datapointchris/ingestion/connectors"
@@ -424,23 +423,17 @@ type itemHandlers struct {
 }
 
 func (h itemHandlers) list(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
-	page := store.ItemPage{Limit: DefaultItemsListed, After: query.Get("after"), Outcome: query.Get("outcome")}
-	if raw := query.Get("chapters"); raw != "" {
-		chapters, err := strconv.ParseBool(raw)
-		if err != nil {
-			Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "chapters is true or false, not %q", raw)
-			return
-		}
-		page.Chapters = chapters
+	query, ok := readQuery[ItemsQuery](w, r)
+	if !ok {
+		return
 	}
-	if raw := query.Get("limit"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 {
-			Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "limit is a whole number from 1, not %q", raw)
+	page := store.ItemPage{Limit: DefaultItemsListed, After: query.After, Outcome: query.Outcome, Chapters: query.Chapters}
+	if query.Limit != nil {
+		if *query.Limit < 1 {
+			Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "limit is a whole number from 1, not %d", *query.Limit)
 			return
 		}
-		page.Limit = min(n, MaxItemsListed)
+		page.Limit = min(*query.Limit, MaxItemsListed)
 	}
 	records, next, err := h.store.Items(r.Context(), page)
 	switch {
@@ -479,6 +472,11 @@ func (h itemHandlers) show(w http.ResponseWriter, r *http.Request) {
 		h.internal(w, r, "read an item", err)
 		return
 	}
+	w.Header().Add("Vary", "Accept")
+	if asksForResource(r) {
+		h.showResource(w, r, rec)
+		return
+	}
 	answer := itemAnswer(rec)
 	if answer.Undelivered, err = h.undelivered(r.Context(), rec); err != nil {
 		h.internal(w, r, "read the set in force", err)
@@ -497,6 +495,22 @@ func (h itemHandlers) show(w http.ResponseWriter, r *http.Request) {
 	}
 	answer.Waiting = waitingView(rec, claimed, holds)
 	JSON(w, http.StatusOK, answer)
+}
+
+// showResource answers rec as its resource, with the items it produced as its
+// children.
+func (h itemHandlers) showResource(w http.ResponseWriter, r *http.Request, rec store.ItemRecords) {
+	children, err := h.store.Children(r.Context(), rec.Item.Key)
+	if err != nil {
+		h.internal(w, r, "read the item's children", err)
+		return
+	}
+	resource, err := itemResource(rec, children)
+	if err != nil {
+		h.internal(w, r, "build the item's resource", err)
+		return
+	}
+	writeResource(w, resource)
 }
 
 // Claimed is each capability that a worker heard from within
@@ -603,7 +617,11 @@ func (h itemHandlers) parse(w http.ResponseWriter, r *http.Request) {
 		Refuse(w, http.StatusBadRequest, CodeInvalidKey, "%v", err)
 		return
 	}
-	pick := store.ParsePick{Extractor: r.URL.Query().Get("extractor"), Version: r.URL.Query().Get("version")}
+	query, ok := readQuery[ParsePickQuery](w, r)
+	if !ok {
+		return
+	}
+	pick := store.ParsePick{Extractor: query.Extractor, Version: query.Version}
 	p, err := h.store.Parse(r.Context(), key, pick)
 	switch {
 	case errors.Is(err, store.ErrNoItem):

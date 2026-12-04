@@ -100,7 +100,7 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 	provider := authtest.NewProvider(t)
 	provider.Register("ingestion-svc-worker", "worker-secret", server.ScopeTasksClaim)
 	gate := verifiedGate{provider.Verifier(t, "ingestion-cli-", "ingestion-svc-")}
-	api := httptest.NewServer(server.Handler(server.Config{Store: st, Gate: gate, Issuer: provider.URL, Version: "test", Log: log},
+	api := httptest.NewServer(answersHoldToTheDocument(t, server.Handler(server.Config{Store: st, Gate: gate, Issuer: provider.URL, Version: "test", Log: log},
 		server.TaskRoutes(st, lander, log, hook), server.BlobRoutes(lander, log), server.ItemRoutes(st, log), server.ReviewRoutes(st, comments.StateOf, "", log),
 		server.TrustRoutes(st, log), server.RoutingRuleRoutes(st, log),
 		server.ConnectorRoutes(server.ConnectorConfig{
@@ -108,7 +108,7 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 			AfterApply: route.AfterApply(log), Links: extractors, Log: log,
 		}),
 		server.ReplayRoutes(st, replayableStages(st, extractors), log), accuracy.Routes(st, route.DefaultNoteFloor, log), promptproposal.Routes(st, log),
-		comments.Routes(st, log)))
+		comments.Routes(st, log))))
 	t.Cleanup(api.Close)
 	person := provider.Person(t, "ingestion-cli-test", "person")
 	tokenFile, config := filepath.Join(dir, "token.json"), filepath.Join(dir, "config.toml")

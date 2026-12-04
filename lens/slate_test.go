@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/datapointchris/gofleetresources"
 	"github.com/datapointchris/slate/client/slatefake"
 
 	"github.com/datapointchris/ingestion/lens/slatestandin"
@@ -66,7 +67,7 @@ func TestSlateReaderReadsSlatesResources(t *testing.T) {
 	if !bytes.Equal(gotJSON, wantJSON) {
 		t.Fatalf("read\n%s\nwant\n%s", gotJSON, wantJSON)
 	}
-	wantAsked := [][2]string{{"/api/v1/focus", ""}, {"/api/v1/initiatives?status=active", ResourceMediaType}}
+	wantAsked := [][2]string{{"/api/v1/focus", ""}, {"/api/v1/initiatives?status=active", gofleetresources.MediaType}}
 	if got := requests(); !slices.Equal(got, wantAsked) {
 		t.Fatalf("asked %q, want %q", got, wantAsked)
 	}
