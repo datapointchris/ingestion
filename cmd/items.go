@@ -406,18 +406,19 @@ func runItemsShow(cmd *cobra.Command, args []string) error {
 
 // printItemResource prints the item at target as the fleet resource that the
 // service answers where Accept names gofleetresources.MediaType. A service of
-// an older release answers its own shape, which names no resource, and the
-// command refuses it.
+// an older release answers its own shape as application/json, and the command
+// refuses any media type but the resource's.
 func printItemResource(cmd *cobra.Command, api, target string) error {
-	var resource server.ItemResource
+	var resource gofleetresources.Resource
+	var answered http.Header
 	_, raw, err := callJSON(cmd.Context(), configPath(cmd), api, call{
-		Route: server.RouteItem, Target: target, Header: http.Header{"Accept": {gofleetresources.MediaType}},
+		Route: server.RouteItem, Target: target, Header: http.Header{"Accept": {gofleetresources.MediaType}}, Answered: &answered,
 	}, &resource)
 	if err := argumentRefusal(err); err != nil {
 		return err
 	}
-	if resource.Kind == "" || resource.Name == "" {
-		return fmt.Errorf("the service answered its own shape rather than the item as a resource, so it predates the resource")
+	if mediaType, _, _ := mime.ParseMediaType(answered.Get("Content-Type")); mediaType != gofleetresources.MediaType {
+		return fmt.Errorf("the service answered %q rather than the item as a resource, so it predates the resource", answered.Get("Content-Type"))
 	}
 	_, err = cmd.OutOrStdout().Write(raw)
 	return err
