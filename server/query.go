@@ -98,8 +98,12 @@ func decodeQueryValue(field reflect.Value, name, value string) error {
 }
 
 // readQuery decodes r's query into a T, and refuses it with 400 invalid_query where a parameter
-// does not decode. It says whether the query decoded.
+// does not decode. It says whether the query decoded. Under the Router, a T other than the one
+// its route's row reads panics, so the handler and openapi.json read one type.
 func readQuery[T any](w http.ResponseWriter, r *http.Request) (T, bool) {
+	if route := routeOf(r); route.Pattern != "" && (route.Types == nil || route.Types.query != reflect.TypeFor[T]()) {
+		panic(fmt.Sprintf("server: %s reads its query as %s, which its row in routeTable does not name", route.Pattern, reflect.TypeFor[T]()))
+	}
 	query, err := decodeQuery[T](r.URL.Query())
 	if err != nil {
 		Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "%v", err)

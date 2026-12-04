@@ -58,15 +58,19 @@ type typedRouteSchemas struct {
 var jsonPointerToken = strings.NewReplacer("~", "~0", "/", "~1")
 
 // answer is the schema that openapi.json declares for r's answer at status under contentType,
-// and false where r reaches no typed route. A typed route that declares no such answer fails
-// the compile, which the caller reports.
+// and false where r reaches no typed route. A refusal reads the route's default answer. A typed
+// route that declares no such answer fails the compile, which the caller reports.
 func (s *typedRouteSchemas) answer(r *http.Request, status int, contentType string) (*jsonschema.Schema, bool, error) {
 	_, pattern := s.mux.Handler(r)
 	if pattern == "" {
 		return nil, false, nil
 	}
 	method, path, _ := strings.Cut(pattern, " ")
-	pointer := "/paths/" + jsonPointerToken.Replace(path) + "/" + strings.ToLower(method) + "/responses/" + strconv.Itoa(status) +
+	response := strconv.Itoa(status)
+	if status >= 300 {
+		response = "default"
+	}
+	pointer := "/paths/" + jsonPointerToken.Replace(path) + "/" + strings.ToLower(method) + "/responses/" + response +
 		"/content/" + jsonPointerToken.Replace(contentType) + "/schema"
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -81,10 +85,10 @@ func (s *typedRouteSchemas) answer(r *http.Request, status int, contentType stri
 	return schema, true, nil
 }
 
-// answersHoldToTheDocument serves h, and fails t where a typed route answers a 2xx that does
-// not validate against the schema openapi.json declares for its route, status and content type.
-// So each scenario that reads or writes through the API also checks what the generated client
-// decodes.
+// answersHoldToTheDocument serves h, and fails t where a typed route's JSON answer does not
+// validate against its schema in openapi.json, by route, status and content type. A refusal
+// validates against the route's default answer. So each scenario that reads or writes through
+// the API also checks what the generated client decodes.
 func answersHoldToTheDocument(t *testing.T, h http.Handler) http.Handler {
 	t.Helper()
 	schemas, err := openAPIDocument()
@@ -101,7 +105,7 @@ func answersHoldToTheDocument(t *testing.T, h http.Handler) http.Handler {
 		_, _ = w.Write(recorded.Body.Bytes())
 
 		mediaType, _, _ := mime.ParseMediaType(recorded.Header().Get("Content-Type"))
-		if recorded.Code < 200 || recorded.Code > 299 || !strings.HasSuffix(mediaType, "json") {
+		if recorded.Code < 200 || !strings.HasSuffix(mediaType, "json") {
 			return
 		}
 		what := r.Method + " " + r.URL.Path

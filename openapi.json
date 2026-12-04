@@ -2383,7 +2383,11 @@
       "MarkRequest": {
         "properties": {
           "mark": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "low-quality",
+              "read"
+            ]
           },
           "login": {
             "type": "string"
@@ -2400,26 +2404,40 @@
         "properties": {
           "connector": {
             "type": "string",
-            "description": "Connector holds for an item that connector sighted."
+            "description": "Connector holds for an item that connector sighted.",
+            "pattern": "^[a-z][a-z0-9-]*$"
           },
           "tag": {
             "type": "string",
-            "description": "Tag holds for an item a sighting tagged with it."
+            "description": "Tag holds for an item a sighting tagged with it.",
+            "pattern": "^[a-z0-9][a-z0-9._:-]*$"
           },
           "field": {
             "type": "string",
-            "description": "Field names a field of the source's payload, such as a Reddit save's\nsubreddit, and Values the values it holds for."
+            "description": "Field names a field of the source's payload, such as a Reddit save's\nsubreddit, and Values the values it holds for.",
+            "minLength": 1
           },
           "values": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
-            "type": "array"
+            "type": "array",
+            "minItems": 1
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "description": "Match is what a routing rule holds for."
+        "description": "Match is what a routing rule holds for.",
+        "dependentRequired": {
+          "field": [
+            "values"
+          ],
+          "values": [
+            "field"
+          ]
+        },
+        "minProperties": 1
       },
       "OutputView": {
         "properties": {
@@ -3041,9 +3059,11 @@
           },
           "code": {
             "type": "string"
+          },
+          "field": {
+            "type": "string"
           }
         },
-        "additionalProperties": false,
         "type": "object",
         "required": [
           "error",
@@ -4017,31 +4037,65 @@
       "RoutingRuleRequest": {
         "properties": {
           "action": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "block",
+              "keep"
+            ]
           },
           "match": {
             "$ref": "#/components/schemas/Match"
           },
           "destination": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
           },
           "review_share": {
-            "type": "number"
+            "type": "number",
+            "maximum": 1,
+            "minimum": 0
           },
           "login": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
           },
           "proposal": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "action",
-          "match"
+          "match",
+          "review_share"
         ],
-        "description": "RoutingRuleRequest accepts a routing rule: schemas/routing-rules.schema.json#/$defs/accepted."
+        "description": "RoutingRuleRequest accepts a routing rule: schemas/routing-rules.schema.json#/$defs/accepted.",
+        "else": {
+          "not": {
+            "required": [
+              "destination"
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "action": {
+              "const": "keep"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "then": {
+          "required": [
+            "destination"
+          ]
+        }
       },
       "RoutingRuleView": {
         "properties": {
@@ -5329,7 +5383,7 @@
     }
   },
   "info": {
-    "description": "The routes of ingestion's API that name their request and answer types. A route answers a resource where Accept names application/vnd.fleet.resource+json, and its own shape otherwise. x-ingestion-scope names the scope a service's token needs, and a person's token reaches every route. x-ingestion-repeat says what a second copy of a request does: read, keyed, byContent or once.",
+    "description": "The routes of ingestion's API that name their request and answer types. A route whose 200 lists application/vnd.fleet.resource+json answers that resource where Accept names it, and its own shape otherwise. x-ingestion-scope names the scope a service's token needs, and a person's token reaches every route. x-ingestion-repeat says what a second copy of a request does: read, keyed, byContent or once.",
     "title": "ingestion",
     "version": "1"
   },
@@ -5781,6 +5835,22 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "description": "Connector names the push connector that the memo lands through, such as phone. A memo names\none, and a link names its connector in its body instead.",
+            "in": "query",
+            "name": "connector",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "RecordedAt is when the memo was recorded, as an RFC 3339 time, and becomes the item's source\ntime.",
+            "in": "query",
+            "name": "recorded_at",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -5788,6 +5858,13 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PushRequest"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "description": "A memo's recording, M4A, MP3 or WAV, which the route tells by its opening bytes whatever the Content-Type",
+                "format": "binary",
+                "type": "string"
               }
             }
           },
@@ -6399,7 +6476,7 @@
         "operationId": "listTasks",
         "parameters": [
           {
-            "description": "State keeps the tasks in each state named, repeated: queued, leased, done or failed.",
+            "description": "State keeps the tasks in each state named, repeated, such as queued or failed.",
             "explode": true,
             "in": "query",
             "name": "state",

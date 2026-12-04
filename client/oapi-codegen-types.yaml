@@ -3,6 +3,10 @@
 package: ingestionclient
 generate:
   models: true
+# An enum's constants carry their type's name, as RoutingRuleRequestActionKeep, so two enums that
+# share a value never collide.
+compatibility:
+  always-prefix-enum-values: true
 output-options:
   name-normalizer: ToCamelCaseWithInitialisms
   additional-initialisms: [TS]

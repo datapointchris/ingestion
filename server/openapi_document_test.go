@@ -17,6 +17,9 @@ import (
 
 	"github.com/datapointchris/gofleetresources"
 	"github.com/invopop/jsonschema"
+
+	"github.com/datapointchris/ingestion/gatetrust"
+	"github.com/datapointchris/ingestion/schemas"
 )
 
 // openAPIDocumentEnv names a file that TestOpenAPIDocumentIsCurrent writes the document to,
@@ -48,9 +51,19 @@ func TestOpenAPIDocumentIsCurrent(t *testing.T) {
 	}
 }
 
-// qualifiedNames names each type whose name another reflected type shares. Today no two share
-// one, and the reflection fails on the first two that do.
+// qualifiedNames gives a schema name to each type whose Go name another reflected type shares.
+// Reflecting two types under one name fails until one of them is listed here.
 var qualifiedNames = map[reflect.Type]string{}
+
+// publishedBodyChecks names the published schema that a handler checks a request body against,
+// by the schema name of the body's type. The document lays that schema's constraints over the
+// reflected one, so a validator of the document, such as ingestionfake's, refuses what the
+// handler refuses.
+var publishedBodyChecks = map[string]string{"RoutingRuleRequest": acceptedRuleSchema}
+
+// bodyValues names the values that a handler takes in one property of a body, by the schema name
+// of the body's type, where the handler checks the property against a Go list.
+var bodyValues = map[string]map[string][]string{"MarkRequest": {"mark": gatetrust.Marks}}
 
 // schemaComponents reflects each type the routes name into one set of named schemas, as
 // components/schemas holds them.
@@ -121,7 +134,7 @@ func (c *schemaComponents) name(t reflect.Type) string {
 
 // markNullable lets each property that Go writes as null hold null: a pointer, slice, map or
 // interface field without omitempty or omitzero. oapi-codegen reads anyOf with null as a pointer,
-// as slate's document writes an optional field.
+// so a nullable Go field stays a pointer in the client.
 func (c *schemaComponents) markNullable() {
 	for name, t := range c.named {
 		schema := c.schemas[name]
@@ -210,6 +223,115 @@ func sameSchema(a, b *jsonschema.Schema) bool {
 	return bytes.Equal(left, right)
 }
 
+// carryHandlerChecks lays the constraints of each schema that publishedBodyChecks names over the
+// reflected one, and gives each property that bodyValues names its values.
+func (c *schemaComponents) carryHandlerChecks() {
+	for name, ref := range publishedBodyChecks {
+		published, file, err := publishedSchema(ref)
+		if err == nil {
+			err = c.overlay(c.schemas[name], published, file)
+		}
+		if err != nil {
+			c.errs = append(c.errs, fmt.Errorf("carry %s onto %s: %w", ref, name, err))
+		}
+	}
+	for name, properties := range bodyValues {
+		for property, values := range properties {
+			held, ok := c.schemas[name].Properties.Get(property)
+			if !ok {
+				c.errs = append(c.errs, fmt.Errorf("%s has no property %s to give values", name, property))
+				continue
+			}
+			held.Enum = nil
+			for _, value := range values {
+				held.Enum = append(held.Enum, value)
+			}
+		}
+	}
+}
+
+// publishedSchema is the schema that ref names in schemas/, as a file and a JSON pointer into
+// it, and the file it sits in.
+func publishedSchema(ref string) (map[string]any, string, error) {
+	file, pointer, _ := strings.Cut(ref, "#")
+	raw, err := schemas.Files.ReadFile(file)
+	if err != nil {
+		return nil, "", err
+	}
+	var node any
+	if err := json.Unmarshal(raw, &node); err != nil {
+		return nil, "", err
+	}
+	for token := range strings.SplitSeq(strings.TrimPrefix(pointer, "/"), "/") {
+		if token == "" {
+			continue
+		}
+		object, _ := node.(map[string]any)
+		node = object[strings.NewReplacer("~1", "/", "~0", "~").Replace(token)]
+	}
+	schema, ok := node.(map[string]any)
+	if !ok {
+		return nil, "", fmt.Errorf("%s names no schema", ref)
+	}
+	return schema, file, nil
+}
+
+// overlay lays published, a schema in the file of schemas/ that file names, over reflected. A
+// property whose reflected schema refers to a component takes its constraints on that component.
+// The keywords that the reflection writes itself, such as type, stay as reflected.
+func (c *schemaComponents) overlay(reflected *jsonschema.Schema, published map[string]any, file string) error {
+	for keyword, value := range published {
+		switch keyword {
+		case "description", "type", "additionalProperties":
+		case "$ref":
+			ref, _ := value.(string)
+			if strings.HasPrefix(ref, "#") {
+				ref = file + ref
+			}
+			def, defFile, err := publishedSchema(ref)
+			if err != nil {
+				return err
+			}
+			if err := c.overlay(reflected, def, defFile); err != nil {
+				return err
+			}
+		case "required":
+			reflected.Required = nil
+			for _, name := range value.([]any) {
+				reflected.Required = append(reflected.Required, name.(string))
+			}
+		case "properties":
+			for name, property := range value.(map[string]any) {
+				held, ok := reflected.Properties.Get(name)
+				if !ok {
+					return fmt.Errorf("%s names the property %s, which the reflected type lacks", file, name)
+				}
+				if component, isRef := strings.CutPrefix(held.Ref, "#/$defs/"); isRef {
+					held = c.schemas[component]
+				}
+				if err := c.overlay(held, property.(map[string]any), file); err != nil {
+					return err
+				}
+			}
+		case "items":
+			if reflected.Items == nil {
+				return fmt.Errorf("%s gives items to a property that reflects as no array", file)
+			}
+			if err := c.overlay(reflected.Items, value.(map[string]any), file); err != nil {
+				return err
+			}
+		case "anyOf", "oneOf", "allOf":
+			return fmt.Errorf("%s holds %s, which oapi-codegen generates as a union type", file, keyword)
+		default:
+			if reflected.Extras == nil {
+				reflected.Extras = map[string]any{}
+			}
+			reflected.Extras[keyword] = value
+		}
+	}
+	return nil
+}
+
 // patternVariable is one {name} segment of a route's path.
 var patternVariable = regexp.MustCompile(`\{([a-z0-9_]+)\}`)
 
@@ -248,6 +370,10 @@ func openAPIDocument() ([]byte, error) {
 		paths[route.Path()][strings.ToLower(route.Method())] = operation(route, components)
 	}
 	components.schema(reflect.TypeFor[Refusal]())
+	// A refusal may carry fields beside Refusal's own, such as the set a declarations refusal
+	// names, so its schema leaves them open.
+	components.schemas["Refusal"].AdditionalProperties = nil
+	components.carryHandlerChecks()
 	components.markNullable()
 	if len(components.errs) > 0 {
 		return nil, fmt.Errorf("the route table's types do not reflect: %w", errors.Join(components.errs...))
@@ -257,8 +383,8 @@ func openAPIDocument() ([]byte, error) {
 		"info": map[string]any{
 			"title":   "ingestion",
 			"version": "1",
-			"description": "The routes of ingestion's API that name their request and answer types. A route answers a " +
-				"resource where Accept names " + gofleetresources.MediaType + ", and its own shape otherwise. x-ingestion-scope " +
+			"description": "The routes of ingestion's API that name their request and answer types. A route whose 200 lists " +
+				gofleetresources.MediaType + " answers that resource where Accept names it, and its own shape otherwise. x-ingestion-scope " +
 				"names the scope a service's token needs, and a person's token reaches every route. x-ingestion-repeat says what " +
 				"a second copy of a request does: read, keyed, byContent or once.",
 		},
@@ -287,7 +413,7 @@ func operation(route Route, components *schemaComponents) map[string]any {
 	}
 	if route.Repeat == RepeatKeyed {
 		parameters = append(parameters, map[string]any{
-			"name": IdempotencyKey, "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
+			"name": IdempotencyKey, "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": MaxIdempotencyKeyLength},
 			"description": "Names the request across a retry, so a retry under the same key answers what the first attempt did.",
 		})
 	}
@@ -298,7 +424,11 @@ func operation(route Route, components *schemaComponents) map[string]any {
 		op["parameters"] = parameters
 	}
 	if types.request != nil {
-		op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": components.schema(types.request)}}}
+		content := map[string]any{"application/json": map[string]any{"schema": components.schema(types.request)}}
+		if types.bytes != "" {
+			content["application/octet-stream"] = map[string]any{"schema": map[string]any{"type": "string", "format": "binary", "description": types.bytes}}
+		}
+		op["requestBody"] = map[string]any{"required": true, "content": content}
 	}
 	responses := map[string]any{
 		"default": map[string]any{
@@ -307,8 +437,8 @@ func operation(route Route, components *schemaComponents) map[string]any {
 		},
 	}
 	statuses := types.statuses
-	if len(statuses) == 0 {
-		statuses = []int{http.StatusOK}
+	if len(statuses) == 0 || route.Repeat == RepeatKeyed {
+		statuses = append([]int{http.StatusOK}, statuses...)
 	}
 	for _, status := range statuses {
 		content := map[string]any{"application/json": map[string]any{"schema": components.schema(types.answer)}}
@@ -355,23 +485,6 @@ func querySchema(t reflect.Type) map[string]any {
 		return map[string]any{"type": "integer"}
 	}
 	return map[string]any{"type": "string"}
-}
-
-// TestRoutesLackingTypesAreTheListedOnes holds routesLackingTypes to the routes that name no
-// types, so a new route names its types and a typed route leaves the list.
-func TestRoutesLackingTypesAreTheListedOnes(t *testing.T) {
-	var lacking []string
-	for _, route := range routeTable {
-		if route.Types == nil {
-			lacking = append(lacking, route.Pattern)
-		}
-	}
-	slices.Sort(lacking)
-	listed := slices.Sorted(slices.Values(routesLackingTypes))
-	if !slices.Equal(lacking, listed) {
-		t.Errorf("routesLackingTypes is not the routes that name no types: they lack types\n%s\nand the list names\n%s",
-			strings.Join(lacking, "\n"), strings.Join(listed, "\n"))
-	}
 }
 
 // Each typed route names an operation once, so the generated client's functions do not collide.

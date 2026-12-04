@@ -134,11 +134,14 @@ const (
 
 // Refusal is the body of every answer that refuses a request, as goapiauth's
 // own refusals write it. A client branches on Code, and Message is for a
-// person.
+// person. A refusal of a body field the route does not read names it in
+// Field. Some refusals carry more fields beside these, which a client reads
+// where it knows them.
 type Refusal struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
 	Code    string `json:"code"`
+	Field   string `json:"field,omitempty"`
 }
 
 // JSON answers status with body encoded as JSON.

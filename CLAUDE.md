@@ -78,12 +78,16 @@ builds its contracts from these files, so a reader points at them rather than co
 reflects it from the route table's Go types, with each type's comment as its description.
 `client/` is a module of its own, `github.com/datapointchris/ingestion/client`. oapi-codegen
 generates its types, its client and a strict server interface from the document.
-`client/ingestionfake` serves that interface in another repo's test, from the answers the test
-supplies. `tools/` is a module that pins oapi-codegen and oasdiff, run as `go -C tools tool
-<name>`. `task api-spec-write` rewrites the document and the generated code, and `task
-api-spec-check` fails where a committed copy differs. The cmd tests serve the API through
-`answersHoldToTheDocument`, so each typed answer that a scenario reads is validated against the
-document.
+The module embeds a copy of the document, and holds each operation's scope as a constant, such
+as `MarkItemScope`. `client/ingestionfake` serves that interface in another repo's test, from the
+answers the test supplies. It checks each JSON body against the document first, and refuses a
+break as the service does. So the document carries what a handler checks of a body: the published
+schema that `publishedBodyChecks` names is laid over the reflected one, and `bodyValues` gives a
+property the Go list its handler checks. `tools/`'s `go.mod` pins each code generator and API
+checker, run as `go -C tools tool <name>`. `task api-spec-write` rewrites the document and the
+generated code, and `task api-spec-check` fails where a committed copy differs. The cmd tests serve the API through
+`answersHoldToTheDocument`, so each typed answer that a scenario reads, a refusal included, is
+validated against the document.
 
 `examples/declarations/` holds a declaration set to start from. A test reads it whole and checks
 each file against its schema.
@@ -405,11 +409,13 @@ the prompt's version, and gets back the structured answer.
   task.
 - **Each route's row in `server/routes.go` declares what a repeat does.** The CLI's sender reads
   the row to decide a retry, and sets the `Idempotency-Key` of a keyed route itself. A keyed
-  route's retry answers 200 with the stored answer, so its row declares 200 beside 201.
-- **Every route is a row of `routeTable`, and `Router.Handle` refuses one that is not.**
-  `routesLackingTypes` lists each row with no types. The document leaves those rows out. A change
-  to a typed row's types changes `openapi.json`. CI refuses a change that breaks a reader, by
-  `oasdiff breaking --fail-on ERR` against the base.
+  route's retry answers 200 with the stored answer, so the document declares 200 on every keyed
+  route.
+- **Every route is a row of `routeTable`, and `Router.Handle` refuses one that is not.** A row
+  names its types, or says in `Untyped` why the document leaves it out. A handler reads its query
+  through `readQuery` and its body through `decode`, and each panics on a type that the row does
+  not name. A change to a typed row's types changes `openapi.json`. CI refuses a change that
+  breaks a reader, by `oasdiff breaking --fail-on ERR` against the base.
 - **A CLI command whose server gave no answer exits 4**, and does nothing locally.
 
 ## Testing

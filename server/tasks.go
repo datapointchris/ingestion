@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -997,6 +998,9 @@ func leaseOf(w http.ResponseWriter, seconds int) (time.Duration, bool) {
 // field is refused with 422 naming it, apart from a body that does not parse,
 // so a worker built ahead of the service can tell the two apart.
 func decode(w http.ResponseWriter, r *http.Request, into any) bool {
+	if route := routeOf(r); route.Types != nil && route.Types.request != reflect.TypeOf(into).Elem() {
+		panic(fmt.Sprintf("server: %s reads its body as %T, which its row in routeTable does not name", route.Pattern, into))
+	}
 	return decodeFrom(w, http.MaxBytesReader(w, r.Body, 64<<20), into)
 }
 
@@ -1012,21 +1016,13 @@ func decodeFrom(w http.ResponseWriter, body io.Reader, into any) bool {
 	if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
 		field = strings.Trim(field, `"`)
 		status := http.StatusUnprocessableEntity
-		JSON(w, status, unknownField{
-			Refusal: Refusal{
-				Error: http.StatusText(status), Code: CodeUnknownField,
-				Message: fmt.Sprintf("this route reads no field %s, so the caller may be built ahead of this service", field),
-			},
-			Field: field,
+		JSON(w, status, Refusal{
+			Error: http.StatusText(status), Code: CodeUnknownField,
+			Message: fmt.Sprintf("this route reads no field %s, so the caller may be built ahead of this service", field),
+			Field:   field,
 		})
 		return false
 	}
 	Refuse(w, http.StatusBadRequest, CodeInvalidBody, "the body is not one this route reads: %v", err)
 	return false
-}
-
-// unknownField is the refusal of a body naming a field the route does not read.
-type unknownField struct {
-	Refusal
-	Field string `json:"field"`
 }

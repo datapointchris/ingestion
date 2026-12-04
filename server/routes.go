@@ -46,12 +46,14 @@ const (
 // Route is one row of the API's route table: its pattern as ServeMux reads it
 // ("POST /api/v1/x"), the scope a service's token needs, what a repeat does,
 // and the types it reads and answers. An empty scope admits a person's token
-// alone. A route whose Types is nil is one that routesLackingTypes lists.
+// alone. A row names its Types, or says in Untyped why openapi.json leaves it
+// out, and never both.
 type Route struct {
 	Pattern string
 	Scope   string
 	Repeat  Repeat
 	Types   *RouteTypes
+	Untyped string
 }
 
 // Method is the route's HTTP method.
@@ -97,8 +99,14 @@ var (
 		Pattern: "GET /api/v1/tasks", Scope: "", Repeat: RepeatRead,
 		Types: typesOf[TasksAnswer]("listTasks", "The tasks in the states asked for, and the workers heard from").reading(reflect.TypeFor[TasksQuery]()),
 	}
-	RouteBlob          = Route{Pattern: "GET /api/v1/blobs/{sha256}", Scope: ScopeTasksClaim, Repeat: RepeatRead}
-	RouteBlobWrite     = Route{Pattern: "PUT /api/v1/blobs/{sha256}", Scope: ScopeTasksClaim, Repeat: RepeatByContent}
+	RouteBlob = Route{
+		Pattern: "GET /api/v1/blobs/{sha256}", Scope: ScopeTasksClaim, Repeat: RepeatRead,
+		Untyped: "it answers an artifact's bytes rather than JSON",
+	}
+	RouteBlobWrite = Route{
+		Pattern: "PUT /api/v1/blobs/{sha256}", Scope: ScopeTasksClaim, Repeat: RepeatByContent,
+		Untyped: "it takes an artifact's bytes rather than JSON",
+	}
 	RouteBlobsUnpaired = Route{
 		Pattern: "GET /api/v1/blobs/unpaired", Scope: "", Repeat: RepeatRead,
 		Types: typesOf[UnpairedAnswer]("listUnpairedBlobs", "Each blob that no row names, and each row whose bytes are gone"),
@@ -110,7 +118,8 @@ var (
 	RouteItemsPush = Route{
 		Pattern: "POST /api/v1/items", Scope: ScopeItemsPush, Repeat: RepeatKeyed,
 		Types: typesOf[PushAnswer]("pushItem", "Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON").
-			taking(reflect.TypeFor[PushRequest]()).answering(http.StatusOK, http.StatusCreated),
+			taking(reflect.TypeFor[PushRequest]()).takingBytes("A memo's recording, M4A, MP3 or WAV, which the route tells by its opening bytes whatever the Content-Type").
+			reading(reflect.TypeFor[MemoQuery]()).answering(http.StatusCreated),
 	}
 	RouteItem = Route{
 		Pattern: "GET /api/v1/items/{key}", Scope: ScopeItemsRead, Repeat: RepeatRead,
@@ -123,7 +132,7 @@ var (
 	RouteReplays = Route{
 		Pattern: "POST /api/v1/replays", Scope: ScopeItemsReplay, Repeat: RepeatKeyed,
 		Types: typesOf[ReplayAnswer]("replayStage", "Run a stage again over the items a replay selects, or estimate a model stage's replay").
-			taking(reflect.TypeFor[ReplayRequest]()).answering(http.StatusOK, http.StatusCreated),
+			taking(reflect.TypeFor[ReplayRequest]()).answering(http.StatusCreated),
 	}
 	RouteDeclarations = Route{
 		Pattern: "PUT /api/v1/declarations", Scope: ScopeDeclarationsApply, Repeat: RepeatByContent,
@@ -139,7 +148,7 @@ var (
 	}
 	RouteConnectorRuns = Route{
 		Pattern: "POST /api/v1/connectors/{name}/runs", Scope: ScopeConnectorsRun, Repeat: RepeatKeyed,
-		Types: typesOf[RunAnswer]("runConnector", "Run a scheduled connector now").answering(http.StatusOK, http.StatusCreated, http.StatusAccepted),
+		Types: typesOf[RunAnswer]("runConnector", "Run a scheduled connector now").answering(http.StatusCreated, http.StatusAccepted),
 	}
 	RouteConnectorHold = Route{
 		Pattern: "POST /api/v1/connectors/{name}/hold", Scope: ScopeConnectorsHold, Repeat: RepeatByContent,
@@ -149,8 +158,11 @@ var (
 		Pattern: "POST /api/v1/connectors/{name}/release", Scope: ScopeConnectorsRelease, Repeat: RepeatByContent,
 		Types: typesOf[ReleaseAnswer]("releaseConnector", "Lift a connector's hold and release its first fill"),
 	}
-	RouteConnectorDrops = Route{Pattern: "POST /api/v1/connectors/{name}/drops", Scope: ScopeItemsDrop, Repeat: RepeatKeyed}
-	RouteReview         = Route{
+	RouteConnectorDrops = Route{
+		Pattern: "POST /api/v1/connectors/{name}/drops", Scope: ScopeItemsDrop, Repeat: RepeatKeyed,
+		Untyped: "it takes a drop's file in the format its connector declares rather than JSON",
+	}
+	RouteReview = Route{
 		Pattern: "GET /api/v1/review", Scope: ScopeReviewRead, Repeat: RepeatRead,
 		Types: typesOf[ReviewAnswer]("listReview", "Each item that waits on a person, the longest waiting first"),
 	}
@@ -166,8 +178,11 @@ var (
 		Pattern: "POST /api/v1/review/{key}/drop", Scope: ScopeReviewPlace, Repeat: RepeatByContent,
 		Types: typesOf[PlacementAnswer]("dropItem", "Drop an item from review").taking(reflect.TypeFor[DropRequest]()),
 	}
-	RouteGateAgreement = Route{Pattern: "GET /api/v1/gates/agreement", Scope: ScopeItemsRead, Repeat: RepeatRead}
-	RouteItemMarks     = Route{
+	RouteGateAgreement = Route{
+		Pattern: "GET /api/v1/gates/agreement", Scope: ScopeItemsRead, Repeat: RepeatRead,
+		Untyped: "package accuracy owns its answer",
+	}
+	RouteItemMarks = Route{
 		Pattern: "POST /api/v1/items/{key}/marks", Scope: ScopeMarksWrite, Repeat: RepeatByContent,
 		Types: typesOf[MarkAnswer]("markItem", "Mark an item low-quality or read").taking(reflect.TypeFor[MarkRequest]()),
 	}
@@ -184,8 +199,11 @@ var (
 		Pattern: "POST /api/v1/gates/trust/{family}/promote", Scope: ScopeTrustPromote, Repeat: RepeatByContent,
 		Types: typesOf[PromotionAnswer]("promoteGateFamily", "Promote a quality gate family a rung").taking(reflect.TypeFor[PromoteRequest]()),
 	}
-	RouteGateProposals = Route{Pattern: "GET /api/v1/gates/proposals", Scope: ScopeItemsRead, Repeat: RepeatRead}
-	RouteRoutingRules  = Route{
+	RouteGateProposals = Route{
+		Pattern: "GET /api/v1/gates/proposals", Scope: ScopeItemsRead, Repeat: RepeatRead,
+		Untyped: "package promptproposal owns its answer",
+	}
+	RouteRoutingRules = Route{
 		Pattern: "GET /api/v1/routing-rules", Scope: ScopeItemsRead, Repeat: RepeatRead,
 		Types: typesOf[RoutingRulesAnswer]("listRoutingRules", "The newest version of each routing rule that a person accepted"),
 	}
@@ -210,22 +228,24 @@ var routeTable = []Route{
 	RouteRoutingRule, RouteRoutingRuleRetire,
 }
 
-// routesLackingTypes is each route whose types openapi.json does not declare: the blob routes
-// and a connector's drop, which carry bytes rather than JSON, and the two routes whose answers
-// accuracy and promptproposal own.
-var routesLackingTypes = []string{
-	RouteBlob.Pattern, RouteBlobWrite.Pattern, RouteConnectorDrops.Pattern, RouteGateAgreement.Pattern, RouteGateProposals.Pattern,
-}
-
 // Handle serves route with h. A service reaches it only while its token
 // carries the route's scope. A keyed route refuses a request with no
-// Idempotency-Key before h runs, and h reads the key with requestKey.
+// Idempotency-Key before h runs, and h reads the key with requestKey. h reads
+// its query and body through readQuery and decode, which hold it to the types
+// that its row names.
 func (r *Router) Handle(route Route, h http.HandlerFunc) {
 	if !slices.ContainsFunc(routeTable, func(row Route) bool { return row.Pattern == route.Pattern }) {
 		panic("server: " + route.Pattern + " is no row of routeTable, so openapi.json would not name it")
 	}
+	if (route.Types == nil) == (route.Untyped == "") {
+		panic("server: " + route.Pattern + " names its Types or says why it has none, and not both")
+	}
 	if route.Repeat == RepeatKeyed {
 		h = keyed(h)
+	}
+	served := h
+	h = func(w http.ResponseWriter, req *http.Request) {
+		served(w, req.WithContext(context.WithValue(req.Context(), routeContext{}, route)))
 	}
 	r.mux.HandleFunc(route.Pattern, h)
 	if route.Scope != "" {
@@ -233,16 +253,29 @@ func (r *Router) Handle(route Route, h http.HandlerFunc) {
 	}
 }
 
+type routeContext struct{}
+
+// routeOf is the row that r's route was served under, and the zero Route
+// where a handler runs without the Router.
+func routeOf(r *http.Request) Route {
+	route, _ := r.Context().Value(routeContext{}).(Route)
+	return route
+}
+
 type requestKeyContext struct{}
+
+// MaxIdempotencyKeyLength is the most characters an Idempotency-Key holds.
+const MaxIdempotencyKeyLength = 200
 
 // keyed reads a keyed route's Idempotency-Key into the request, and refuses
 // a request that carries none.
 func keyed(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimSpace(r.Header.Get(IdempotencyKey))
-		if key == "" || len(key) > 200 {
+		if key == "" || len(key) > MaxIdempotencyKeyLength {
 			Refuse(w, http.StatusBadRequest, CodeIdempotencyKeyMissing,
-				"this route carries an %s header of at most 200 characters, which names the request across a retry, so nothing was done", IdempotencyKey)
+				"this route carries an %s header of at most %d characters, which names the request across a retry, so nothing was done",
+				IdempotencyKey, MaxIdempotencyKeyLength)
 			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), requestKeyContext{}, key)))

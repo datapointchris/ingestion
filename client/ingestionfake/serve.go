@@ -12,9 +12,11 @@
 //
 //	server := ingestionfake.Serve(t, answers{})
 //
-// A route that the test left unimplemented answers 501 and names its operation. The strict
-// request objects carry no headers, so an answer that depends on one, such as the media type
-// that Accept names or the token that Authorization carries, reads it with RequestHeader.
+// A route that the test left unimplemented answers 501 and names its operation. Each JSON body
+// is checked against ingestion's openapi.json before the test's answer runs, so a body that
+// ingestion refuses is refused here too. The strict request objects carry no headers, so an
+// answer that depends on one, such as the media type that Accept names or the token that
+// Authorization carries, reads it with RequestHeader.
 package ingestionfake
 
 import (
@@ -44,7 +46,7 @@ func Serve(t testing.TB, answers ingestionclient.StrictServerInterface) *httptes
 			refuse(w, status, code, err.Error())
 		},
 	})
-	server := httptest.NewServer(ingestionclient.Handler(strict))
+	server := httptest.NewServer(checkRequestBodies(ingestionclient.Handler(strict)))
 	t.Cleanup(server.Close)
 	return server
 }
@@ -89,7 +91,20 @@ func keepRequestHeader(next ingestionclient.StrictHandlerFunc, _ string) ingesti
 // client branches on, and the reason. A test's own refusal is the route's generated
 // default response, such as MarkItemdefaultJSONResponse.
 func refuse(w http.ResponseWriter, status int, code, message string) {
+	answerRefusal(w, status, ingestionclient.Refusal{Error: http.StatusText(status), Code: code, Message: message})
+}
+
+// refuseField answers as ingestion does when a body names a field that its route does not read.
+func refuseField(w http.ResponseWriter, field string) {
+	status := http.StatusUnprocessableEntity
+	answerRefusal(w, status, ingestionclient.Refusal{
+		Error: http.StatusText(status), Code: "unknown_field", Field: &field,
+		Message: fmt.Sprintf("this route reads no field %s, so the caller may be built ahead of this service", field),
+	})
+}
+
+func answerRefusal(w http.ResponseWriter, status int, refusal ingestionclient.Refusal) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(ingestionclient.Refusal{Error: http.StatusText(status), Code: code, Message: message})
+	_ = json.NewEncoder(w).Encode(refusal)
 }

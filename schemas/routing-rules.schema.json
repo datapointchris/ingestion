@@ -21,8 +21,7 @@
         "field": {"description": "A field of the source's payload, as the connector's format records it on each sighting, such as a Reddit save's subreddit.", "type": "string", "minLength": 1},
         "values": {"description": "The values of field the rule holds for, each matched exactly.", "type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
       },
-      "dependentRequired": {"field": ["values"], "values": ["field"]},
-      "anyOf": [{"required": ["connector"]}, {"required": ["tag"]}, {"required": ["field"]}]
+      "dependentRequired": {"field": ["values"], "values": ["field"]}
     },
     "rule": {
       "type": "object",

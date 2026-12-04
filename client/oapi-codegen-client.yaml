@@ -1,5 +1,6 @@
 # The client's request functions, generated from ../openapi.json by tools/write-api-spec. The
-# types they decode into are generated apart, as slate's client keeps them.
+# types they decode into are generated apart, into types.gen.go, so the client and the strict
+# server interface share one set.
 package: ingestionclient
 generate:
   client: true

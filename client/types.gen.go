@@ -7,6 +7,42 @@ import (
 	"time"
 )
 
+// Defines values for MarkRequestMark.
+const (
+	MarkRequestMarkLowQuality MarkRequestMark = "low-quality"
+	MarkRequestMarkRead       MarkRequestMark = "read"
+)
+
+// Valid indicates whether the value is a known member of the MarkRequestMark enum.
+func (e MarkRequestMark) Valid() bool {
+	switch e {
+	case MarkRequestMarkLowQuality:
+		return true
+	case MarkRequestMarkRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RoutingRuleRequestAction.
+const (
+	RoutingRuleRequestActionBlock RoutingRuleRequestAction = "block"
+	RoutingRuleRequestActionKeep  RoutingRuleRequestAction = "keep"
+)
+
+// Valid indicates whether the value is a known member of the RoutingRuleRequestAction enum.
+func (e RoutingRuleRequestAction) Valid() bool {
+	switch e {
+	case RoutingRuleRequestActionBlock:
+		return true
+	case RoutingRuleRequestActionKeep:
+		return true
+	default:
+		return false
+	}
+}
+
 // ArchiveRequest ArchiveRequest archives an item: done, its record kept with no destination, and the read mark written where the caller may write marks.
 type ArchiveRequest struct {
 	DecidedAfterMs *int    `json:"decided_after_ms,omitempty"`
@@ -716,9 +752,12 @@ type MarkAnswer struct {
 
 // MarkRequest MarkRequest marks an item low-quality or read.
 type MarkRequest struct {
-	Login *string `json:"login,omitempty"`
-	Mark  string  `json:"mark"`
+	Login *string         `json:"login,omitempty"`
+	Mark  MarkRequestMark `json:"mark"`
 }
+
+// MarkRequestMark defines model for MarkRequest.Mark.
+type MarkRequestMark string
 
 // Match Match is what a routing rule holds for.
 type Match struct {
@@ -870,9 +909,10 @@ type PushedItem struct {
 
 // Refusal Refusal is the body of every answer that refuses a request, as goapiauth's own refusals write it.
 type Refusal struct {
-	Code    string `json:"code"`
-	Error   string `json:"error"`
-	Message string `json:"message"`
+	Code    string  `json:"code"`
+	Error   string  `json:"error"`
+	Field   *string `json:"field,omitempty"`
+	Message string  `json:"message"`
 }
 
 // ReleaseAnswer ReleaseAnswer is what POST /api/v1/connectors/{name}/release answers: schemas/connector-release.schema.json.
@@ -1146,15 +1186,18 @@ type RoutingRuleAnswer struct {
 
 // RoutingRuleRequest RoutingRuleRequest accepts a routing rule: schemas/routing-rules.schema.json#/$defs/accepted.
 type RoutingRuleRequest struct {
-	Action      string  `json:"action"`
-	Destination *string `json:"destination,omitempty"`
-	Login       *string `json:"login,omitempty"`
+	Action      RoutingRuleRequestAction `json:"action"`
+	Destination *string                  `json:"destination,omitempty"`
+	Login       *string                  `json:"login,omitempty"`
 
 	// Match Match is what a routing rule holds for.
-	Match       Match    `json:"match"`
-	Proposal    *string  `json:"proposal,omitempty"`
-	ReviewShare *float64 `json:"review_share,omitempty"`
+	Match       Match   `json:"match"`
+	Proposal    *string `json:"proposal,omitempty"`
+	ReviewShare float64 `json:"review_share"`
 }
+
+// RoutingRuleRequestAction defines model for RoutingRuleRequest.Action.
+type RoutingRuleRequestAction string
 
 // RoutingRuleView RoutingRuleView is one version of an accepted routing rule: schemas/routing-rules.schema.json#/$defs/version.
 type RoutingRuleView struct {
@@ -1469,6 +1512,14 @@ type ListItemsParams struct {
 
 // PushItemParams defines parameters for PushItem.
 type PushItemParams struct {
+	// Connector Connector names the push connector that the memo lands through, such as phone. A memo names
+	// one, and a link names its connector in its body instead.
+	Connector *string `form:"connector,omitempty" json:"connector,omitempty"`
+
+	// RecordedAt RecordedAt is when the memo was recorded, as an RFC 3339 time, and becomes the item's source
+	// time.
+	RecordedAt *string `form:"recorded_at,omitempty" json:"recorded_at,omitempty"`
+
 	// IdempotencyKey Names the request across a retry, so a retry under the same key answers what the first attempt did.
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
@@ -1490,7 +1541,7 @@ type ReplayStageParams struct {
 
 // ListTasksParams defines parameters for ListTasks.
 type ListTasksParams struct {
-	// State State keeps the tasks in each state named, repeated: queued, leased, done or failed.
+	// State State keeps the tasks in each state named, repeated, such as queued or failed.
 	State *[]string `form:"state,omitempty" json:"state,omitempty"`
 
 	// Limit Limit caps the list at 1 to MaxListed tasks.
