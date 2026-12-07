@@ -16,6 +16,7 @@ import (
 	"github.com/datapointchris/ingestion/deliver"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/gatetrust"
+	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
@@ -160,6 +161,22 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 	p.run(t, deliver.Handler(deliver.LearningResources, openDeliverers(t.Context(), cfg, p.provider.URL, quiet)[deliver.LearningResources]))
 	if sent := learning.sent("youtube/learndrop01"); len(sent) != 1 || sent[0].ResourceType != "video" {
 		t.Errorf("learning sent %+v, want the video that the gate would drop as one video resource", sent)
+	}
+	page, err := p.lander.Land(t.Context(), landing.Arrival{
+		Connector: "ypl-saves", Zone: store.Outside, MediaType: "text/html", URL: "https://example.com/bloom-filters", Title: "Bloom filters in Go",
+		Body: strings.NewReader("<html><body><p>A page.</p></body></html>"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runCLI(t, "review", "place", page.Key, route.ChoiceLearning, "--config", p.config); err != nil {
+		t.Fatalf("review place %s learning printed %q, %v", page.Key, out, err)
+	}
+	p.run(t, deliver.Handler(deliver.LearningResources, openDeliverers(t.Context(), cfg, p.provider.URL, quiet)[deliver.LearningResources]))
+	if sent := learning.sent(page.Key); len(sent) != 1 || sent[0] != (standInCreate{
+		Title: "Bloom filters in Go", ResourceType: "article", URL: "https://example.com/bloom-filters", SourceKey: page.Key,
+	}) {
+		t.Errorf("learning sent %+v, want the fetched page as one article resource by its link, with no file", sent)
 	}
 
 	place("suggestvid1", route.ChoiceSuggestion)

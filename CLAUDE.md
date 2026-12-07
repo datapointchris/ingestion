@@ -258,10 +258,12 @@ Docling, and the newest done parse otherwise.
   copy. The `deliveries` row is that guard. It keeps the title, URL and source time that the item
   had when the delivery was first queued, and every attempt sends those, so a retry repeats the
   first request.
-- **A deliverer that writes an item by its file reads its root in serve.** Its registration sets
-  `FilePath`, and serve reads `root` from its `[deliver.<name>]` table, as one of `[serve.homes]`.
-  It takes only an item with a live home below that root. The `deliveries` row keeps that home's
-  path beside the title, because serve alone holds the homes and a worker reads none.
+- **A deliverer that writes an item by its file reads its root in serve.** Its registration's
+  `FilePath` names the items it writes by file, as learning names a PDF. serve reads `root` from
+  its `[deliver.<name>]` table, as one of `[serve.homes]`. The deliverer takes such an item only
+  with a live home below that root, and writes every other item by its link. The `deliveries` row
+  keeps that home's path beside the title, because serve alone holds the homes and a worker reads
+  none.
 - **A book's chapter is delivered only once its book's delivery has settled.** The chapter is
   written as part of its book's record, so it waits until a record holds the book. Only a
   deliverer whose registration sets `Chapters` takes a chapter, and its `Takes` and `FilePath`

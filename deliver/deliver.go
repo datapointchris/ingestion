@@ -40,11 +40,11 @@ type Registration struct {
 	// can. The service asks it before queueing, so an item it cannot take
 	// waits with that reason rather than failing at the destination.
 	Takes func(store.Item) error
-	// FilePath says the deliverer writes an item by its file. It takes only
-	// an item with a live home below the root that serve's [deliver.<name>]
-	// table names, and each attempt sends that home's path as the delivery
-	// first kept it.
-	FilePath bool
+	// FilePath says which items the deliverer writes by their file, and is
+	// nil where it writes none so. It takes such an item only with a live home
+	// below the root that serve's [deliver.<name>] table names, and each
+	// attempt sends that home's path as the delivery first kept it.
+	FilePath func(store.Item) bool
 	// Chapters says the deliverer writes a book's chapter as part of its
 	// book's record. Its chapter's delivery waits for the book's to settle,
 	// and each attempt sends that record's id and the chapter's pages as the
@@ -98,6 +98,8 @@ type Item struct {
 	Zone  store.Zone
 	Title *string
 	URL   *string
+	// MediaType is the item's, as the claim read it.
+	MediaType string
 	// LandedTS is when the item first landed, as a store stamp.
 	LandedTS string
 	// SourceTS is when the item was made at its source, such as a Reddit
@@ -176,7 +178,7 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
 	}
 	o := h.deliverer.Deliver(itemflow.Join(ctx, task.FlowID, *task.ItemKey), Item{
-		Key: *task.ItemKey, Zone: task.Zone, Title: task.Title, URL: task.URL, LandedTS: task.LandedTS, SourceTS: task.SourceTS,
+		Key: *task.ItemKey, Zone: task.Zone, Title: task.Title, URL: task.URL, MediaType: task.MediaType, LandedTS: task.LandedTS, SourceTS: task.SourceTS,
 		Path: task.Path, Chapter: task.Chapter, Playlist: task.Playlist, Attempt: task.Attempts,
 	})
 	delivery := &server.ReportDelivery{Outcome: o.Outcome, DestinationID: o.DestinationID, Error: o.Error}

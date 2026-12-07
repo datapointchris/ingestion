@@ -22,8 +22,8 @@ import (
 // learning, through learning's POST /api/v1/resources with the item's key as
 // the resource's source_key and its file's path as the resource's file_path.
 // It creates each book's chapter there too, as a chapter resource part of its
-// book's resource, with its pages, and each video as a video resource by its
-// link.
+// book's resource, with its pages, each video as a video resource by its
+// link, and every other item with a web link as an article by its link.
 const LearningResources = route.LearningDeliverer
 
 // LearningResourcesScopes is what the learning client asks its token for: the
@@ -32,7 +32,7 @@ var LearningResourcesScopes = []string{"learning.resources.write"}
 
 func init() {
 	Register(Registration{
-		Name: LearningResources, Scopes: LearningResourcesScopes, Takes: learningTakes, FilePath: true, Chapters: true,
+		Name: LearningResources, Scopes: LearningResourcesScopes, Takes: learningTakes, FilePath: isPDF, Chapters: true,
 		Open: NewLearningResources,
 	})
 }
@@ -41,21 +41,20 @@ func init() {
 // book, whose copy is a PDF.
 const pdfMediaType = "application/pdf"
 
-var errNotTaken = errors.New("learning holds a book as its PDF copy and a video by its link, and the item is neither")
+var errNotTaken = errors.New("learning holds a PDF as a book, and any other item by its web link, and the item is no PDF and has no web link")
 
-// learningTakes takes a PDF, which it writes as a book, and a video with a
-// web link and no bytes, which it writes as a video resource. A video is a
-// media type under video/, or one whose subtype names a video, as a YouTube
-// video's does.
+// learningTakes takes a PDF, which it writes as a book by its file, and any
+// other item with a web link, which it writes by that link: a video as a
+// video resource and anything else as an article.
 func learningTakes(item store.Item) error {
-	switch {
-	case item.MediaType == pdfMediaType:
-		return nil
-	case isVideo(item.MediaType) && item.BlobSHA256 == nil && webLink(item.URL) != "":
+	if isPDF(item) || webLink(item.URL) != "" {
 		return nil
 	}
 	return errNotTaken
 }
+
+// isPDF says learning writes item by its file, as a book.
+func isPDF(item store.Item) bool { return item.MediaType == pdfMediaType }
 
 func isVideo(mediaType string) bool {
 	kind, subtype, _ := strings.Cut(mediaType, "/")
@@ -117,14 +116,20 @@ func bookResource(item Item) (learningResource, error) {
 	return learningResource{Title: title, ResourceType: "book", BookCopy: "pdf", FilePath: *item.Path, SourceKey: item.Key}, nil
 }
 
-// videoResource is the create of the video at the item's link, titled as the
-// item is, else by its link.
-func videoResource(item Item) (learningResource, error) {
+// linkResource is the create of the resource of type kind at the item's link,
+// titled as the item is, else by its link. A video is a media type under
+// video/, or one whose subtype names a video, as a YouTube video's does, and
+// every other item is an article.
+func linkResource(item Item) (learningResource, error) {
+	kind := "article"
+	if isVideo(item.MediaType) {
+		kind = "video"
+	}
 	link := webLink(item.URL)
 	if link == "" {
-		return learningResource{}, errors.New("the delivery holds no web link, which a learning video needs")
+		return learningResource{}, fmt.Errorf("the delivery holds no web link, which a learning %s needs", kind)
 	}
-	return learningResource{Title: cmp.Or(learningTitle(item.Title), link), ResourceType: "video", URL: link, SourceKey: item.Key}, nil
+	return learningResource{Title: cmp.Or(learningTitle(item.Title), link), ResourceType: kind, URL: link, SourceKey: item.Key}, nil
 }
 
 // learningTitle is title as the destination stores it, which holds no NUL,
@@ -188,7 +193,7 @@ type learningHolder struct {
 
 // Deliver creates item as a book whose pdf copy is the file at its path,
 // where it is a book's chapter as a chapter part of its book's resource, and
-// where it holds no path as a video by its link.
+// where it holds no path as a video or an article by its link.
 // learning answers 201 for a new resource. It answers 200 for a resource it
 // already held: one under no key that held exactly the path and took the key,
 // adopted, or one that the key already names. Either is delivered-to-existing.
@@ -202,8 +207,8 @@ func (l learningResources) Deliver(ctx context.Context, item Item) Outcome {
 	switch {
 	case item.Chapter != nil:
 		create = chapterResource
-	case item.Path == nil && item.URL != nil:
-		create = videoResource
+	case item.Path == nil:
+		create = linkResource
 	}
 	resource, err := create(item)
 	if err != nil {

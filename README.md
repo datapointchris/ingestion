@@ -169,10 +169,11 @@ client_id = "life-svc-ingestion"
 # token_command = ["my-token-helper", "life"]  # in place of client_id
 # issuer = "..."  # the OIDC provider that signs life's tokens, if not the one above
 
-# This one creates each PDF book, and each video, as a resource in learning, as
-# a client that holds the scope learning.resources.write. It writes a book by
-# its file, so serve reads root too: the [serve.homes] root that each book's
-# path is below.
+# This one creates each PDF book as a resource in learning, and each other item
+# with a web link by that link: a video as a video, and a page as an article. It
+# calls learning as a client that holds the scope learning.resources.write. It
+# writes a book by its file, so serve reads root too: the [serve.homes] root
+# that each book's path is below.
 [deliver.learning-resources]
 api = "https://learning.example.com"
 client_id = "learning-svc-ingestion"

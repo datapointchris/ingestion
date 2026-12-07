@@ -9,17 +9,19 @@ import (
 
 // Writes is what one deliverer can write. Takes answers why it cannot write
 // an item, and nil where it can, and a nil Takes writes every item. FilePath
-// says it writes an item that holds bytes by its file: it takes such an item
-// only with a live home below the root that SetDelivererRoot names, and its
-// delivery keeps that home's path. An item that holds no bytes, such as a
-// video, reads no home, and Takes alone decides it. Chapters says it writes a
-// book's chapter as part of its book's record, so a chapter waits for its
-// book's delivery and keeps that record's id. Takes and FilePath read no
-// chapter, which holds no bytes or home. Playlist says it adds an item to the
-// playlist that a person's sort picked, and refuses a delivery without one.
+// says which items that hold bytes it writes by their file, such as a PDF: it
+// takes such an item only with a live home below the root that
+// SetDelivererRoot names, and its delivery keeps that home's path. A nil
+// FilePath writes no item by its file. An item that holds no bytes, such as a
+// video, or that FilePath does not name, such as a web page, reads no home,
+// and Takes alone decides it. Chapters says it writes a book's chapter as
+// part of its book's record, so a chapter waits for its book's delivery and
+// keeps that record's id. Takes and FilePath read no chapter, which holds no
+// bytes or home. Playlist says it adds an item to the playlist that a
+// person's sort picked, and refuses a delivery without one.
 type Writes struct {
 	Takes    func(store.Item) error
-	FilePath bool
+	FilePath func(store.Item) bool
 	Chapters bool
 	Playlist bool
 }
@@ -62,19 +64,19 @@ func SetDelivererRoot(name, root string) error {
 	switch {
 	case !ok:
 		return fmt.Errorf("[deliver.%s] names a root, and %s is no deliverer this build registers", name, name)
-	case !d.FilePath:
+	case d.FilePath == nil:
 		return fmt.Errorf("[deliver.%s] names a root, and %s writes no file path", name, name)
 	}
 	delivererRoots[name] = root
 	return nil
 }
 
-// FilePath is the path at which the deliverer called name writes an item
-// whose homes are homes: the first live one found below the deliverer's root.
-// It is nil for a deliverer that writes no file path. Its error says why the
-// deliverer cannot take the item.
-func FilePath(name string, homes []store.Home) (*string, error) {
-	if d, ok := deliverers[name]; !ok || !d.FilePath {
+// FilePath is the path at which the deliverer called name writes item, whose
+// homes are homes: the first live one found below the deliverer's root. It is
+// nil where the deliverer writes no file path, or writes item by something
+// else. Its error says why the deliverer cannot take the item.
+func FilePath(name string, item store.Item, homes []store.Home) (*string, error) {
+	if d, ok := deliverers[name]; !ok || d.FilePath == nil || !d.FilePath(item) {
 		return nil, nil
 	}
 	root, ok := delivererRoots[name]
@@ -172,7 +174,7 @@ func (s Set) DeliveryTo(side store.Decision, item store.Item, homes []store.Home
 			err = errNoChapters
 		case !item.PlacedThroughParent():
 			if err = w.Takes(item); err == nil && item.BlobSHA256 != nil {
-				_, err = FilePath(d.Deliverer, homes)
+				_, err = FilePath(d.Deliverer, item, homes)
 			}
 		}
 		if err != nil {

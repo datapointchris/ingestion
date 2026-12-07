@@ -850,7 +850,7 @@ func Due(ctx context.Context, r DueReader, set connectors.Set, item store.Item, 
 		}
 		due.BookDestinationID, due.Undelivered = bookRecord(due.Destination, side, book)
 	case item.BlobSHA256 != nil:
-		if due.Path, err = connectors.FilePath(due.Destination.Deliverer, homes); err != nil {
+		if due.Path, err = connectors.FilePath(due.Destination.Deliverer, item, homes); err != nil {
 			return DueDelivery{}, false, err
 		}
 	}
