@@ -46,8 +46,9 @@ const (
 	// where config names neither.
 	DefaultModel  = "haiku"
 	DefaultEffort = "medium"
-	// textRunes bounds the item's text that the prompt quotes.
-	textRunes = 100_000
+	// textRunes bounds the item's text that the prompt quotes. A week of
+	// Claude Code's release notes alone runs past 130,000 characters.
+	textRunes = 200_000
 )
 
 // Answer is the model's answer, as prompts/model-read/answer.schema.json

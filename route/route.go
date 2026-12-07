@@ -318,12 +318,16 @@ func holds(m connectors.Match, s store.Sighting) bool {
 // Read is the read gate's decision on an item placed on side: the read rule of
 // the first connector that sighted it and declares one, else side's default.
 // A model read takes side's lens, and carries note, the questions and why the
-// item was saved, where a person wrote one.
+// item was saved, where a person wrote one. Where none did, it carries that
+// connector's read_note.
 func Read(set connectors.Set, sightings []store.Sighting, side string, note *string) store.Decision {
 	d := store.Decision{Gate: store.GateRead, Verdict: sideDefaults[side], DecidedBy: byRule(side + "-default"), Cause: CauseSideDefault}
 	for _, s := range sightings {
 		if c, ok := set.Connector(s.Connector); ok && c.ReadRule != "" {
 			d.Verdict, d.DecidedBy, d.Cause = c.ReadRule, byRule(c.Name), CauseConnector
+			if store.NoteDigest(note) == nil && c.ReadNote != "" {
+				note = &c.ReadNote
+			}
 			break
 		}
 	}

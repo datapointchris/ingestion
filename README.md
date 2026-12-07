@@ -346,6 +346,7 @@ for an editor to check against. A connector names these:
 | `zone` | who wrote what it carries: `outside` for an outsider, `owner` for the owner's own words |
 | `tags` | the tags every item it lands carries |
 | `read_rule` | optional: `as-is` or `model`, in place of the side's default |
+| `read_note` | optional, with `read_rule: model`: the note that each model read of its items answers, so no model drafts one |
 | `schedule` | a poll's or a folder's cron expression, a descriptor such as `@hourly`, or `@every 6h`, read in UTC unless it opens `CRON_TZ=<zone>`. A poll may say `once` instead |
 | `after_landing` | optional, for a poll: `delete` removes each item it lands from its source, through the deleter that its source registers |
 | `person_sorts` | optional: `true` leaves the side of what it lands to a person, with the quality gate's guess shown beside it |
@@ -801,66 +802,66 @@ claims `poll:freshrss`.
   tables. Each paragraph, heading, list item and table row is one unit. When trafilatura finds no
   main text, the parse fails and the item waits in review.
 
-### An anthropic connector lands Claude Code's releases and docs changes by the week, and each new post
+### An anthropic connector lands one item a week: Claude Code's releases, new posts and new docs pages
 
 The `anthropic` source reads the indexes that Anthropic publishes for machines. It GETs each
 through the same door as a FreshRSS entry's page, so it holds no credential. The worker runs it
-with no `[source.anthropic]` table, and claims `poll:anthropic`. A connector names its index in
+with no `[source.anthropic]` table, and claims `poll:anthropic`. A connector takes no
 `source_parameters`:
 
-```yaml
-source_parameters:
-  index: releases # or docs, or posts
-```
-
-| `index` | Reads | Lands |
-| --- | --- | --- |
-| `releases` | Claude Code's GitHub release feed and its `CHANGELOG.md` | one `text/markdown` item for each ISO week that held a release, keyed `week/claude-code-releases-<week>` |
-| `docs` | each docs site's `llms-full.txt`: Claude Code's and the Claude Developer Platform's | one `text/markdown` item per site for each week that changed a page, keyed `week/claude-code-docs-<week>` or `week/claude-platform-docs-<week>` |
-| `posts` | the sitemaps of anthropic.com and claude.com | one `text/html` item per new post, keyed by its canonical URL's `url/<hash>` |
+| Index | What the week's item takes from it |
+| --- | --- |
+| Claude Code's GitHub release feed and its `CHANGELOG.md` | each release's notes |
+| the sitemaps of anthropic.com and claude.com | each new post's main text, from 1,500 to 12,000 characters |
+| each docs site's `llms-full.txt`: Claude Code's and the Claude Developer Platform's | each new page's opening, from 500 to 3,000 characters, and a count of the pages that changed |
 
 `anthropic/releases.go`, `anthropic/docs.go` and `anthropic/posts.go` hold each URL that the
-source reads, and the sections that count as posts. The set refuses any other key, an index other
-than these three, a connector that runs `once`, and a zone other than `outside`.
+source reads, and the sections that count as posts. The set refuses any `source_parameters`, a
+connector that runs `once`, and a zone other than `outside`.
 
-- **Each connector's first poll records its whole index and lands nothing.** No release, page or
-  post from before it ever lands. When a later build adds a site, the site's first read lands
-  nothing too. When a first read finds an empty index, the poll records nothing and reads it again
-  next time.
-- **A week's item lands on the first poll after the ISO week ends.** A week is read in UTC and
-  opens on Monday, so `2026-W48` runs from 23 to 29 November 2026. A week with nothing new lands
-  nothing.
-- **A releases item holds the notes of each release made in its week**, oldest first, each under
-  its version. The feed names each release and the time it was made. Each daily poll records the
-  new ones. Once the week ends, the poll reads the changelog. The changelog holds every release's
-  notes, so no release's notes depend on how long the feed keeps it. When the changelog holds no
-  notes of a release, the item names it without notes, and the sighting's `releases_lost` lists
-  it. When the feed's oldest entry is newer than every release that a poll read, the poll warns
-  that a release between them may never land.
-- **A docs item holds each new or changed page whole, smallest first.** So when a reader quotes
-  the item up to a bound, as the model read does, it reads the most pages whole. The poll splits
-  each site's `llms-full.txt` into pages. A page opens at a `# ` title with a `Source:` line under
-  it, or at front matter whose `url:` names it. The page ends before any headings that the index
-  writes ahead of the next page, and the last page ends before the index's footer. The cursor
-  keeps the first 8 bytes of the SHA-256 of each page's URL and of its text. When a page leaves the
-  index, nothing lands. Nothing lands either when it returns unchanged.
-- **The Claude Code docs item leaves out the site's changelog page.** That page changes with every
-  release and runs past a megabyte. The `releases` item already holds the same notes from
-  `CHANGELOG.md`.
-- **A docs poll reads a site once a week**, on the first poll after the site's week has ended. The
-  item compares the pages with the read before it. Where a week's read was missed, the item of the
-  week that ended last holds every change since the read in its `since` week.
+- **The first poll records every index and lands nothing.** No release, page or post from before
+  it ever lands. When a later build adds a site, the site's first read lands nothing too. When a
+  first read finds an empty index, the poll records nothing and reads it again next time.
+- **A week's item lands on the first poll after the ISO week ends**, keyed `week/anthropic-<week>`
+  and titled `Anthropic, <week>`. A week is read in UTC and opens on Monday, so `2026-W48` runs
+  from 23 to 29 November 2026. A week with no release, post or new page lands nothing. Where
+  weeks were missed, the item holds every week since the last item, as `since` names it.
+- **The item quotes its posts, then its new docs pages, then its releases**, each under a heading.
+  A `text/markdown` parse reads one unit per heading. The item aims at 190,000 characters, under
+  the 200,000 that the model read quotes. The releases' notes go whole, and a week of them can
+  pass 130,000 characters. The posts share two thirds of what is left, and the new pages share the
+  rest. So a week of fifteen posts quotes each one's opening, and a quiet week quotes more of
+  each. When a week runs past the model read's bound, the cut falls in the last release's notes.
+- **Each daily poll reads the release feed**, because the feed holds only its newest releases. It
+  records each new release under the week it was made. Once the week ends, the poll reads the
+  changelog. The changelog holds every release's notes, so no release's notes depend on how long
+  the feed keeps it. When the changelog holds no notes of a release, the item names it without
+  notes, and the sighting's `releases_lost` lists it. When the feed's oldest entry is newer than
+  every release that a poll read, the poll warns that a release between them may never land.
 - **A post is a URL one segment below a section, such as anthropic.com's `/news/<slug>`, that no
-  poll read before.** Every other URL lands nothing, such as a listing, a customer story, a page in
-  another language or a guide's chapter. Each guide lands once, as its own page. That page links
-  each chapter. A sitemap's dates are not read, because a site stamps pages that nobody changed.
-  The post lands with no bytes, as a pushed link does, so its `article-trafilatura` parse GETs the
-  page and keeps it.
-- **When a site's index refuses the GET, the poll warns.** The site then waits for the next poll.
-  The poll fails only where every site that it read refused.
-- **Each sighting names its `index` and its `site`.** The site is the item's channel. A week's
-  item adds `week`. A releases item adds `releases`, the versions that it holds. A docs item adds
-  `since`, `pages_new` and `pages_changed`. A post adds its `section`, such as `news`.
+  poll read before.** Every other URL counts as none, such as a listing, a customer story, a page
+  in another language or a guide's chapter. Each guide counts once, as its own page. That page
+  links each chapter. A sitemap's dates are not read, because a site stamps pages that nobody
+  changed. The poll GETs each new post's page and reads its main text with
+  `article-trafilatura`. When the page refuses the GET, or holds no main text, the item names the
+  post by its URL with the reason.
+- **A docs page counts as new when its URL is new to its site's index.** The poll splits each
+  site's `llms-full.txt` into pages. A page opens at a `# ` title with a `Source:` line under it,
+  or at front matter whose `url:` names it. The page ends before any headings that the index
+  writes ahead of the next page, and the last page ends before the index's footer. The cursor
+  keeps the first 8 bytes of the SHA-256 of each page's URL and of its text. When a page's text
+  changes, the poll counts it. The item leaves that change out. The poll counts nothing when a
+  page leaves the index, or when it returns unchanged.
+- **The poll leaves out the Claude Code site's changelog page.** That page changes with every
+  release and runs past a megabyte. The item already holds the same notes from `CHANGELOG.md`.
+- **When a read that the week's item needs is refused, the poll warns.** It keeps the releases
+  that it read, and the week's item waits for the next poll.
+- **Each sighting names its `site` as `anthropic.com`.** The site is the item's channel. The
+  sighting adds `week`, `since`, `releases`, the versions that the item holds, `posts`,
+  `pages_new` and `pages_changed`.
+- **When the connector declares `read_rule: model` and a `read_note`, a model reads each week
+  under that note.** No model drafts a note for the item, so it never waits in review as
+  `note-unclear`.
 
 ### A video parses from its captions, or Whisper transcribes its audio
 
@@ -1364,8 +1365,9 @@ before any side decision, the item waits neither on a side nor in review. Its ph
 `failed` until `items replay --stage scan` scans it.
 
 Where the item lands on a side, the read gate chooses how it is read: as is, or by a model under
-the side's lens. The first connector that sighted it and declares a `read_rule` decides.
-Otherwise a personal item is read as is, and a fleet item by a model.
+the side's lens. The first connector that sighted it and declares a `read_rule` decides, with
+its `read_note` as the read's note where a person wrote none. Otherwise a personal item is read
+as is, and a fleet item by a model.
 
 Each decision is appended to the item's records with who decided it: `tag`, `rule:<name>`,
 `model:<run>`, `person:<login>`, or `gate` where the rungs ran out. `items show` prints them.
@@ -1799,6 +1801,9 @@ how it bears on the owner's current work, a summary, a one-line idea and a confi
   heading.
 - **A person's note skips the draft.** A placement with `--note` queues no `note` task, and
   withdraws one that has not run.
+- **A connector's `read_note` skips it too.** When the connector's `read_rule` decides a model
+  read, the read takes the `read_note` as the owner's note. A person's own note still replaces
+  it.
 
 ```toml
 [note]

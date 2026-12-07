@@ -15,7 +15,6 @@ import (
 
 	"github.com/datapointchris/ingestion/anthropic"
 	"github.com/datapointchris/ingestion/extract"
-	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/polling"
 	"github.com/datapointchris/ingestion/publicweb"
 	"github.com/datapointchris/ingestion/store"
@@ -137,12 +136,15 @@ func (s *standInAnthropic) addPost(sitemap, link string) {
 	s.bodies[sitemap] = strings.Replace(s.bodies[sitemap], "</urlset>", "<url>\n<loc>"+link+"</loc>\n</url>\n</urlset>", 1)
 }
 
-// newAnthropicPipeline is a pipeline under the three anthropic connectors,
-// polled daily. Its parse of a page runs a stand-in for article-trafilatura
-// that writes one unit for each line that holds a paragraph, and fetches the
-// page of an item that holds no bytes. Its parse of markdown runs
-// markdown-sections itself.
-func newAnthropicPipeline(t *testing.T) (*pipeline, *extract.Registry) {
+// weeklyNote is the anthropic connector's read_note in the tests.
+const weeklyNote = "Which of these updates bear on how the software is built or run, and what would each change?"
+
+// newAnthropicPipeline is a pipeline under one anthropic connector, polled
+// daily, tagged to a fleet destination and read by a model under its
+// read_note. Its stand-in for article-trafilatura writes one unit for each
+// line that holds a paragraph. Its parse of markdown runs markdown-sections
+// itself.
+func newAnthropicPipeline(t *testing.T) (*pipeline, *extract.Registry, extract.Extractor) {
 	t.Helper()
 	dir := t.TempDir()
 	program := filepath.Join(dir, "article-trafilatura")
@@ -151,8 +153,7 @@ func newAnthropicPipeline(t *testing.T) (*pipeline, *extract.Registry) {
 		t.Fatal(err)
 	}
 	article := extract.Program(extract.ArticleTrafilatura.Name, extract.ArticleTrafilatura.Version, extract.MediaTypeHTML, program)
-	article.FetchesPage = true
-	extractors, err := extract.NewRegistry(article, extract.MarkdownSections)
+	extractors, err := extract.NewRegistry(extract.MarkdownSections)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,43 +161,42 @@ func newAnthropicPipeline(t *testing.T) (*pipeline, *extract.Registry) {
 	if err := os.MkdirAll(filepath.Join(dir, "set", "connectors"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, index := range []string{anthropic.IndexReleases, anthropic.IndexDocs, anthropic.IndexPosts} {
-		declaration := fmt.Sprintf("name: anthropic-%s\nmode: poll\nsource: anthropic\nzone: outside\nschedule: \"@daily\"\n"+
-			"source_parameters:\n  index: %s\n", index, index)
-		if err := os.WriteFile(filepath.Join(dir, "set", "connectors", "anthropic-"+index+".yml"), []byte(declaration), 0o600); err != nil {
+	for file, body := range map[string]string{
+		filepath.Join("connectors", "anthropic-weekly.yml"): "name: anthropic-weekly\nmode: poll\nsource: anthropic\nzone: outside\n" +
+			"schedule: \"@daily\"\ntags: [fleet-relate]\nread_rule: model\nread_note: \"" + weeklyNote + "\"\n",
+		"destinations.yml": "destinations:\n  - name: fleet-inbox\n    side: fleet\n    tags: [fleet-relate]\n    default_for_side: true\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "set", file), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	p.apply(t, filepath.Join(dir, "set"))
-	return p, extractors
+	return p, extractors, article
 }
 
-// Each anthropic connector's first poll records its index and lands nothing.
-// A release made after it waits until its ISO week ends, and the first poll
-// after lands one item for the week, holding that release's notes from the
-// changelog. A docs page that changes joins its site's item of the week,
-// whole, and a page that leaves the index lands nothing. So does a change to
-// the platform index's footer or to a nav heading between its pages. Each
-// week's item parses into one unit per heading, and a shell comment in a
-// code block opens none. A new URL under anthropic.com's /news/ lands at
-// once, under its canonical URL's key, and its parse GETs the page. A new
-// claude.com guide lands once, and neither its chapter nor a /marketplace/
-// URL lands. A poll with nothing new lands nothing.
-func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAndEachNewPost(t *testing.T) {
+// An anthropic connector's first poll records every index and lands nothing.
+// Through the week, a release, a news post, a guide, a new docs page and a
+// changed one land nothing. The first poll after the week ends lands one
+// item for the week. It holds the release's notes from the changelog, each
+// new post's main text and the new page's opening. It counts the changed
+// pages and leaves their text out, and a release made after the week waits.
+// A change to the platform index's footer or to a nav heading between its
+// pages is no change. Neither a guide's chapter nor a /marketplace/ URL is a
+// post. The item parses into one unit per heading, and a shell comment in a
+// code block opens none. The connector's tag places the item on the fleet
+// side, and its read takes the connector's read_note, so no model drafts a
+// note. A poll with nothing new lands nothing.
+func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAsOneItem(t *testing.T) {
 	stand := newStandInAnthropic(t)
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
-	p, extractors := newAnthropicPipeline(t)
+	p, extractors, article := newAnthropicPipeline(t)
 	poll := &recording{Handler: polling.Handler(anthropic.Source,
-		anthropic.NewPoller(stand.reader(), extract.Builtin(), func() time.Time { return now }), p.worker, quiet)}
-	pollAll := func() []string {
+		anthropic.NewPoller(stand.reader(), anthropic.ArticleText(article), func() time.Time { return now }), p.worker, quiet)}
+	pollOnce := func() []string {
 		t.Helper()
-		keys := []string{}
-		for _, index := range []string{anthropic.IndexReleases, anthropic.IndexDocs, anthropic.IndexPosts} {
-			p.runConnector(t, "anthropic-"+index)
-			p.run(t, poll)
-			keys = append(keys, poll.landedKeys(t)...)
-		}
-		return keys
+		p.runConnector(t, "anthropic-weekly")
+		p.run(t, poll)
+		return poll.landedKeys(t)
 	}
 	if handlers := openSources(t.Context(), fileConfig{}, p.provider.URL, p.worker, quiet).handlers; !slices.ContainsFunc(handlers,
 		func(h worker.Handler) bool {
@@ -205,13 +205,15 @@ func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAndEachNewPost(t *
 		t.Error("a worker whose config holds no [source.anthropic] table holds no poll:anthropic handler")
 	}
 
-	if got := pollAll(); len(got) != 0 {
-		t.Fatalf("the first polls reported %v, want nothing", got)
+	if got := pollOnce(); len(got) != 0 {
+		t.Fatalf("the first poll reported %v, want nothing", got)
 	}
 
 	stand.addRelease(t, "v9.0.4", time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC))
 	stand.edit(t, anthropicCodeDocs, "Text of the second test page.", "Text of the second test page, changed.")
 	stand.edit(t, anthropicCodeDocs, "# Third test page\nSource: https://code.claude.com/docs/en/third-test-page\n\nText of the third test page.\n\n", "")
+	stand.edit(t, anthropicCodeDocs, "# Changelog\n", "# Fourth test page\nSource: https://code.claude.com/docs/en/fourth-test-page\n\n"+
+		"Text of the fourth test page.\n\n```bash\n# a shell comment, which opens no section\necho test\n```\n\n# Changelog\n")
 	stand.edit(t, anthropicCodeDocs, "Text of the stand-in changelog.", "Text of the stand-in changelog, changed.")
 	stand.edit(t, anthropicPlatformDocs, "Text of the second platform page,", "Changed text of the second platform page,")
 	stand.edit(t, anthropicPlatformDocs, "Last generated: 2026-11-25T00:00:00.000Z", "Last generated: 2026-11-26T00:00:00.000Z")
@@ -223,59 +225,74 @@ func TestAnAnthropicPollRecordsEachIndexThenLandsEachEndedWeekAndEachNewPost(t *
 	stand.addPost(anthropicClaudePosts, guide)
 	stand.addPost(anthropicClaudePosts, guide+"/first-chapter")
 	stand.addPost(anthropicClaudePosts, listing)
-	newsKey, _ := itemkey.FromURL(news)
-	guideKey, _ := itemkey.FromURL(guide)
 	now = time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
-	if got := pollAll(); !slices.Equal(got, []string{newsKey, guideKey}) {
-		t.Fatalf("the polls before the week ends reported %v, want the new post and the new guide alone", got)
+	if got := pollOnce(); len(got) != 0 {
+		t.Fatalf("the poll before the week ends reported %v, want nothing", got)
 	}
 
 	now = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	stand.addRelease(t, "v9.0.5", time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC))
-	releases, codeDocs, platformDocs := "week/claude-code-releases-2026-W48", "week/claude-code-docs-2026-W48", "week/claude-platform-docs-2026-W48"
-	if got := pollAll(); !slices.Equal(got, []string{releases, codeDocs, platformDocs}) {
-		t.Fatalf("the polls after the week ends reported %v, want its releases' item and each site's docs item", got)
+	key := "week/anthropic-2026-W48"
+	if got := pollOnce(); !slices.Equal(got, []string{key}) {
+		t.Fatalf("the poll after the week ends reported %v, want the week's one item", got)
 	}
-	week := p.item(t, releases)
-	notes := p.blobText(t, week.Item.BlobSHA256)
-	if week.Item.MediaType != extract.MediaTypeMarkdown || week.Item.Zone != store.Outside || week.Sightings[0].Fields[anthropic.FieldReleases] != "v9.0.4" ||
-		!strings.Contains(notes, "- Stand-in change of v9.0.4") || strings.Contains(notes, "v9.0.3") || strings.Contains(notes, "v9.0.5") {
-		t.Errorf("the week's releases item is %s holding %q, want v9.0.4's notes alone", jsonOf(week), notes)
+	week := p.item(t, key)
+	text := p.blobText(t, week.Item.BlobSHA256)
+	fields := week.Sightings[0].Fields
+	if week.Item.MediaType != extract.MediaTypeMarkdown || week.Item.Zone != store.Outside || week.Item.Title == nil || *week.Item.Title != "Anthropic, 2026-W48" ||
+		fields[anthropic.FieldReleases] != "v9.0.4" || fields[anthropic.FieldPosts] != "2" || fields[anthropic.FieldPagesNew] != "1" ||
+		fields[anthropic.FieldPagesChanged] != "2" || fields[anthropic.FieldSince] != "2026-W48" {
+		t.Errorf("the week's item is %s, want the release, two posts, one new page and two changed pages of 2026-W48", jsonOf(week))
 	}
-	docs := p.item(t, codeDocs)
-	text := p.blobText(t, docs.Item.BlobSHA256)
-	if docs.Item.MediaType != extract.MediaTypeMarkdown || docs.Sightings[0].Fields[anthropic.FieldPagesChanged] != "1" ||
-		docs.Sightings[0].Fields[anthropic.FieldPagesNew] != "0" || !strings.Contains(text, "Text of the second test page, changed.") ||
-		strings.Contains(text, "third test page") || strings.Contains(text, "first test page") || strings.Contains(text, "changelog") {
-		t.Errorf("the week's docs item is %s holding %q, want the changed page alone, with the changelog passed over", jsonOf(docs), text)
-	}
-
-	if n := p.run(t, extractors.Handlers(p.worker, stand.reader(), quiet)...); n != 5 {
-		t.Fatalf("ran %d parses, want one for each landed item", n)
-	}
-	for key, want := range map[string][]string{
-		releases:     {"Claude Code releases, 2026-W48", "v9.0.4"},
-		codeDocs:     {"Claude Code docs: 1 page new or changed in 2026-W48", "Second test page", "A section of the second page"},
-		platformDocs: {"Claude Developer Platform docs: 1 page new or changed in 2026-W48", "Second platform page", "A section of the second platform page"},
+	for _, want := range []string{
+		"- Stand-in change of v9.0.4", "Page text of /news/second-test-post.",
+		"Page text of /resources/guides/second-test-guide.", "Text of the fourth test page.", "2 docs pages changed too",
 	} {
-		var labels []string
-		for _, u := range p.readParse(t, key, "").Units {
-			labels = append(labels, *u.Label)
-		}
-		if !slices.Equal(labels, want) {
-			t.Errorf("%s parsed into units labeled %q, want one per heading: %q", key, labels, want)
+		if !strings.Contains(text, want) {
+			t.Errorf("the week's item holds no %q: %s", want, text)
 		}
 	}
-	post := p.item(t, newsKey)
-	if parse := p.readParse(t, newsKey, ""); len(parse.Units) != 1 || parse.Units[0].Text != "Page text of /news/second-test-post." ||
-		*post.Item.URL != news || post.Item.Title == nil || post.Item.Zone != store.Outside || post.Sightings[0].Fields[anthropic.FieldSection] != "news" {
-		t.Errorf("the new post is %s and parsed as %s, want its page's one paragraph and title", jsonOf(post), jsonOf(parse))
-	}
-	if n := p.count(t, `SELECT count(*) FROM items WHERE url = ?`, listing); n != 0 {
-		t.Errorf("the new marketplace listing landed %d items, want none", n)
+	for _, unwanted := range []string{
+		"v9.0.3", "v9.0.5", "second test page, changed", "Changed text of the second platform page",
+		"stand-in changelog", "first-chapter", "another-listing",
+	} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("the week's item holds %q: %s", unwanted, text)
+		}
 	}
 
-	if got := pollAll(); len(got) != 0 {
-		t.Errorf("the polls with nothing new reported %v, want nothing", got)
+	if n := p.run(t, extractors.Handlers(p.worker, stand.reader(), quiet)...); n != 1 {
+		t.Fatalf("ran %d parses, want the week's one", n)
+	}
+	var labels []string
+	for _, u := range p.readParse(t, key, "").Units {
+		labels = append(labels, *u.Label)
+	}
+	if want := []string{
+		"Anthropic, 2026-W48", "Posts", "Test post /news/second-test-post", "Test post /resources/guides/second-test-guide",
+		"New docs pages", "Fourth test page", "Claude Code releases", "v9.0.4",
+	}; !slices.Equal(labels, want) {
+		t.Errorf("the week's item parsed into units labeled %q, want one per heading: %q", labels, want)
+	}
+
+	if n := p.scanFindingNothing(t); n != 1 {
+		t.Fatalf("ran %d scans, want the week's one", n)
+	}
+	_, side, read := p.decisions(t, key)
+	if side.Verdict != "fleet" || side.Cause != "tags" || read.Verdict != "model" || read.Note == nil || *read.Note != weeklyNote {
+		t.Errorf("the week's item is placed %s and read %s, want the fleet side by its tag and a model read of the connector's note", jsonOf(side), jsonOf(read))
+	}
+	var stages []string
+	for _, task := range p.tasks(t) {
+		if task.ItemKey != nil && *task.ItemKey == key {
+			stages = append(stages, task.Stage)
+		}
+	}
+	if !slices.Contains(stages, store.StageModelRead) || slices.Contains(stages, store.StageNote) {
+		t.Errorf("the week's item queued %v, want a model read and no note", stages)
+	}
+
+	if got := pollOnce(); len(got) != 0 {
+		t.Errorf("the poll with nothing new reported %v, want nothing", got)
 	}
 }

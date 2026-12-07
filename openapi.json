@@ -245,6 +245,10 @@
           "read_rule": {
             "type": "string"
           },
+          "read_note": {
+            "type": "string",
+            "description": "ReadNote is the note that a model read of each item the connector\nlanded answers, where no person wrote one. The owner writes it, so no\nmodel drafts one."
+          },
           "root": {
             "type": "string",
             "description": "Root names the [serve.homes] root a folder connector reads, and Path\nthe directory below it."

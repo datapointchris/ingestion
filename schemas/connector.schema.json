@@ -17,6 +17,7 @@
     "tags": {"description": "The tags every item the connector lands carries on its sighting.", "type": "array", "items": {"$ref": "#/$defs/tag"}, "uniqueItems": true},
     "zone": {"description": "Who writes the content the connector carries, as its items' default: outside for an outsider, owner for the owner. Every mode but push names one. A push connector names none, because the route sets each item's zone by what the push carries: a link lands outside, and a memo as the owner's.", "enum": ["outside", "owner"]},
     "read_rule": {"description": "How an item the connector landed is read where no tag's rule decides: as-is, or a model read. Left out, the side's default decides.", "enum": ["as-is", "model"]},
+    "read_note": {"description": "The note that a model read of each item the connector landed answers: the questions to answer and why the items are kept. The owner writes it, so no model drafts a note for those items, and none waits in review as note-unclear. A person's own note on a placement takes its place. It needs read_rule model.", "type": "string", "minLength": 1},
     "root": {"description": "The [serve.homes] root a folder connector reads.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
     "path": {"description": "The directory below the root a folder connector reads, with forward slashes. Left out, it reads the whole root.", "type": "string"},
     "format": {"description": "The drop handler that splits a drop connector's file into items, by the name the build registers it under. Left out, a dropped file lands as one item.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
@@ -50,6 +51,10 @@
       "if": {"properties": {"mode": {"const": "push"}}},
       "then": {"properties": {"zone": false}},
       "else": {"required": ["zone"]}
+    },
+    {
+      "if": {"required": ["read_note"]},
+      "then": {"required": ["read_rule"], "properties": {"read_rule": {"const": "model"}}}
     }
   ],
   "$defs": {

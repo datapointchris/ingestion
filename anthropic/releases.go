@@ -10,10 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/polling"
-	"github.com/datapointchris/ingestion/server"
 )
 
 // The release feed, which names each release and when it was made, the
@@ -23,11 +21,6 @@ const (
 	releasesFeed      = "https://github.com/anthropics/claude-code/releases.atom"
 	releasesChangelog = "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md"
 	releasesPage      = "https://github.com/anthropics/claude-code/releases"
-	// releasesSite is the repository that publishes the releases.
-	releasesSite = "github.com/anthropics/claude-code"
-	// releasesSeries names a week of releases in its item's key.
-	releasesSeries = "claude-code-releases"
-	releasesTitle  = "Claude Code releases"
 )
 
 // feedTypes are the media types that a release feed may answer as, and
@@ -42,17 +35,16 @@ var (
 // feed can still hold.
 const readKept = 50
 
-// What a release poll counts, by the name its log line counts it under.
+// What a read of the release feed counts, by the name its log line counts it
+// under.
 const (
 	// countBaseline is a release that the first poll recorded.
 	countBaseline = "baseline"
 	// countNewRelease is a release that a poll read for the first time.
 	countNewRelease = "new_release"
-	// countWeekLanded is a week of releases whose item the poll reported.
-	countWeekLanded = "week_landed"
 )
 
-// releasesCursor is a releases connector's position.
+// releasesCursor is the releases' position.
 type releasesCursor struct {
 	// Open is the ISO week of the poll that wrote the cursor. Every earlier
 	// week that held a release has landed, so a release first read later
@@ -140,38 +132,34 @@ func changelogNotes(body []byte) map[string]string {
 	return out
 }
 
-// pollReleases reads the release feed. The first poll records each release
-// that it holds and lands nothing, and a first feed that holds none fails, so
-// that no baseline is empty. Each later poll records each new release under
-// its ISO week. Once a week has ended, the poll reads the changelog and lands
-// one item for the week, holding each of its releases' notes.
-func (p Poller) pollReleases(ctx context.Context, poll polling.Poll) polling.Outcome {
-	var was releasesCursor
-	held, err := readCursor(poll, &was)
-	if err != nil {
-		return failed(err)
-	}
+// readReleases reads the release feed and answers the releases' next
+// position. The first read, where held says that was holds none, records
+// each release that the feed holds. A first feed that holds none fails, so
+// that no baseline is empty. Each later read records each new release as
+// pending under its ISO week, until a week's item holds it. The feed holds
+// only its newest releases, so every poll reads it, whether or not a week
+// ended.
+func (p Poller) readReleases(ctx context.Context, was releasesCursor, held bool, now time.Time, out *polling.Outcome) (releasesCursor, error) {
 	body, err := p.read(ctx, releasesFeed, 0, feedTypes...)
 	if err != nil {
-		return failed(err)
+		return releasesCursor{}, err
 	}
-	now := p.now()
 	releases, err := parseReleases(body, now)
 	if err != nil {
-		return failed(err)
+		return releasesCursor{}, err
 	}
 	week := itemkey.ISOWeek(now)
 	if !held {
 		if len(releases) == 0 {
-			return failed(errors.New("the release feed holds no release, so the first poll records no baseline and waits for a feed that holds one"))
+			return releasesCursor{}, errors.New("the release feed holds no release, so the first poll records no baseline and waits for a feed that holds one")
 		}
 		position := releasesCursor{Open: week}
 		for _, r := range releases {
 			position.Read = append(position.Read, r.tag)
 		}
-		return withCursor(polling.Outcome{Counts: map[string]int{countBaseline: len(releases)}}, nil, position)
+		out.Counts[countBaseline] += len(releases)
+		return position, nil
 	}
-	out := polling.Outcome{Counts: map[string]int{}}
 	read := map[string]bool{}
 	for _, tag := range was.Read {
 		read[tag] = true
@@ -196,67 +184,17 @@ func (p Poller) pollReleases(ctx context.Context, poll polling.Poll) polling.Out
 		out.Counts[countNewRelease]++
 	}
 	position.Read = position.Read[max(0, len(position.Read)-readKept):]
-	ended := lastEnded(now)
-	var due []string
-	for _, pr := range position.Pending {
-		if pr.Week <= ended && !slices.Contains(due, pr.Week) {
-			due = append(due, pr.Week)
-		}
-	}
-	if len(due) == 0 {
-		return withCursor(out, poll.Cursor, position)
-	}
-	slices.Sort(due)
-	log, err := p.read(ctx, releasesChangelog, 0, changelogTypes...)
-	if err != nil {
-		out.Warnings = append(out.Warnings, fmt.Sprintf("%s, so the releases of %s wait for the next poll", err, strings.Join(due, ", ")))
-		return withCursor(out, poll.Cursor, position)
-	}
-	notes := changelogNotes(log)
-	for _, w := range due {
-		var made []pendingRelease
-		for _, pr := range position.Pending {
-			if pr.Week == w {
-				made = append(made, pr)
-			}
-		}
-		a, lost, err := keepReleaseWeek(ctx, poll.Keep, w, made, notes)
-		if err != nil {
-			return failed(err)
-		}
-		if len(lost) > 0 {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("the changelog holds no notes of %s, so the item of %s names them without their notes",
-				strings.Join(lost, ", "), w))
-		}
-		out.Arrivals = append(out.Arrivals, a)
-		out.Counts[countWeekLanded]++
-	}
-	position.Pending = slices.DeleteFunc(position.Pending, func(pr pendingRelease) bool { return pr.Week <= ended })
-	return withCursor(out, poll.Cursor, position)
+	return position, nil
 }
 
-// keepReleaseWeek keeps the item of week, which holds the notes of each
-// release made in it, oldest first, as the changelog holds them under the
-// release's version. It answers the item's arrival, and the tag of each
-// release whose notes the changelog does not hold, which the item names
-// without its notes.
-func keepReleaseWeek(ctx context.Context, keep func(context.Context, []byte, string) (string, error),
-	week string, made []pendingRelease, notes map[string]string,
-) (server.ReportArrival, []string, error) {
-	key, err := itemkey.FromWeek(releasesSeries, week)
-	if err != nil {
-		return server.ReportArrival{}, nil, err
-	}
-	title := fmt.Sprintf("%s, %s", releasesTitle, week)
-	var tags, lost []string
+// writeReleases writes the section of a week's item that holds the notes of
+// each release of made, oldest first, as the changelog holds them under the
+// release's version. It answers the tag of each release whose notes the
+// changelog does not hold, which the section names without notes.
+func writeReleases(b *strings.Builder, made []pendingRelease, notes map[string]string) (lost []string) {
+	fmt.Fprintf(b, "\n## Claude Code releases\n\nEach release's notes as %s holds them, oldest first.\n", releasesChangelog)
 	for _, pr := range made {
-		tags = append(tags, pr.Tag)
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n\n%d %s made in %s, oldest first: %s. Each one's notes are as %s holds them.\n",
-		title, len(made), plural(len(made), "release", "releases"), week, strings.Join(tags, ", "), releasesChangelog)
-	for _, pr := range made {
-		fmt.Fprintf(&b, "\n## %s\n\nReleased %s: %s/tag/%s\n\n", pr.Tag, pr.At, releasesPage, pr.Tag)
+		fmt.Fprintf(b, "\n### %s\n\nReleased %s: %s/tag/%s\n\n", pr.Tag, pr.At, releasesPage, pr.Tag)
 		if n, ok := notes[strings.TrimPrefix(pr.Tag, "v")]; ok {
 			b.WriteString(n + "\n")
 		} else {
@@ -264,20 +202,7 @@ func keepReleaseWeek(ctx context.Context, keep func(context.Context, []byte, str
 			b.WriteString("The changelog held no notes of this release when this week's item landed.\n")
 		}
 	}
-	sum, err := keep(ctx, []byte(b.String()), extract.MediaTypeMarkdown+"; charset=utf-8")
-	if err != nil {
-		return server.ReportArrival{}, nil, err
-	}
-	newest := made[len(made)-1].At
-	fields := map[string]string{
-		FieldIndex: IndexReleases, FieldSite: releasesSite, FieldWeek: week, FieldReleases: strings.Join(tags, " "),
-	}
-	if len(lost) > 0 {
-		fields[FieldReleasesLost] = strings.Join(lost, " ")
-	}
-	return server.ReportArrival{
-		Key: key, URL: releasesPage, MediaType: extract.MediaTypeMarkdown, Title: title, Fields: fields, SourceTS: &newest, BlobSHA256: &sum,
-	}, lost, nil
+	return lost
 }
 
 func plural(n int, one, many string) string {

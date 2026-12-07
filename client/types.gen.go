@@ -125,8 +125,13 @@ type Connector struct {
 	// PersonSorts PersonSorts keeps the quality gate's side guess from placing an item
 	// the connector sighted, which then waits in review with the guess beside
 	// it. A tag or a rule still places it first.
-	PersonSorts *bool   `json:"person_sorts,omitempty"`
-	ReadRule    *string `json:"read_rule,omitempty"`
+	PersonSorts *bool `json:"person_sorts,omitempty"`
+
+	// ReadNote ReadNote is the note that a model read of each item the connector
+	// landed answers, where no person wrote one. The owner writes it, so no
+	// model drafts one.
+	ReadNote *string `json:"read_note,omitempty"`
+	ReadRule *string `json:"read_rule,omitempty"`
 
 	// Root Root names the [serve.homes] root a folder connector reads, and Path
 	// the directory below it.

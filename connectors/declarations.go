@@ -87,6 +87,10 @@ type Connector struct {
 	// what the push carries: a link lands outside, and a memo as the owner's.
 	Zone     store.Zone `json:"zone,omitempty" yaml:"zone"`
 	ReadRule string     `json:"read_rule,omitempty" yaml:"read_rule"`
+	// ReadNote is the note that a model read of each item the connector
+	// landed answers, where no person wrote one. The owner writes it, so no
+	// model drafts one.
+	ReadNote string `json:"read_note,omitempty" yaml:"read_note"`
 	// Root names the [serve.homes] root a folder connector reads, and Path
 	// the directory below it.
 	Root string `json:"root,omitempty" yaml:"root"`

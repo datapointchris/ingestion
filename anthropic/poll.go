@@ -7,58 +7,51 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/polling"
 	"github.com/datapointchris/ingestion/publicweb"
-	"github.com/datapointchris/ingestion/server"
 )
 
-// LinkLandings answers how a link keyed key lands, where link is its
-// canonical URL, as extract.Registry answers the push route too.
-type LinkLandings interface {
-	LinkLanding(key, link string) server.LinkLanding
+// ArticleReader reads a web page's main text, without its navigation,
+// footer or comments.
+type ArticleReader func(ctx context.Context, page []byte) (string, error)
+
+// ArticleText is the reader that runs e over a page, such as
+// extract.ArticleTrafilatura, and joins its units' text as a parse's text
+// joins them.
+func ArticleText(e extract.Extractor) ArticleReader {
+	return func(ctx context.Context, page []byte) (string, error) {
+		read, err := e.Extract(ctx, bytes.NewReader(page))
+		if err != nil {
+			return "", err
+		}
+		texts := make([]string, 0, len(read.Units))
+		for _, u := range read.Units {
+			if t := strings.TrimSpace(u.Text); t != "" {
+				texts = append(texts, t)
+			}
+		}
+		return strings.Join(texts, "\n\n"), nil
+	}
 }
 
 // Poller reads Anthropic's indexes for each anthropic connector's poll.
 type Poller struct {
-	pages publicweb.Reader
-	links LinkLandings
-	now   func() time.Time
+	pages   publicweb.Reader
+	article ArticleReader
+	now     func() time.Time
 }
 
-// NewPoller is the poller that GETs each index through pages, asks links how
-// a post's link lands, and reads the week from now.
-func NewPoller(pages publicweb.Reader, links LinkLandings, now func() time.Time) Poller {
-	return Poller{pages: pages, links: links, now: now}
-}
-
-// indexes are the indexes that a connector may name, each with the poll that
-// reads it. A connector's rules and its poll both read this one map.
-var indexes = map[string]func(Poller, context.Context, polling.Poll) polling.Outcome{
-	IndexReleases: Poller.pollReleases,
-	IndexDocs:     Poller.pollDocs,
-	IndexPosts:    Poller.pollPosts,
-}
-
-// indexNames names each index, sorted, as "a, b or c".
-func indexNames() string {
-	names := slices.Sorted(maps.Keys(indexes))
-	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
-}
-
-// Poll reads the index that the connector's source_parameters name.
-func (p Poller) Poll(ctx context.Context, poll polling.Poll) polling.Outcome {
-	index := poll.Connector.SourceParameters[ParameterIndex]
-	read, ok := indexes[index]
-	if !ok {
-		return failed(fmt.Errorf("connector %s names %s %q, which is not %s", poll.Connector.Name, ParameterIndex, index, indexNames()))
-	}
-	return read(p, ctx, poll)
+// NewPoller is the poller that GETs each index and each new post's page
+// through pages, reads a post's main text with article, and reads the week
+// from now.
+func NewPoller(pages publicweb.Reader, article ArticleReader, now func() time.Time) Poller {
+	return Poller{pages: pages, article: article, now: now}
 }
 
 // lastEnded is the newest ISO week that has ended at now: the week before
