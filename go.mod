@@ -13,7 +13,7 @@ require (
 	github.com/datapointchris/goclilogin v0.9.2
 	github.com/datapointchris/gofleetresources v0.5.0
 	github.com/datapointchris/goselfupdate v0.11.6
-	github.com/datapointchris/gotermboard v0.72.0
+	github.com/datapointchris/gotermboard v0.78.3
 	github.com/datapointchris/gotermstyle v0.7.0
 	github.com/datapointchris/slate/client v0.2.0
 	github.com/invopop/jsonschema v0.14.0

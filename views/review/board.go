@@ -89,10 +89,12 @@ func (h held) item(key string) (item, bool) {
 	return h.items[i], true
 }
 
-// parsed is one item's newest parse, or found false where it holds none.
+// parsed is one item's newest parse as the reading pane's markdown, or found false where it holds
+// none. The markdown is built as the parse is read, off the screen's loop, because a parse of
+// thousands of units takes a long moment to build and the pane is drawn on every open and close.
 type parsed struct {
-	answer server.ParseAnswer
-	found  bool
+	sections string
+	found    bool
 }
 
 // Outside is how the tab reaches the programs beside it. Open hands a URL to the browser. HandOver
@@ -207,7 +209,10 @@ func (b *Board) readParse(ctx context.Context) (map[string]parsed, string, error
 	if next == nil {
 		next = map[string]parsed{}
 	}
-	next[*at] = parsed{answer: answer, found: found}
+	next[*at] = parsed{found: found}
+	if found {
+		next[*at] = parsed{sections: parseText(answer), found: true}
+	}
 	return next, "", nil
 }
 

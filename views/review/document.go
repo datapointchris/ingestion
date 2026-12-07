@@ -226,15 +226,20 @@ func (b *Board) parseSections(key string) string {
 	case !p.found:
 		return "\n## Text\n\nThe item holds no usable parse.\n"
 	}
+	return p.sections
+}
+
+// parseText is the scan's findings and the parse's text as markdown.
+func parseText(p server.ParseAnswer) string {
 	var d strings.Builder
 	d.WriteString("\n## The scan's findings\n\n")
-	d.WriteString(findingsSection(p.answer))
+	d.WriteString(findingsSection(p))
 	d.WriteString("\n## Text\n\n")
-	if len(p.answer.Units) == 0 {
-		d.WriteString(literalBlock(p.answer.Text) + "\n")
+	if len(p.Units) == 0 {
+		d.WriteString(literalBlock(p.Text) + "\n")
 		return d.String()
 	}
-	d.WriteString(unitsText(p.answer) + "\n")
+	d.WriteString(unitsText(p) + "\n")
 	return d.String()
 }
 

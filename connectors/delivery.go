@@ -11,8 +11,8 @@ import (
 // an item, and nil where it can, and a nil Takes writes every item. FilePath
 // says which items that hold bytes it writes by their file, such as a PDF: it
 // takes such an item only with a live home below the root that
-// SetDelivererRoot names, and its delivery keeps that home's path. A nil
-// FilePath writes no item by its file. An item that holds no bytes, such as a
+// SetDelivererRoot names, and its delivery keeps that home's path. Where
+// FilePath is nil, the deliverer writes no item by its file. An item that holds no bytes, such as a
 // video, or that FilePath does not name, such as a web page, reads no home,
 // and Takes alone decides it. Chapters says it writes a book's chapter as
 // part of its book's record, so a chapter waits for its book's delivery and
