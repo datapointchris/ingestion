@@ -415,10 +415,11 @@ newest task past its parse failed.
   passes with nothing delivered. `ingestion connectors run <name>` makes a poll's task now, and
   records it as the poll's last run, as a scheduled run is recorded. It makes a folder due now.
 - **A failed run is kept and tried again sooner.** The cursor keeps the error, its time, and the
-  runs that failed in a row. The next try waits 5 minutes, doubling after each failure, and comes
-  no later than the schedule's next time. `list` marks the failures in DUE, and `show` prints the
-  last error. A run that succeeds clears all three. A poll's run succeeds or fails when its worker
-  reports. A poll whose lease lapses three times in a row with no report accepted fails too.
+  runs that failed in a row. The next try waits the `retryAfter` that `connectors` sets, doubling
+  after each failure, and comes no later than the schedule's next time. `list` marks the failures
+  in DUE, and `show` prints the last error. A run that succeeds clears all three. A poll's run
+  succeeds or fails when its worker reports. A poll fails too once its lease lapses with no report
+  accepted as many times in a row as `store.LapsedClaimsFail` allows.
 - **A poll's run is a task with no item.** Its stage is `poll` and its capability is
   `poll:<source>`, so only a worker that handles that source leases it. The task names its
   connector, and a connector never has two polls in flight. The lease hands the worker the
@@ -452,9 +453,10 @@ newest task past its parse failed.
   than lease it. A delete task sits on no item's line, so it never moves an item's phase.
 - **The service scans a folder itself**, since only it holds the `[serve.homes]` roots. Each new
   file lands once by reference. A file whose size and time match its landing is skipped, so a
-  rerun lands nothing. A file modified in the last 10 seconds is left for the next scan, so a copy
-  in progress does not land half written. A scan stops after 30 seconds and the folder stays due,
-  so a large first scan resumes on the next pass rather than holding up every other connector.
+  rerun lands nothing. A file modified within the `settleWindow` that `connectors` sets is left for
+  the next scan, so a copy in progress does not land half written. A scan stops once it spends the
+  `scanBudget` that `connectors` sets, and the folder stays due. So a large first scan resumes on
+  the next pass rather than holding up every other connector.
 - **A file that leaves the folder keeps its item.** After each listing, the scan marks gone every
   home under the connector's path that the listing lacks. The item keeps its parse and its
   deliveries. A listing that finds no files marks nothing, because a share that failed to mount
