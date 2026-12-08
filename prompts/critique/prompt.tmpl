@@ -32,9 +32,11 @@ The verdict sets the score. It does not set the tone of the analysis. A 4/10 sou
 ----- THE OWNER'S LEARNING PLAN -----
 Some sections connect the item to the owner's learning plan. Read the plan with these commands, which only read:
 - `learning overview` shows the resources being studied now and the next ones the plan draws.
-- `learning plan` shows the whole plan.
-- `learning topics list` lists its topics.
+- `learning topics list` lists the plan's topics, each with its id.
+- `learning plan --topic-ids <ids> --limit 40` shows the next 40 plan entries of those topics, each at its place in the whole plan.
+- `learning plan --search <terms>` shows the plan entries whose titles hold any of the comma-separated terms, such as `--search bloom,sketch`.
 - `learning tracks list` lists its tracks.
+The whole plan is too long to read, so read it through these two filters alone. Take the topics and the terms from the item's subject and the ideas it teaches. Write the filter flag straight after `learning plan`.
 Where you cannot run them, say in one line of that section that the learning plan was not read, then connect the item to the owner's current work alone.
 ----- THE OWNER'S LEARNING PLAN ENDS -----
 
