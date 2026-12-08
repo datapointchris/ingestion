@@ -100,6 +100,9 @@ type TaskParseQuery struct {
 	// Token is the lease token of the task, which the claim that leased it answered.
 	Token int64 `json:"token"`
 	ParsePickQuery
+	// Rules picks the parse's scan that those rules made, whose findings the
+	// answer carries, in place of the newest scan of the parse.
+	Rules string `json:"rules,omitempty"`
 }
 
 // TasksQuery is what GET /api/v1/tasks reads from its query.

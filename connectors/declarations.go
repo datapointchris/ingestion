@@ -106,6 +106,10 @@ type Connector struct {
 	// the connector sighted, which then waits in review with the guess beside
 	// it. A tag or a rule still places it first.
 	PersonSorts bool `json:"person_sorts,omitempty" yaml:"person_sorts"`
+	// TrustedPublisher says that the connector's publisher is trusted not to
+	// plant instructions for a machine reader. An item that only such
+	// connectors sighted skips the scan judge.
+	TrustedPublisher bool `json:"trusted_publisher,omitempty" yaml:"trusted_publisher"`
 	// SourceParameters are the source's own settings for this connector, such
 	// as the playlist that a video source reads. The source names the keys it
 	// takes and checks their values through its Source's Rules.

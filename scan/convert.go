@@ -94,9 +94,12 @@ type Manifest struct {
 
 // Decision is whether one rule was kept, and why it was dropped where not.
 type Decision struct {
-	ID       string `json:"id"`
-	Source   string `json:"source"`
-	File     string `json:"file"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	File   string `json:"file"`
+	// Title is the rule's own title, which the scan judge's prompt names
+	// beside each finding of the rule.
+	Title    string `json:"title,omitempty"`
 	Severity string `json:"severity"`
 	Kept     bool   `json:"kept"`
 	Reason   string `json:"reason,omitempty"`
@@ -178,7 +181,7 @@ func Build(ctx context.Context, c BuildConfig) (Manifest, error) {
 			if group.source == SourceIngestion && !strings.HasPrefix(r.ID, "ingestion.") {
 				return m, fmt.Errorf("ingestion's rule %s carries id %s, which does not start with %q", r.File, r.ID, "ingestion.")
 			}
-			d := &Decision{ID: r.ID, Source: group.source, File: r.File, Severity: r.Severity}
+			d := &Decision{ID: r.ID, Source: group.source, File: r.File, Title: r.Title, Severity: r.Severity}
 			decisions = append(decisions, d)
 			if cand, reason, detail := convert(r, group.source); reason != "" {
 				d.Reason, d.Detail = reason, detail

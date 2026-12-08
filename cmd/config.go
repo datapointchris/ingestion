@@ -144,6 +144,7 @@ type modelConfig struct {
 	} `toml:"claude-cli"`
 	Contents       stageModel `toml:"contents"`
 	Topics         stageModel `toml:"topics"`
+	ScanJudge      stageModel `toml:"scan-judge"`
 	Quality        stageModel `toml:"quality"`
 	Note           stageModel `toml:"note"`
 	ModelRead      stageModel `toml:"model-read"`

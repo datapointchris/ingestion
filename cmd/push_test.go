@@ -174,6 +174,7 @@ func TestAPushHandsPsycheTheScannedParseAndStartsNoStage(t *testing.T) {
 		t.Fatal("psyche ran on a parse that no scan has read, or on a link the service did not land")
 	}
 	p.run(t, suggestingScan{p.worker})
+	p.run(t, p.scanJudge(t, stand.models(t, "", "")))
 	p.run(t, p.qualityGate(t, stand.models(t, "", "")))
 	tasks, dispatches := p.count(t, `SELECT count(*) FROM tasks`), len(stand.starts())
 
@@ -277,7 +278,7 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 	if ran := p.run(t, standInCaptions{}); ran != 1 {
 		t.Fatalf("%d captions parses ran, want the pushed video's", ran)
 	}
-	if ran := p.scanFindingNothing(t); ran != 1 {
+	if ran := p.run(t, findingOne{p.worker}); ran != 1 {
 		t.Fatalf("%d scans ran, want the pushed video's", ran)
 	}
 	select {

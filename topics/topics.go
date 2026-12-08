@@ -124,7 +124,7 @@ func QueueAfterScan(ctx context.Context, tx *store.Tx, task store.Task) error {
 		return err
 	}
 	outputs, err := tx.Outputs(ctx, key)
-	if err != nil || !store.ReadingParseScanned(outputs) {
+	if err != nil || !store.ScanCleared(item, outputs) {
 		return err
 	}
 	if held, err := tx.HasTask(ctx, key, store.StageTopics); err != nil || held {
@@ -163,7 +163,7 @@ func Replayable(st *store.Store) server.Replayable {
 // stage quotes. So a memo whose topics task failed, or whose scan queued none,
 // is asked again.
 func due(r store.ItemRecords, open bool) bool {
-	if open || !r.Item.SplitsIntoTopics() || !store.ReadingParseScanned(r.Outputs) {
+	if open || !r.Item.SplitsIntoTopics() || !store.ScanCleared(r.Item, r.Outputs) {
 		return false
 	}
 	if side, sided := r.NewestDecision(store.GateSide); sided && side.Verdict == store.VerdictSplit {

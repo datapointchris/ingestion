@@ -16,8 +16,11 @@
 // read gate then chooses whether an item placed on a side is read as is or by
 // a model: by its connector's read rule, else its side's default.
 //
-// The side gate places an item only once the scan of its newest parse is
-// done. The service runs both gates in the write that ends each stage after
+// The side gate places an item only once the scan of its reading parse is
+// done, and the scan judge cleared each threat finding of an outsider's item.
+// Where the judge found a passage aimed at the item's reader, the gate holds
+// the item in review as aimed-at-reader, ahead of every tag and rule, until a
+// person places it. The service runs both gates in the write that ends each stage after
 // the parse and before the side gate, so a scan and its side decision commit
 // together, and a parse's end places nothing. It runs them again in the write
 // that applies a changed set, and in the write that adds a sighting to an
@@ -118,6 +121,10 @@ const (
 	// CauseLearningRefused sends to review a learning sort that the quality
 	// gate did not pass, which records already written carry.
 	CauseLearningRefused = "learning-refused"
+	// CauseAimedAtReader sends to review an outsider's item where the scan
+	// judge found a passage that addresses the item's machine reader. It
+	// holds the item ahead of every tag and rule, and no quality task runs.
+	CauseAimedAtReader = "aimed-at-reader"
 )
 
 // ReviewReason is one reason an item waits in review: its name and the line
@@ -132,6 +139,7 @@ type ReviewReason struct {
 // reading pane decides them best. review-list.schema.json's reason enum holds
 // these names.
 var ReviewReasons = []ReviewReason{
+	{CauseAimedAtReader, "the scan judge found a passage in it that addresses the machine reading it: read each passage before you place it"},
 	{store.ReasonQualityReview, "the quality gate sent it to review"},
 	{CauseGateWouldDrop, "the quality gate would drop it, and its family has not earned hiding it, or the family's draw showed it"},
 	{CauseRuleWouldHide, "a routing rule would drop it or place it without you, and the rule's review share drew it"},
@@ -407,8 +415,9 @@ func regate(ctx context.Context, tx *store.Tx, log *slog.Logger, reopened string
 // item on a side, the read gate, appending each decision. It answers the
 // decisions it appended.
 //
-// It runs only over an item whose newest done parse holds a done scan, so no
-// item is placed before its scan. It leaves an item that a tag, a rule, a
+// It runs only over an item whose reading parse holds a done scan that the
+// scan judge cleared, so no item is placed before its scan and judgment. It
+// leaves an item that a tag, a rule, a
 // model or a person placed as it is, so a sighting that arrives after
 // placement moves nothing. Where it decides again and answers what the item's
 // newest side decision already says, it appends nothing.
@@ -441,6 +450,12 @@ func gate(ctx context.Context, tx *store.Tx, key string, log *slog.Logger, reope
 	item, _, err := tx.Item(ctx, key)
 	if err != nil {
 		return nil, err
+	}
+	if judgment, held := store.HeldByScanJudge(item, outputs); held {
+		return holdAimedAtReader(ctx, tx, key, *judgment, newest, sided)
+	}
+	if !store.ScanCleared(item, outputs) {
+		return nil, nil
 	}
 	if split, waits, err := byTopics(ctx, tx, item); err != nil || waits {
 		return nil, err
@@ -475,6 +490,27 @@ func gate(ctx context.Context, tx *store.Tx, key string, log *slog.Logger, reope
 	}
 	if sided && sameDecision(newest, side) {
 		return nil, nil
+	}
+	return decide(ctx, tx, key, side, set, sightings, nil, nil)
+}
+
+// holdAimedAtReader sends to review the item under key, whose scan judge
+// found a passage aimed at the item's reader in judgment, ahead of every tag
+// and rule. It withdraws the item's queued quality task, so no model reads
+// the item's text before a person places it.
+func holdAimedAtReader(ctx context.Context, tx *store.Tx, key string, judgment store.Output, newest store.Decision, sided bool,
+) ([]store.Decision, error) {
+	side := store.Decision{Gate: store.GateSide, Verdict: VerdictReview, DecidedBy: ByModel(judgment.Run()), Cause: CauseAimedAtReader}
+	if sided && sameDecision(newest, side) {
+		return nil, nil
+	}
+	why := "withdrawn: the scan judge found a passage aimed at the item's reader"
+	if err := tx.WithdrawQueued(ctx, key, store.StageQuality, why); err != nil {
+		return nil, err
+	}
+	set, _, sightings, err := inputs(ctx, tx, key)
+	if err != nil {
+		return nil, err
 	}
 	return decide(ctx, tx, key, side, set, sightings, nil, nil)
 }

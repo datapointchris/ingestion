@@ -5,7 +5,10 @@
 -- ships them as ingestion.text. A model stage's model and effort are what it
 -- asked its run for, and answered_model is the model its run reports.
 -- rules_version is the scanner rules' version that made findings: a scan's
--- over its parse, and a model read's over its suggestion sentence.
+-- over its parse, and a model read's over its suggestion sentence. On a scan
+-- judge's output, it names the rules of the scan whose findings it judged.
+-- hidden_characters_removed counts the characters that the scrub removed from
+-- a parse's units before they were stored.
 -- note_digest is the hex SHA-256 of the note that a model read answered, and
 -- null where it answered none. input_producer and input_version name the
 -- parse that a scan read, or that a model stage's prompt quoted, so a model
@@ -37,6 +40,7 @@ CREATE TABLE IF NOT EXISTS outputs (
     fit              INTEGER,
     side_guess       TEXT,
     side_confidence  REAL,
+    hidden_characters_removed INTEGER,
     text             TEXT,
     units            TEXT,
     spans            TEXT,
@@ -79,7 +83,8 @@ CREATE TABLE IF NOT EXISTS output_replacements (
     fit              INTEGER,
     side_guess       TEXT,
     side_confidence  REAL,
-    text             TEXT,
+    hidden_characters_removed INTEGER,
+    text            TEXT,
     units            TEXT,
     spans            TEXT,
     answer           TEXT,

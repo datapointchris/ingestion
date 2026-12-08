@@ -150,6 +150,12 @@ var itemsReplayCmd = &cobra.Command{
 		"agreement` prints each arm beside the gate's answers on the same items. Its\n" +
 		"estimate is the median of the arm's own stored runs, of any model.\n" +
 		"\n" +
+		"A scan-judge replay runs on each outsider's item whose reading parse's newest\n" +
+		"scan holds a threat finding and no judgment under the prompt in force, such\n" +
+		"as each item scanned before the judge ran. An item that only trusted\n" +
+		"publishers sighted takes their record in the replay's write, with no model\n" +
+		"call, and the estimate leaves it out.\n" +
+		"\n" +
 		"A critique replay runs on each item in review that takes a critique and holds\n" +
 		"none of the prompt in force over its reading parse, with none queued. An item\n" +
 		"that waited in review before the critique ran takes its first this way. Give\n" +

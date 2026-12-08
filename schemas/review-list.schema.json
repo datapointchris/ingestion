@@ -20,8 +20,8 @@
           "title": {"type": ["string", "null"]},
           "url": {"type": ["string", "null"]},
           "reason": {
-            "description": "Why the item waits: its sightings' tags disagree, the guess fell below the floor, a connector that sighted it leaves its side to a person and the guess waits beside it, no tag or rule placed it and the quality gate gave no answer, because its run failed, its scan could not read the set in force, or it waited in review from before the quality gate ran, the side gate could not read the set in force or the item's sightings, it has no usable parse, the quality gate sent it to review, or the quality gate would drop it and a family of it has not earned hiding it, or the family's draw showed it, or a routing rule that a person accepted would drop it or place it and the rule's review share drew it, or a read by a model waits on its note, whose draft fell below the note floor, or a read decision of verdict shelf holds it and nobody opened it or took it off the shelf, or a person sorted it to learning and the quality gate's newest answer did not pass it. Records already written carry the last two.",
-            "enum": ["tags-disagree", "below-floor", "person-sorts", "owners-words", "no-guess", "gate-error", "no-parse", "quality-review", "gate-would-drop", "rule-would-hide", "note-unclear", "shelved", "learning-refused"]
+            "description": "Why the item waits: its sightings' tags disagree, the guess fell below the floor, a connector that sighted it leaves its side to a person and the guess waits beside it, no tag or rule placed it and the quality gate gave no answer, because its run failed, its scan could not read the set in force, or it waited in review from before the quality gate ran, the side gate could not read the set in force or the item's sightings, it has no usable parse, the quality gate sent it to review, or the quality gate would drop it and a family of it has not earned hiding it, or the family's draw showed it, or a routing rule that a person accepted would drop it or place it and the rule's review share drew it, or a read by a model waits on its note, whose draft fell below the note floor, or a read decision of verdict shelf holds it and nobody opened it or took it off the shelf, or a person sorted it to learning and the quality gate's newest answer did not pass it, or the scan judge found a passage in an outsider's item that addresses the machine reading it. Records already written carry shelved and learning-refused.",
+            "enum": ["aimed-at-reader", "tags-disagree", "below-floor", "person-sorts", "owners-words", "no-guess", "gate-error", "no-parse", "quality-review", "gate-would-drop", "rule-would-hide", "note-unclear", "shelved", "learning-refused"]
           },
           "rule": {
             "description": "The routing rule that would have decided the item, where it waits as rule-would-hide, and null under any other reason: its name, and the destination that a keep would place it on, null where a block would drop it.",
@@ -33,8 +33,22 @@
               "destination": {"type": ["string", "null"]}
             }
           },
+          "held_passages": {
+            "description": "Each passage that the scan judge found aimed at the item's reader, where it waits as aimed-at-reader, and absent under any other reason. An outsider wrote each passage, so it takes the item's zone.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rule", "passage", "reason"],
+              "properties": {
+                "rule": {"description": "The scan rule that flagged the passage, by its id.", "type": "string"},
+                "passage": {"description": "The flagged span marked ⟦like this⟧, with the parse's text around it on each side, on one line.", "type": "string"},
+                "reason": {"description": "The judge's sentence on why the passage addresses the item's reader.", "type": "string"}
+              }
+            }
+          },
           "guess": {
-            "description": "The quality gate's side guess, where it gave one. It is present under any reason, and a reader shows it wherever it is present rather than by the reason.",
+            "description": "The quality gate's side guess, where it gave one. It is null under aimed-at-reader, because the model that wrote it read the passage that the judge held. A reader shows it wherever it is present rather than by the reason.",
             "type": ["object", "null"],
             "additionalProperties": false,
             "required": ["side", "confidence"],
@@ -44,11 +58,11 @@
             }
           },
           "quality_answer": {
-            "description": "The quality gate's newest done answer, in the shape prompts/quality/answer.schema.json holds. Null where the gate gave none. Its idea and themes are a model's reading of the item, so they take the item's zone.",
+            "description": "The quality gate's newest done answer, in the shape prompts/quality/answer.schema.json holds. Null where the gate gave none, and under aimed-at-reader. Its idea and themes are a model's reading of the item, so they take the item's zone.",
             "type": ["object", "null"]
           },
           "note_draft": {
-            "description": "The note stage's newest done draft, in the shape prompts/note/answer.schema.json holds: the questions for a model read to answer, why the item was likely saved, how it bears on the owner's current work, a summary, a one-line idea and a confidence. Null where none was drafted. A model wrote it from the item, so it takes the item's zone. Placing the item with no note takes the draft.",
+            "description": "The note stage's newest done draft, in the shape prompts/note/answer.schema.json holds: the questions for a model read to answer, why the item was likely saved, how it bears on the owner's current work, a summary, a one-line idea and a confidence. Null where none was drafted, and under aimed-at-reader. A model wrote it from the item, so it takes the item's zone. Placing the item with no note takes the draft.",
             "type": ["object", "null"]
           },
           "media_type": {"type": "string"},

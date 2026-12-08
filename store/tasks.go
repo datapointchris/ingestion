@@ -163,21 +163,36 @@ func (t *Tx) DeleteOutstanding(ctx context.Context, key, connector string) (bool
 // entry to one of its pages.
 const ExtractorPDFText = "pdf-text"
 
+// modelStage is one stage that reads an item with a model. quotes names the
+// parse of the item that its prompt quotes, the reading parse where the pick
+// names no extractor. waitsOnJudge marks a stage whose task a claim leases
+// only once the scan judge cleared the item, as ScanCleared reads it, or a
+// person placed it.
+type modelStage struct {
+	stage        string
+	quotes       ParsePick
+	waitsOnJudge bool
+}
+
 // modelStageQuotes is each stage that reads an item with a model, where a
-// connector's first fill holds every item after the first to reach one. Each
-// names the parse of the item that its prompt quotes, the reading parse where
-// the pick names no extractor.
-var modelStageQuotes = []struct {
-	stage  string
-	quotes ParsePick
-}{
-	{StageContents, ParsePick{Extractor: ExtractorPDFText}},
-	{StageTopics, ParsePick{}},
-	{StageQuality, ParsePick{}},
-	{StageQualityArm, ParsePick{}},
-	{StageNote, ParsePick{}},
-	{StageModelRead, ParsePick{}},
-	{StageCritique, ParsePick{}},
+// connector's first fill holds every item after the first to reach one. The
+// note and the model read follow a side decision, which waited on the judge
+// already. The contents stage runs beside the scan.
+var modelStageQuotes = []modelStage{
+	{StageContents, ParsePick{Extractor: ExtractorPDFText}, false},
+	{StageScanJudge, ParsePick{}, false},
+	{StageTopics, ParsePick{}, true},
+	{StageQuality, ParsePick{}, true},
+	{StageQualityArm, ParsePick{}, true},
+	{StageNote, ParsePick{}, false},
+	{StageModelRead, ParsePick{}, false},
+	{StageCritique, ParsePick{}, true},
+}
+
+// WaitsOnScanJudge says whether a claim leases a task at stage only once the
+// scan judge cleared its item or a person placed it.
+func WaitsOnScanJudge(stage string) bool {
+	return slices.ContainsFunc(modelStageQuotes, func(s modelStage) bool { return s.stage == stage && s.waitsOnJudge })
 }
 
 // modelStages are the stages of modelStageQuotes, in its order.
@@ -412,17 +427,26 @@ type Claim struct {
 	// most, and a grouped one takes its group's bound in place of its own.
 	SlotGroups map[string]SlotGroup
 	Lease      time.Duration
-	// Admit, where it is not nil, runs before the claim leases each task. It
-	// answers why nobody should run the task now, and "" otherwise. Such a
-	// task may be a poll of a connector that the set in force lacks, or a
-	// refresh with no item left to read. When it answers a reason, the claim
-	// ends the task done with that reason as its error, and leases it to
-	// nobody.
-	Admit func(ctx context.Context, tx *Tx, task Task) (string, error)
+	// Admit, where it is not nil, runs before the claim leases each task, and
+	// answers whether the task runs now. The zero Admitted leases it.
+	Admit func(ctx context.Context, tx *Tx, task Task) (Admitted, error)
 	// Lapsed, where it is not nil, runs in the claim's write whenever the
 	// claim fails a task because its leases lapsed. It gets the reason that
 	// the task keeps.
 	Lapsed func(ctx context.Context, tx *Tx, task Task, reason string) error
+}
+
+// Admitted is a claim's admission of one task. A task that neither field
+// stops is leased.
+type Admitted struct {
+	// Withdraw is why nobody should run the task, such as a poll of a
+	// connector that the set in force lacks. The claim ends the task done
+	// with it as its error, and leases it to nobody.
+	Withdraw string
+	// Wait leaves the task queued and out of every claim for this long, such
+	// as a reader whose item waits on the scan judge. The claim leases it to
+	// nobody, and spends none of its attempts.
+	Wait time.Duration
 }
 
 // SlotGroup is capabilities that share one bound in a claim.
@@ -479,6 +503,9 @@ type Leased struct {
 	Delivery *Delivery
 	Outputs  []Output
 	Parse    *Output
+	// Scan is the newest done scan of Parse, on a scan judge's task, whose
+	// findings the judge reads.
+	Scan     *Output
 	Read     *Decision
 	Draft    *Output
 	Cursor   *Cursor
@@ -547,14 +574,21 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 				return err
 			}
 			if c.Admit != nil {
-				withdraw, err := c.Admit(ctx, tx, found)
+				admitted, err := c.Admit(ctx, tx, found)
 				if err != nil {
 					return err
 				}
-				if withdraw != "" {
+				if admitted.Withdraw != "" {
 					if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET state = 'done', error = ?, updated_ts = ? WHERE id = ?`,
-						withdraw, now, id); err != nil {
+						admitted.Withdraw, now, id); err != nil {
 						return fmt.Errorf("withdraw task %s: %w", id, err)
+					}
+					continue
+				}
+				if admitted.Wait > 0 {
+					if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET state = 'queued', lease_holder = NULL, lease_expires_ts = NULL,
+						not_before_ts = ?, updated_ts = ? WHERE id = ?`, Stamp(tx.at.Add(admitted.Wait)), now, id); err != nil {
+						return fmt.Errorf("hold task %s back: %w", id, err)
 					}
 					continue
 				}
@@ -614,6 +648,17 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 					return err
 				}
 				leased.Parse = PickedParse(parses, pick)
+			}
+			if task.Stage == StageScanJudge && leased.Parse != nil {
+				scans, err := readInto[Output](ctx, tx.tx, table("outputs"), `item_key = ? AND stage = ? AND state = ?
+					AND input_producer = ? AND input_version = ? ORDER BY created_ts, rowid`,
+					*task.ItemKey, StageScan, OutputDone, leased.Parse.Producer, leased.Parse.ProducerVersion)
+				if err != nil {
+					return err
+				}
+				if len(scans) > 0 {
+					leased.Scan = &scans[len(scans)-1]
+				}
 			}
 			if (task.Stage == StageModelRead || task.Stage == StageNote) && task.ItemKey != nil {
 				read, ok, err := tx.NewestDecision(ctx, *task.ItemKey, GateRead)
@@ -872,6 +917,12 @@ func (tx *Tx) RetryTask(ctx context.Context, id string) (Task, error) {
 // and false where none is.
 func (t *Tx) OpenTask(ctx context.Context, key, stage string) (Task, bool, error) {
 	return first[Task](ctx, t.tx, table("tasks"), `item_key = ? AND stage = ? AND state IN ('queued', 'leased') ORDER BY created_ts`, key, stage)
+}
+
+// NewestTask is the item's newest task at stage in any state, and false where
+// it never held one.
+func (t *Tx) NewestTask(ctx context.Context, key, stage string) (Task, bool, error) {
+	return first[Task](ctx, t.tx, table("tasks"), `item_key = ? AND stage = ? ORDER BY created_ts DESC, rowid DESC`, key, stage)
 }
 
 // HasTask says whether the item under key ever held a task at stage.

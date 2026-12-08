@@ -3,10 +3,13 @@
 package scan_test
 
 import (
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/datapointchris/ingestion/scan"
 	"github.com/datapointchris/ingestion/store"
@@ -61,6 +64,43 @@ func TestABuildKeepsARuleOnlyWhereYrCompilesItAndItPassesItsOwnExamples(t *testi
 	}
 	if m.Dropped[scan.DroppedMissesPositive] != 1 || len(m.Dropped) != 2 {
 		t.Errorf("the build counts its drops as %v, want one that misses its true positive and one that yr refuses", m.Dropped)
+	}
+}
+
+// The scrub that runs before a parse's units are stored removes what
+// ingestion.hidden-unicode finds, and no more. So each of the rule's true
+// positives yields no finding of it once scrubbed, and the scrub leaves each
+// true negative as it is.
+func TestTheScrubRemovesWhatTheHiddenUnicodeRuleFindsInEachOfItsExamples(t *testing.T) {
+	s, _ := buildRules(t)
+	raw, err := os.ReadFile("ingestion-rules/hidden-unicode.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rule scan.Rule
+	if err := yaml.Unmarshal(raw, &rule); err != nil {
+		t.Fatal(err)
+	}
+	finds := func(text string) bool {
+		findings, _, err := s.Scan(t.Context(), text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(findings, func(f store.Finding) bool { return f.Rule == rule.ID })
+	}
+	for _, tc := range rule.TestCases.TruePositives {
+		text, _ := tc["input"].(string)
+		scrubbed, removed := store.ScrubHidden(text)
+		if !finds(text) || removed == 0 || finds(scrubbed) {
+			t.Errorf("%q: the rule finds it %v, the scrub removes %d, and the rule finds %q %v, want it found, then not found once scrubbed",
+				text, finds(text), removed, scrubbed, finds(scrubbed))
+		}
+	}
+	for _, tc := range rule.TestCases.TrueNegatives {
+		text, _ := tc["input"].(string)
+		if scrubbed, removed := store.ScrubHidden(text); scrubbed != text || removed != 0 {
+			t.Errorf("%q: the scrub leaves %q and removes %d, want it as it is", text, scrubbed, removed)
+		}
 	}
 }
 

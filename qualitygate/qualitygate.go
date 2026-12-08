@@ -140,7 +140,8 @@ func Decision(a Answer, run string) store.Decision {
 }
 
 // QueueAfterScan queues the item's quality task in the write that ends its
-// scan done, where the scan read the newest parse, no person placed the item,
+// scan or its scan judge done, where the scan judge cleared the reading
+// parse's scan, as store.ScanCleared reads it, no person placed the item,
 // and the item never held a quality task. It queues one on an item that a tag
 // or a rule places, and none on an item that store.Item.SkipsQualityGate
 // names. A connector's first fill holds it past the first item. A later scan
@@ -148,11 +149,12 @@ func Decision(a Answer, run string) store.Decision {
 // confirms, or through `tasks retry` on a failed task.
 func QueueAfterScan(ctx context.Context, tx *store.Tx, task store.Task) error {
 	key := *task.ItemKey
-	if item, _, err := tx.Item(ctx, key); err != nil || item.SkipsQualityGate() {
+	item, _, err := tx.Item(ctx, key)
+	if err != nil || item.SkipsQualityGate() {
 		return err
 	}
 	outputs, err := tx.Outputs(ctx, key)
-	if err != nil || !store.ReadingParseScanned(outputs) {
+	if err != nil || !store.ScanCleared(item, outputs) {
 		return err
 	}
 	if held, err := tx.HasTask(ctx, key, store.StageQuality); err != nil || held {
@@ -214,7 +216,7 @@ func DecideAfterAnswer(ctx context.Context, tx *store.Tx, task store.Task) error
 // over its reading parse, and no person placed the item.
 func due(r store.ItemRecords, open bool) bool {
 	side, sided := r.NewestDecision(store.GateSide)
-	return !r.Item.SkipsQualityGate() && unanswered(r.Outputs, open) && (!sided || !side.ByPerson())
+	return !r.Item.SkipsQualityGate() && unanswered(r, open) && (!sided || !side.ByPerson())
 }
 
 // measurementDue says whether a measurement replay runs the gate on an item:
@@ -223,7 +225,7 @@ func due(r store.ItemRecords, open bool) bool {
 // placement.
 func measurementDue(r store.ItemRecords, open bool) bool {
 	_, labeled := r.ReviewPlacement()
-	return !r.Item.SkipsQualityGate() && unanswered(r.Outputs, open) && labeled
+	return !r.Item.SkipsQualityGate() && unanswered(r, open) && labeled
 }
 
 // armDue says whether the arm runs on an item: the item is labeled, the gate
@@ -231,7 +233,7 @@ func measurementDue(r store.ItemRecords, open bool) bool {
 // has. So each arm answer sits beside the gate's answer to the same prompt
 // over the same text.
 func armDue(r store.ItemRecords, open bool) bool {
-	if open || !store.ReadingParseScanned(r.Outputs) {
+	if open || !store.ScanCleared(r.Item, r.Outputs) {
 		return false
 	}
 	if _, labeled := r.ReviewPlacement(); !labeled {
@@ -240,11 +242,11 @@ func armDue(r store.ItemRecords, open bool) bool {
 	return answered(r.Outputs, store.StageQuality) && !answered(r.Outputs, store.StageQualityArm)
 }
 
-// unanswered says whether the gate may run on an item: its reading parse is
-// scanned, no quality task of it is open, and it holds no done answer of the
-// prompt in force over that parse.
-func unanswered(outputs []store.Output, open bool) bool {
-	return !open && store.ReadingParseScanned(outputs) && !answered(outputs, store.StageQuality)
+// unanswered says whether the gate may run on an item: the scan judge cleared
+// its reading parse's scan, no quality task of it is open, and it holds no
+// done answer of the prompt in force over that parse.
+func unanswered(r store.ItemRecords, open bool) bool {
+	return !open && store.ScanCleared(r.Item, r.Outputs) && !answered(r.Outputs, store.StageQuality)
 }
 
 // answered says whether outputs hold a done answer at stage of the prompt in

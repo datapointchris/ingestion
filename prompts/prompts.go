@@ -33,6 +33,7 @@ import (
 //go:embed note/prompt.tmpl note/answer.schema.json note/lenses/*.tmpl
 //go:embed comments/prompt.tmpl comments/answer.schema.json
 //go:embed critique/prompt.tmpl critique/answer.schema.json
+//go:embed scan-judge/prompt.tmpl scan-judge/answer.schema.json
 var files embed.FS
 
 // Prompt is one stage's prompt and answer schema at one version.
@@ -73,6 +74,10 @@ var Comments = load("comments", "1", nil)
 // Critique is the prompt that critiques an item in review whole, under the
 // category that the model reads it as.
 var Critique = load("critique", "1", nil)
+
+// ScanJudge is the prompt that judges each passage the scan flagged in one
+// item: aimed at the item's machine reader, or the item's own subject matter.
+var ScanJudge = load("scan-judge", "1", nil)
 
 // PromptProposal is the prompt that drafts a change to another stage's
 // prompt from the quality gate's misses.

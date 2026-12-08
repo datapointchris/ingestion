@@ -23,6 +23,7 @@
     "format": {"description": "The drop handler that splits a drop connector's file into items, by the name the build registers it under. Left out, a dropped file lands as one item.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
     "after_landing": {"description": "What a poll's source does with each item once it has landed. delete removes it, such as a save from a capture playlist, through the deleter its source registers. Left out, the source keeps it.", "enum": ["delete"]},
     "person_sorts": {"description": "true keeps the quality gate's side guess from placing an item the connector sighted. The item waits in review as person-sorts, with the guess beside it. A tag or a routing rule still places it first.", "type": "boolean"},
+    "trusted_publisher": {"description": "true says that the connector's publisher is trusted not to plant instructions for a machine reader. An item skips the scan judge only where every connector that sighted it, and its parent's, declares it. Such an item takes the judge's trusted-publisher record with no model call.", "type": "boolean"},
     "source_parameters": {"description": "The source's own settings for this connector, such as the playlist that a video source reads. The source names the keys it takes and checks each value when the set is applied. A source that takes none refuses them.", "type": "object", "additionalProperties": {"type": "string"}}
   },
   "allOf": [

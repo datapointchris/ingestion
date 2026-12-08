@@ -27,10 +27,17 @@ var ErrUnitsOutsideParse = errors.New("only a parse holds units")
 // as its replacement, which holds the call's dispatch, until the call
 // answers. A model read of a new note replaces the done read. A done parse is
 // kept against any later one, output and units alike. A changed extractor
-// takes a new version, which writes beside the old.
+// takes a new version, which writes beside the old. A done parse's units are
+// stored as ScrubHidden leaves them, so every reader, the scan included, reads
+// the scrubbed text, and the parse counts the characters it removed.
 func (t *Tx) PutOutputWithUnits(ctx context.Context, o Output, units []Unit) error {
 	if o.Stage != StageParse && len(units) > 0 {
 		return fmt.Errorf("%w: a %s output carries %d units", ErrUnitsOutsideParse, o.Stage, len(units))
+	}
+	if o.Stage == StageParse && o.State == OutputDone {
+		var removed int
+		units, removed = scrubUnits(units)
+		o.HiddenCharactersRemoved = &removed
 	}
 	if err := t.nameQuotedInput(ctx, &o); err != nil {
 		return err

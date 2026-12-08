@@ -21,8 +21,8 @@ import (
 	"github.com/datapointchris/ingestion/ypl"
 )
 
-// document is the item's reading pane as markdown: its title, URL and where it came from, the
-// critique, what the comments say, the note's draft where one was drafted, the scan's findings,
+// document is the item's reading pane as markdown: its title, URL and where it came from, each
+// passage that the scan judge holds it for, the critique, what the comments say, the note's draft where one was drafted, the scan's findings,
 // then the parse's text, each unit opened by its number and drawn as its extractor labels it. A
 // video's or a recording's transcript shows only once t opens it. Every value that an item
 // carries is drawn literally, so markdown in a stranger's text reads as typed. A code block of a
@@ -44,6 +44,7 @@ func (b *Board) document(key string) string {
 		fmt.Fprintf(&d, "- **from** %s\n", literalLine(sightingWords(s)))
 	}
 	d.WriteString(cardSection(it))
+	d.WriteString(heldSection(it))
 	d.WriteString(critiqueSection(it))
 	d.WriteString(commentsSection(it))
 	d.WriteString(draftSection(it))
@@ -89,6 +90,21 @@ func cardSection(it item) string {
 		rows = append(rows, "- **comments read** "+literalLine(commentsWords(it.Comments)))
 	}
 	return "\n## The card\n\n" + strings.Join(rows, "\n") + "\n"
+}
+
+// heldSection is each passage that the scan judge found aimed at the item's reader, where it
+// waits as aimed-at-reader: the rule that flagged it, the passage with its span marked, and the
+// judge's reason. A stranger wrote each passage, so every field is drawn literally.
+func heldSection(it item) string {
+	if len(it.HeldPassages) == 0 {
+		return ""
+	}
+	var d strings.Builder
+	d.WriteString("\n## Passages aimed at its reader\n\nThe scan judge holds the item, because text in it addresses a machine that reads it.\n")
+	for _, p := range it.HeldPassages {
+		fmt.Fprintf(&d, "\n- **%s** %s\n- **why** %s\n", literalLine(p.Rule), literalLine(p.Passage), literalLine(p.Reason))
+	}
+	return d.String()
 }
 
 // critiqueSection is the critique: its recommendation and score, its category, its reason and

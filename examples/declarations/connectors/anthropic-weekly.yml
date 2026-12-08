@@ -4,7 +4,9 @@
 # item, on the first poll after the ISO week ends. The item holds the week's
 # Claude Code releases with their notes, each new post's main text and each
 # new docs page's opening. A model reads it under read_note, so no model
-# drafts a note for it.
+# drafts a note for it. Anthropic writes everything it lands, and its docs
+# quote prompt injections to teach them, so it is a trusted publisher: an
+# item that it alone sighted skips the scan judge.
 name: anthropic-weekly
 mode: poll
 source: anthropic
@@ -14,3 +16,4 @@ zone: outside
 tags: []
 read_rule: model
 read_note: "Which of this week's updates bear on how my software is built or run, and what would each change?"
+trusted_publisher: true
