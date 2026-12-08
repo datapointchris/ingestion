@@ -19,9 +19,11 @@ import (
 	"github.com/datapointchris/gotermstyle"
 
 	"github.com/datapointchris/ingestion/connectors"
+	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/ypl"
 )
 
 // fakeService answers the queue and the playlists it holds, and keeps each placement, archive and
@@ -34,6 +36,8 @@ type fakeService struct {
 	related   []string
 	// refuse is the error that the next placement answers, once.
 	refuse error
+	// parse is every item's parse, and nil for none.
+	parse *server.ParseAnswer
 }
 
 func (f *fakeService) Archive(_ context.Context, key string, body server.ArchiveRequest) (string, error) {
@@ -50,7 +54,10 @@ func (f *fakeService) Playlists(context.Context) ([]Playlist, error) { return f.
 
 func (f *fakeService) Queue(context.Context) (server.ReviewAnswer, error) { return f.answer, nil }
 func (f *fakeService) Parse(context.Context, string) (server.ParseAnswer, bool, error) {
-	return server.ParseAnswer{}, false, nil
+	if f.parse == nil {
+		return server.ParseAnswer{}, false, nil
+	}
+	return *f.parse, true, nil
 }
 
 func (f *fakeService) Place(_ context.Context, key string, body server.PlaceRequest) (string, error) {
@@ -71,32 +78,30 @@ func (f *fakeService) Comments(context.Context, string) (server.ReviewComments, 
 }
 
 // video is a video waiting in review, as the queue answers it: made on day of November 2026,
-// viewed views times, liked likes times and seconds long, with the gate's answer.
-// Its sighting carries its channel's fields, which a drop decided by the channel stands for.
-func video(id, title, channel, connector, reason string, day, views, likes, seconds int64, quality int, fit *int, verdict string) server.ReviewItem {
-	answer, _ := json.Marshal(map[string]any{
-		"genre": "explainer", "domains": []string{"energy"}, "themes": []string{"a theme"}, "quality": quality, "fit": fit,
-		"idea": "An idea of " + id + ".", "verdict": verdict, "verdict_confidence": 0.7, "reason": "The opening of " + id + " decided it.",
-		"side": connectors.SideFleet, "side_confidence": 0.8,
+// viewed views times, liked likes times and seconds long, with a critique that recommends it at
+// score. Its sighting carries its channel's fields, which a drop decided by the channel stands for.
+func video(id, title, channel, connector, reason string, day, views, likes, seconds int64, recommendation string, score int) server.ReviewItem {
+	answer, _ := json.Marshal(critique.Answer{
+		Category: "technical", Recommendation: recommendation, Score: score, Reason: "The whole of " + id + " decided it.",
+		Sections: []critique.Section{{Heading: "Summary", Text: "What " + id + " shows."}}, Tags: []string{"energy", "tag-" + id, "a theme"},
 	})
 	made := time.Date(2026, 11, int(day), 10, 0, 0, 0, time.UTC).Format(time.RFC3339Nano)
 	comments := int64(42)
 	return server.ReviewItem{
-		Key: "youtube/" + id, Zone: store.Outside, Title: &title, Reason: reason, QualityAnswer: answer,
-		MediaType: "video", SourceTS: &made, Connectors: []string{connector}, WaitingSinceTS: "2026-11-25T00:00:00.000Z",
+		Key: "youtube/" + id, Zone: store.Outside, Title: &title, Reason: reason, QualityAnswer: json.RawMessage("null"),
+		MediaType: ypl.MediaTypeVideo, SourceTS: &made, Connectors: []string{connector}, WaitingSinceTS: "2026-11-25T00:00:00.000Z",
 		Channel: &channel, ChannelFields: []string{"channel_title", "channel_id"},
 		LengthS: &seconds, Views: &views, Likes: &likes, CommentCount: &comments,
 		Comments: &server.ReviewComments{State: server.CommentsUnread},
+		Critique: &server.ReviewCritique{State: server.CritiqueDone, Answer: answer},
 		Sightings: []server.ReviewSighting{{
 			Connector: connector, Fields: map[string]string{"channel_title": channel, "channel_id": "UC" + id},
 		}},
 	}
 }
 
-func fit(n int) *int { return &n }
-
-// deck is four items: three videos the gate answered, two from one channel, and a Reddit save
-// with no answer, no metrics and no source time, which began to wait before the rest.
+// deck is four items: three videos critiqued, two from one channel, and a Reddit save with no
+// critique, no metrics and no source time, which began to wait before the rest.
 func deck() server.ReviewAnswer {
 	save, subreddit := "A post about sourdough", "r/baking"
 	fleet, personal := connectors.SideFleet, connectors.SidePersonal
@@ -112,9 +117,9 @@ func deck() server.ReviewAnswer {
 		},
 		WatchDefaultPlaylist: &later,
 		Items: []server.ReviewItem{
-			video("vida", "Gardening with robots", "Allotment Lab", "ypl-capture", store.ReasonQualityReview, 20, 10_000, 900, 300, 5, fit(9), "pass"),
-			video("vidb", "Tidal power explained", "Sea Notes", "ypl-channel", store.ReasonQualityReview, 24, 50_000, 1000, 1800, 6, fit(3), "unsure"),
-			video("vidc", "Robots in the greenhouse", "Allotment Lab", "ypl-capture", route.CauseGateWouldDrop, 10, 2000, 300, 600, 8, nil, "drop"),
+			video("vida", "Gardening with robots", "Allotment Lab", "ypl-capture", store.ReasonQualityReview, 20, 10_000, 900, 300, critique.RecommendSkim, 5),
+			video("vidb", "Tidal power explained", "Sea Notes", "ypl-channel", store.ReasonQualityReview, 24, 50_000, 1000, 1800, critique.RecommendSkim, 6),
+			video("vidc", "Robots in the greenhouse", "Allotment Lab", "ypl-capture", route.CauseGateWouldDrop, 10, 2000, 300, 600, critique.RecommendRead, 8),
 			{
 				Key: "reddit/t3_dd4", Zone: store.Outside, Title: &save, Reason: route.CausePersonSorts, QualityAnswer: json.RawMessage("null"),
 				Connectors: []string{"reddit-exports"}, WaitingSinceTS: "2026-11-01T00:00:00.000Z", Channel: &subreddit, ChannelFields: []string{},
@@ -150,10 +155,10 @@ func rowKeys(rows []gotermboard.Row) []string {
 	return keys
 }
 
-// The tab sorts the queue by when each item was made at its source, the gate's quality, likes per
-// view, shortest first, and the gate's fit, each item with no value last. It groups by channel or
-// connector, each group in the sort's order, or draws one list, and its filter reads the title and
-// the channel.
+// The tab sorts the queue by when each item was made at its source, the critique's score, likes
+// per view, and shortest first, each item with no value last. It groups by channel or connector,
+// each group in the sort's order, or draws one list, and its filter reads the title and the
+// channel.
 func TestTheReviewTabSortsGroupsAndFiltersTheQueue(t *testing.T) {
 	b := readBoard(t, &fakeService{answer: deck()})
 	for i, want := range [][]string{
@@ -161,7 +166,6 @@ func TestTheReviewTabSortsGroupsAndFiltersTheQueue(t *testing.T) {
 		{"vidc", "vidb", "vida", "t3_dd4"},
 		{"vidc", "vida", "vidb", "t3_dd4"},
 		{"vida", "vidc", "vidb", "t3_dd4"},
-		{"vida", "vidb", "vidc", "t3_dd4"},
 	} {
 		b.sortAt = i
 		var got []string
@@ -173,14 +177,14 @@ func TestTheReviewTabSortsGroupsAndFiltersTheQueue(t *testing.T) {
 		}
 	}
 
-	b.sortAt = slices.Index(sorts, store.SortQuality)
+	b.sortAt = slices.Index(sorts, store.SortCritique)
 	for grouping, want := range map[string][][]string{
 		store.GroupByConnector: {{"connector/ypl-capture", "vidc", "vida"}, {"connector/reddit-exports", "t3_dd4"}, {"connector/ypl-channel", "vidb"}},
 		store.GroupByChannel:   {{"channel/Allotment Lab", "vidc", "vida"}, {"channel/Sea Notes", "vidb"}, {"channel/r/baking", "t3_dd4"}},
 		store.GroupByNone:      {{"all", "vidc", "vidb", "vida", "t3_dd4"}},
 	} {
 		if got := drawn(b, grouping); !slices.EqualFunc(got, want, slices.Equal) {
-			t.Errorf("grouped by %s under quality the frame draws %v, want %v", grouping, got, want)
+			t.Errorf("grouped by %s under the critique the frame draws %v, want %v", grouping, got, want)
 		}
 	}
 
@@ -227,9 +231,9 @@ func TestTheCardsNumbersAreTheItemsOwn(t *testing.T) {
 	}
 }
 
-// A person filters the tab to one row, then decides on it. The decision keeps the card as the tab
-// showed it: the sort and grouping in force, the item's rank under the sort, its place among the
-// rows that the filter left, and the gate's numbers beside it.
+// A person filters the tab to one row, then rates it and decides on it. The decision keeps the
+// rating, and the card as the tab showed it: the sort and grouping in force, the item's rank under
+// the sort, its place among the rows that the filter left, and the critique's verdict beside it.
 func TestAPlacementFromAFilteredTabKeepsTheCardAsTheTabShowedIt(t *testing.T) {
 	service := &fakeService{answer: deck()}
 	b := readBoard(t, service)
@@ -245,22 +249,44 @@ func TestAPlacementFromAFilteredTabKeepsTheCardAsTheTabShowedIt(t *testing.T) {
 	}
 	suggestion := ChoiceBindings[route.ChoiceSuggestion].Key
 	runKey(m, letter(suggestion[0]))
+	runKey(m, letter('4'))
+	m.Update(tea.PasteMsg{Content: "clear and worth the hour"})
+	runKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if len(service.placed) != 1 {
-		t.Fatalf("%s sent %d placements, want one", suggestion, len(service.placed))
+		t.Fatalf("%s 4 sent %d placements, want one", suggestion, len(service.placed))
 	}
 	body := service.placed[0]
+	if r := body.Rating; r == nil || r.Score != 4 || r.Reason != "clear and worth the hour" {
+		t.Errorf("%s 4 sent the rating %+v, want 4 with the reason typed", suggestion, r)
+	}
 	p := body.Presented
-	if body.Choice != route.ChoiceSuggestion || body.Destination != "" || p == nil || p.Sort != store.SortQuality || p.Grouping != store.GroupByConnector || p.Rank != 1 || p.Position != 1 || p.Shown != 1 ||
-		p.Quality == nil || *p.Quality != 8 || p.Fit != nil || p.Verdict == nil || *p.Verdict != "drop" ||
-		p.Side == nil || *p.Side != connectors.SideFleet || body.DecidedAfterMS == nil || *body.DecidedAfterMS < 0 {
-		t.Errorf("%s placed by %s keeping %+v after %v ms, want suggestion with the one row shown, first under quality, grouped by connector",
+	if body.Choice != route.ChoiceSuggestion || body.Destination != "" || p == nil || p.Sort != store.SortCritique || p.Grouping != store.GroupByConnector || p.Rank != 1 || p.Position != 1 || p.Shown != 1 ||
+		p.Critique == nil || *p.Critique != critique.RecommendRead || p.CritiqueScore == nil || *p.CritiqueScore != 8 || p.Quality != nil ||
+		body.DecidedAfterMS == nil || *body.DecidedAfterMS < 0 {
+		t.Errorf("%s placed by %s keeping %+v after %v ms, want suggestion with the one row shown, first under the critique, grouped by connector",
 			suggestion, body.Choice, p, body.DecidedAfterMS)
 	}
 }
 
-// W asks which playlist, the service's default first and then each playlist this machine lists.
-// Enter takes the default, which the placement leaves to the service, and a number its playlist's
-// id.
+// A video's card leads with its critique and hides the transcript, which t shows.
+func TestAVideosCardLeadsWithItsCritiqueAndTShowsItsTranscript(t *testing.T) {
+	b := readBoard(t, &fakeService{answer: deck(), parse: &server.ParseAnswer{Text: "Words spoken on camera"}})
+	m := gotermboard.NewModel(b, gotermstyle.PaletteFor(nil))
+	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
+	key := m.Cursor()
+	card := b.document(key)
+	if id := strings.TrimPrefix(key, "youtube/"); !strings.Contains(card, "What "+id+" shows") || !strings.Contains(card, "### Summary") || strings.Contains(card, "Words spoken") {
+		t.Errorf("the card of %s reads:\n%s\nwant the critique and no transcript", key, card)
+	}
+	runKey(m, letter(KeyTranscript[0]))
+	if card := b.document(key); !strings.Contains(card, "Words spoken on camera") {
+		t.Errorf("after t the card of %s reads:\n%s\nwant the transcript", key, card)
+	}
+}
+
+// W asks which playlist once enter skips the rating, the service's default first and then each
+// playlist this machine lists. Enter takes the default, which the placement leaves to the
+// service, and a number its playlist's id.
 func TestWatchAsksForThePlaylistWithTheDefaultFirst(t *testing.T) {
 	service := &fakeService{answer: deck(), playlists: []Playlist{{ID: "PLb", Title: "Bench"}, {ID: "PLl", Title: "Later"}, {ID: "PLa", Title: "Audio"}}}
 	b := readBoard(t, service)
@@ -270,13 +296,17 @@ func TestWatchAsksForThePlaylistWithTheDefaultFirst(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
 	first := m.Cursor()
 	watch := ChoiceBindings[route.ChoiceWatch].Key
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	runKey(m, letter(watch[0]))
-	runKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	runKey(m, enter)
+	runKey(m, enter)
 	runKey(m, letter(watch[0]))
+	runKey(m, enter)
 	runKey(m, letter('3'))
-	runKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if len(service.placed) != 2 || service.placed[0].Choice != route.ChoiceWatch || service.placed[0].Playlist != "" || service.placed[1].Playlist != "PLb" {
-		t.Fatalf("after W enter on %s, then W 3 enter, the placements are %+v, want the default, then Bench by its id", first, service.placed)
+	runKey(m, enter)
+	if len(service.placed) != 2 || service.placed[0].Choice != route.ChoiceWatch || service.placed[0].Playlist != "" || service.placed[1].Playlist != "PLb" ||
+		service.placed[0].Rating != nil {
+		t.Fatalf("after W enter enter on %s, then W enter 3 enter, the placements are %+v, want the default unrated, then Bench by its id", first, service.placed)
 	}
 }
 
@@ -295,17 +325,21 @@ func TestPsycheRelatesHereAndArchiveAsksWhatWasLiked(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
 	first := m.Cursor()
 	service.refuse = errors.New("422 choice_refused: psyche is not declared")
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	runKey(m, letter(ChoiceBindings[route.ChoicePsyche].Key[0]))
+	runKey(m, enter)
 	if len(service.related) != 0 {
 		t.Fatalf("P on %s related %v though its placement was refused, want nothing sent to psyche", first, service.related)
 	}
 	m.MoveCursorTo(first)
 	runKey(m, letter(ChoiceBindings[route.ChoicePsyche].Key[0]))
+	runKey(m, enter)
 	if len(service.placed) != 1 || service.placed[0].Choice != route.ChoicePsyche || !slices.Equal(service.related, []string{first}) {
 		t.Fatalf("P on %s placed %+v and related %v, want it placed at psyche and related here", first, service.placed, service.related)
 	}
 	next := m.Cursor()
 	runKey(m, letter(ChoiceBindings[route.ChoiceArchive].Key[0]))
+	runKey(m, enter)
 	runKey(m, letter('h'))
 	if len(service.archived) != 1 || service.archived[0].Liked != route.LikedTheme {
 		t.Errorf("E h on %s archived %+v, want it archived for its theme", next, service.archived)

@@ -82,6 +82,11 @@ const StageQualityArm = "quality-arm"
 // so its tasks and outputs move no item's phase, decision or delivery.
 const StageComments = "comments"
 
+// StageCritique is a model's critique of an item read whole, queued once the
+// item waits in review, so a person decides from it. It sits on no item's
+// line, so its tasks and outputs move no item's phase, decision or delivery.
+const StageCritique = "critique"
+
 // Gates, each deciding by an appended decision.
 const (
 	GateQuality = "quality"
@@ -401,14 +406,14 @@ type Decision struct {
 
 // The sorts and the groupings that a review card's Presented names, the
 // first of each the review tab's default. schemas/ingestion-record.schema.json
-// enumerates each, and a test holds it to them. The schema also keeps reason
-// and verdict, which a card drawn by an older build names.
+// enumerates each, and a test holds it to them. The schema also keeps the
+// quality and fit sorts and the reason and verdict groupings, which a card
+// drawn by an older build names.
 const (
 	SortNewest       = "newest"
-	SortQuality      = "quality"
+	SortCritique     = "critique"
 	SortLikesPerView = "likes-per-view"
 	SortLength       = "length"
-	SortFit          = "fit"
 
 	GroupByChannel   = "channel"
 	GroupByConnector = "connector"
@@ -416,23 +421,25 @@ const (
 )
 
 var (
-	PresentedSorts     = []string{SortNewest, SortQuality, SortLikesPerView, SortLength, SortFit}
+	PresentedSorts     = []string{SortNewest, SortCritique, SortLikesPerView, SortLength}
 	PresentedGroupings = []string{GroupByChannel, GroupByConnector, GroupByNone}
 )
 
 // Presented is a review card as a person saw it when they decided: the sort
 // and grouping in force, the card's rank under that sort and its position
-// among the rows shown, how many rows were shown, the quality gate's quality,
-// fit, verdict and side guess with their confidences, and when the card was
-// drawn. A row shown is one on the table once the filter and the folds hid
-// theirs, on the screen or scrolled off it. Each holds no outsider text, so
-// it ships as a record.
+// among the rows shown, how many rows were shown, the critique's
+// recommendation and score, and when the card was drawn. A row shown is one
+// on the table once the filter and the folds hid theirs, on the screen or
+// scrolled off it. The quality gate's fields are nil on every card this build
+// draws, and hold what an older build drew. Each holds no outsider text, so it ships as a record.
 type Presented struct {
 	Sort              string   `json:"sort"`
 	Grouping          string   `json:"grouping"`
 	Rank              int      `json:"rank"`
 	Position          int      `json:"position"`
 	Shown             int      `json:"shown"`
+	Critique          *string  `json:"critique,omitempty"`
+	CritiqueScore     *int     `json:"critique_score,omitempty"`
 	Quality           *int     `json:"quality"`
 	Fit               *int     `json:"fit"`
 	Verdict           *string  `json:"verdict"`

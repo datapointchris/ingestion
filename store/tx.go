@@ -19,8 +19,9 @@ var ErrNoItem = errors.New("no such item")
 
 // Tx is one writing transaction. Every row it writes carries its stamp.
 type Tx struct {
-	tx *sql.Tx
-	at time.Time
+	tx        *sql.Tx
+	at        time.Time
+	phaseMove PhaseMove
 }
 
 // Now is the transaction's stamp, later than every write committed before it.

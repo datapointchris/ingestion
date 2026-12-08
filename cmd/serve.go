@@ -25,6 +25,7 @@ import (
 	"github.com/datapointchris/ingestion/comments"
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/contents"
+	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/deliver"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/gatetrust"
@@ -177,6 +178,7 @@ func replayableStages(st *store.Store, extractors *extract.Registry) map[string]
 		store.StageQuality:    qualitygate.Replayable(st),
 		store.StageQualityArm: qualitygate.ArmReplayable(st),
 		store.StageModelRead:  modelread.Replayable(st),
+		store.StageCritique:   critique.Replayable(st),
 		store.StageDeliver: {Queue: func(ctx context.Context, tx *store.Tx, item store.Item) (bool, error) {
 			return route.QueueDelivery(ctx, tx, item.Key)
 		}},
@@ -209,7 +211,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	version := buildVersion()
 
-	st, err := store.Open(ctx, filepath.Join(stateDir(cfg), "ingestion.db"))
+	st, err := store.Open(ctx, filepath.Join(stateDir(cfg), "ingestion.db"), store.WithPhaseMove(critique.AfterPhaseMove))
 	if err != nil {
 		return err
 	}
@@ -259,7 +261,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 			Store: st, Lander: lander, Scheduler: scheduler, Roots: roots, AfterApply: route.AfterApply(log), Links: extractors, Log: log,
 		}),
 		server.ReplayRoutes(st, replayableStages(st, extractors), log),
-		server.ReviewRoutes(st, comments.StateOf, watchDefault, log), server.TrustRoutes(st, log), server.RoutingRuleRoutes(st, log), accuracy.Routes(st, noteFloor, log),
+		server.ReviewRoutes(st, comments.StateOf, critique.StateOf, watchDefault, log), server.TrustRoutes(st, log), server.RoutingRuleRoutes(st, log), accuracy.Routes(st, noteFloor, log),
 		promptproposal.Routes(st, log), comments.Routes(st, log))
 	srv := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 

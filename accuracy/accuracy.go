@@ -13,7 +13,10 @@
 // A comparison reads the model's answer as it gave it, before any floor
 // turns a drop or a guess into review, so the counts by confidence band show
 // where a floor would sit. The quality gate's pass agrees with a placement on
-// a side, and its drop with a person's drop. The side gate's guess agrees
+// a side, and its drop with a person's drop. Where a person rated the item,
+// its newest rating labels the verdict in place of the placement: 1 and 2 as
+// a drop, 4 and 5 as kept, and 3 leaves the placement's label, so an archive
+// rated weak counts against a pass. The side gate's guess agrees
 // where it names the person's side, and a person's drop gives it nothing to
 // compare. An unsure answer neither agrees nor disagrees.
 //
@@ -215,6 +218,7 @@ func Measure(records, drafted []store.ItemRecords, noteFloor float64) Report {
 			continue
 		}
 		label := placement.Verdict
+		rated := ratedLabel(r, label)
 		report.Labels.Items++
 		switch label {
 		case connectors.SidePersonal:
@@ -231,7 +235,7 @@ func Measure(records, drafted []store.ItemRecords, noteFloor float64) Report {
 		gateAnswers := map[string][2][]comparison{}
 		answered := false
 		for _, o := range AnswersAt(r.Outputs, store.StageQuality) {
-			q, s := compare(o, label, names)
+			q, s := compare(o, label, rated, names)
 			answered = true
 			quality, side = append(quality, q), append(side, s...)
 			gateAnswers[o.ProducerVersion] = [2][]comparison{{q}, s}
@@ -250,7 +254,7 @@ func Measure(records, drafted []store.ItemRecords, noteFloor float64) Report {
 				arm = &armComparisons{items: map[string]bool{}}
 				arms[model] = arm
 			}
-			q, s := compare(o, label, names)
+			q, s := compare(o, label, rated, names)
 			arm.items[r.Item.Key] = true
 			arm.quality, arm.side = append(arm.quality, q), append(arm.side, s...)
 			arm.gateQuality, arm.gateSide = append(arm.gateQuality, theGate[0]...), append(arm.gateSide, theGate[1]...)
@@ -365,12 +369,15 @@ func answerOf(o store.Output) (qualitygate.Answer, error) {
 	return a, err
 }
 
-// compare sets o's verdict beside label, and its side guess where the label
-// is a side.
-func compare(o store.Output, label string, connectorNames []string) (comparison, []comparison) {
+// compare sets o's verdict beside rated where it is set, else beside label,
+// and its side guess where the label is a side.
+func compare(o store.Output, label, rated string, connectorNames []string) (comparison, []comparison) {
 	a, _ := answerOf(o)
 	base := comparison{label: label, connectors: connectorNames, model: modelOf(o), promptVersion: o.ProducerVersion}
 	verdict, side := Outcomes(a, label)
+	if rated != "" {
+		verdict = qualityOutcome(a.Verdict, rated)
+	}
 	q := base
 	q.answer, q.confidence, q.outcome = a.Verdict, a.VerdictConfidence, verdict
 	if side == "" {
@@ -379,6 +386,28 @@ func compare(o store.Output, label string, connectorNames []string) (comparison,
 	s := base
 	s.answer, s.confidence, s.outcome = a.Side, a.SideConfidence, side
 	return q, []comparison{s}
+}
+
+// ratedLabel is the label that the item's newest rating gives the gate's
+// verdict, by route.BandOf its score: a drop for BandLow, and for BandKept
+// the placement's side, or the personal side where the person dropped it. It
+// is "" for BandNeutral or where nobody rated the item, so the placement
+// stands.
+func ratedLabel(r store.ItemRecords, placed string) string {
+	rating, ok := r.NewestRating()
+	if !ok {
+		return ""
+	}
+	switch route.BandOf(rating.Score) {
+	case route.BandLow:
+		return route.VerdictDrop
+	case route.BandKept:
+		if placed == route.VerdictDrop {
+			return connectors.SidePersonal
+		}
+		return placed
+	}
+	return ""
 }
 
 // Outcomes compares the quality gate's answer a with a person's label: its

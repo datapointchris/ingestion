@@ -1463,6 +1463,13 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   `POST /api/v1/items/{key}/marks`. A mark against the gate's drop raises the trust that hides
   later drops, so `ingestion.review.place` alone does not write one. The decision is written
   either way.
+- **Each choice takes a rating from 1 to 5 with its reason.** `--rating` sends the score:
+  garbage, weak, okay, good or great. `--reason` sends why. The service refuses an overlong one. The
+  decision's write appends a `ratings` row. The person wrote the reason, so the whole row ships on
+  the record channel, as a decision's note does. The score's mark replaces the choice's own word to the gate. That word is
+  its mark, or a placement's disagreement with the gate's drop. 1 or 2 writes `low-quality`, 4
+  or 5 writes `read`, and 3 writes none. `gates agreement` labels the quality gate's verdict
+  from the newest rating, and so does the next prompt proposal.
 - **Two reasons wait in review only on records already written.** `shelved` is a read decision
   of verdict `shelf` that no opening followed. `learning-refused` is a learning sort that the
   quality gate did not pass. A person places either item by a choice.
@@ -1546,34 +1553,47 @@ source's field, so `match_values` ships on the text channel.
 stdin and stdout are both terminals, and prints its help anywhere else.
 Its `review` tab lists the review queue, grouped by channel. Each row shows the item's channel,
 such as a video's channel or `r/golang`, then its title and why it waits. A narrow screen cuts
-the title before the columns after it. Then come the quality gate's verdict and confidence, its
-quality estimate, its fit, and its side guess and confidence. A video's row adds its length,
-views and likes per view. Each row ends on how long ago the item was made at its source. The
-side panel reads the item under the cursor. It opens on the card:
+the title before the columns after it. Then comes the critique's recommendation and score, such
+as `SKIM 6`, or how the critique stands until it lands. A video's row adds its length, views and
+likes per view. Each row ends on how long ago the item was made at its source. Dim under the row
+sit its key, its connectors and the critique's one-line reason. The side panel reads the item
+under the cursor. It opens on the card:
 
 - the channel, the length and the upload day
 - the views, likes and comments, and the likes per view
-- the gate's quality, fit, verdict, reason and side hint
 - `gate-would-drop` where the gate would drop it, and how the read of its comments stands
 - `rule-would-hide` where a routing rule's share drew it, naming the rule and what it would do
 
-Under the card come its URL, the gate's whole answer, the note's draft where a model drafted one,
-the scan's findings, and its text, the post first and then each comment. `enter` reads it full
-screen.
+Under the card come the critique, what the comments say, the note's draft where a model drafted
+one, the scan's findings, and its text, the post first and then each comment. The critique gives
+its recommendation, score, category, reason and tags, then each of its category's sections. A
+video's or a recording's transcript stays hidden until `t` shows it, so the critique leads.
+`enter` reads it full screen. The quality gate reads only an item's opening. So the card shows
+none of the gate's numbers.
 
-`s` cycles the sort: newest made at its source, the gate's quality, likes per view, shortest
-first, and the gate's fit. An item with no value for the sort comes after every item with one.
+`s` cycles the sort: newest made at its source, the critique's highest score, likes per view, and
+shortest first. An item with no value for the sort comes after every item with one.
 `v` cycles the grouping: its channel, its connector, or none. None draws one list under the
-column titles. `/` filters the rows by any word of the title or the channel, and of the URL, the gate's
-idea and themes, or a sighting's fields.
+column titles. `/` filters the rows by any word of the title or the channel, and of the URL, the
+critique's category, reason and tags, or a sighting's fields.
 
 | Key | Does |
 | --- | --- |
 | `A` `L` `F` `W` `P` `E` | places it by `articles`, `learning`, `suggestion`, `watch` or `psyche`, or archives it, as the section on review's choices tells. The bar under the strip gives each choice a line naming where it sends an item |
 | `d` | drops it, after asking what decided it: its channel or another field of its source such as its subreddit, its title, its theme, its low quality, or none. A drop for low quality also marks it `low-quality` |
 | `c` | asks once what a video's top comments say, as the next section tells |
+| `t` | shows a video's or a recording's transcript, or hides it again |
 | `n` | writes a note in `$VISUAL` or `$EDITOR`, then places the item with it by the choice picked from a numbered menu. The decision keeps the note with the item, and no destination receives it. A suggestion's model read answers it |
 | `o` | opens its URL in the browser, where it is an http or https address |
+
+Each key that decides first asks a rating from 1 to 5: garbage, weak, okay, good or great. A
+rating then asks why, as one typed line. Enter skips either. The decision's write keeps the
+rating, as `--rating` and `--reason` on `review place`, `review archive` and `review drop` do.
+Each score writes the person's mark in place of the choice's own:
+
+- 1 or 2 writes `low-quality`
+- 3 writes none
+- 4 or 5 writes `read`
 
 Each key posts to the routes that `review place`, `review archive` and `review drop` post to,
 under the same login, so the decision is the person's. A placement or a drop also keeps `presented`,
@@ -1582,8 +1602,11 @@ the card as the tab showed it:
 - the sort and grouping in force
 - the item's rank under the sort, its position among the rows shown, and how many were shown,
   once the filter and the folds hid theirs
-- the gate's quality, fit, verdict and side guess, with their confidences
+- the critique's recommendation and score
 - when the cursor came to rest on it
+
+This build draws no gate field on the card. So `quality`, `fit`, `verdict` and `side`, with their
+confidences, are null. Older builds wrote them.
 
 `decided_after_ms` counts the milliseconds from then to the decision. Both sit on the side
 decision, and ship on the record channel, so a reader can measure how the card's order and
@@ -1667,6 +1690,37 @@ stands, and null where no source of the build reads its comments:
   `c` asks again, and so does `tasks retry`.
 - **The route refuses other items.** An item whose media type no source reads comments of gets
   422 `comments_not_read`.
+
+### Each item that waits in review takes one critique of its whole text
+
+The quality gate reads only an item's opening. A talk's opening is usually its
+introduction. So once an item moves into review, the write that moves it queues one task of
+capability `critique`. Each write that moves the item out of review withdraws a queued one. That
+covers a placement, an archive and a drop, so no call is spent on a decided item.
+
+- **The critique reads the item whole.** It reads the reading parse up to a bound. When the
+  worker cuts the text, the answer's `read` gives the characters shown and the total. The card
+  then names both. The fleet lens's context rides beside it, as for the note.
+- **The owner's own words and whole books take none.** A PDF of `sections.WholeFilePages` pages
+  or more takes no critique.
+- **One prompt holds six categories, and the model picks one.** They are `technical`,
+  `argumentative`, `informational`, `philosophical`, `creative` and `minimal`. Each names its
+  sections in order, so critiques of one kind compare.
+- **The answer holds to `prompts/critique/answer.schema.json`.** It gives the category, a
+  recommendation of `READ`, `SKIM` or `SKIP`, a score from 1 to 10, a one-sentence reason, the
+  category's sections and 3 to 5 tags. The worker fails an answer with a heading that its
+  category does not name.
+- **It runs on `[model.critique]`.** The model defaults to `claude-opus-5-5`, and the effort to
+  `high`. Its `agent` names the fleet agent that the queue adapter dispatches it under, and
+  defaults to the queue's. That agent may hold read-only commands, such as the owner's learning
+  plan.
+- **The answer is outsider text.** A model wrote it over a stranger's text, so it ships only as
+  `ingestion.text`.
+- **The review list carries how each item's critique stands**, and null where the item takes
+  none: `missing`, `writing`, `unclaimed`, `done` with the answer, or `failed`.
+- **A replay writes the first critique of each item that waited in review before the stage ran.**
+  `items replay --stage critique --key <key>` runs one, so its tokens are read before the rest.
+- **The stage sits on no item's line.** It moves no phase, places nothing and delivers nothing.
 
 ### `gates agreement` counts how often each gate's answer matched a person's placement
 

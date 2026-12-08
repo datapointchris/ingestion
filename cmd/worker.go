@@ -26,6 +26,7 @@ import (
 
 	"github.com/datapointchris/ingestion/comments"
 	"github.com/datapointchris/ingestion/contents"
+	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/deliver"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/lens"
@@ -57,8 +58,9 @@ const (
 // arm's, the note's and the prompt proposal's draft where port is open, the
 // model read's where both are, each of deliverers by its name, each handler
 // of opened, which openSources answers, and the comments stage's where port is
-// open and opened reads a source's comments. The quality gate, the note and
-// the model read quote each lens's context that contexts reads. A stage whose
+// open and opened reads a source's comments, and the critique's where port is
+// open. The quality gate, the note, the model read and the critique quote
+// each lens's context that contexts reads. A stage whose
 // work runs in a worker adds its handler here.
 func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliverer, opened openedSources,
 	port modelport.Port, scanner *scan.Scanner, contexts lens.Readers, models modelConfig, log *slog.Logger,
@@ -77,6 +79,8 @@ func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliver
 			topics.NewHandler(port, client, modelstage.Settings{Model: models.Topics.Model, Effort: models.Topics.Effort}, log),
 			qualitygate.NewHandler(port, client, contexts, quality, log), qualitygate.NewArmHandler(port, client, contexts, quality, log),
 			note.NewHandler(port, client, contexts, modelstage.Settings{Model: models.Note.Model, Effort: models.Note.Effort}, log),
+			critique.NewHandler(port, client, contexts,
+				modelstage.Settings{Model: models.Critique.Model, Effort: models.Critique.Effort, Agent: models.Critique.Agent}, log),
 			promptproposal.NewHandler(port, modelstage.Settings{Model: models.PromptProposal.Model, Effort: models.PromptProposal.Effort}, log))
 	}
 	if port != nil && scanner != nil {
@@ -246,7 +250,9 @@ func logModels(models modelConfig, log *slog.Logger) {
 		"note", asked(models.Note, note.DefaultModel, note.DefaultEffort),
 		"model-read", asked(models.ModelRead, modelread.DefaultModel, modelread.DefaultEffort),
 		"prompt-proposal", asked(models.PromptProposal, promptproposal.DefaultModel, promptproposal.DefaultEffort),
-		"comments", asked(models.Comments, comments.DefaultModel, comments.DefaultEffort))
+		"comments", asked(models.Comments, comments.DefaultModel, comments.DefaultEffort),
+		"critique", asked(models.Critique.stageModel, critique.DefaultModel, critique.DefaultEffort),
+		"critique_agent", cmp.Or(models.Critique.Agent, "the [model.queue] agent"))
 }
 
 // openModelPort opens the adapter that cfg's [model] table names. With none
@@ -447,6 +453,12 @@ var workerRunCmd = &cobra.Command{
 		"  [model.comments]   what the read of a video's top comments asks its run for\n" +
 		"  model              the model (default " + comments.DefaultModel + ")\n" +
 		"  effort             the effort (default " + comments.DefaultEffort + ")\n" +
+		"  [model.critique]   what the critique of an item in review asks its run for\n" +
+		"  model              the model (default " + critique.DefaultModel + ")\n" +
+		"  effort             the effort (default " + critique.DefaultEffort + ")\n" +
+		"  agent              the [model.queue] agent that runs it, one holding the\n" +
+		"                     read-only commands its prompt names (default the\n" +
+		"                     [model.queue] agent)\n" +
 		"\n" +
 		"The [model.queue] client needs the scopes\n" +
 		strings.Join(modelport.QueueScopes, " ") + ".\n" +

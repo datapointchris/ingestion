@@ -105,14 +105,14 @@ func (b *Board) chooseBy(name string) func(*gotermboard.Model, server.ItemListed
 	}
 }
 
-// archive asks what was liked, then archives it under that like.
+// archive asks the rating and what was liked, then archives it under that like.
 func (b *Board) archive(m *gotermboard.Model, it server.ItemListed) tea.Cmd {
 	channel := ""
 	if it.Channel != nil {
 		channel = *it.Channel
 	}
-	return review.AskLike(m, it.Key, channel, func(liked string) tea.Cmd {
-		body := server.ArchiveRequest{Liked: liked}
+	return review.AskLike(m, it.Key, channel, func(liked string, rating *server.Rating) tea.Cmd {
+		body := server.ArchiveRequest{Liked: liked, Rating: rating}
 		return b.writeRow(m, it.Key, "archiving "+it.Key, func() (string, error) { return b.service.Archive(b.ctx, it.Key, body) })
 	})
 }

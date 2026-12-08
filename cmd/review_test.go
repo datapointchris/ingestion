@@ -439,3 +439,42 @@ func TestAShelfReadOrALearningRefusalAlreadyWrittenWaitsInReviewForAChoice(t *te
 		t.Errorf("after an archive and a placement the review list holds %v, want nothing", c.review)
 	}
 }
+
+// A rating sent with a placement over the gate's drop teaches the gate once, because its mark takes
+// the place of the placement's disagreement. A 5 disagrees with the drop, and a 1 agrees with it.
+func TestARatedPlacementOverTheGatesDropTeachesTheGateOnce(t *testing.T) {
+	p := newGatedPipeline(t, lifeSet(t, withLife))
+	stand := newStandInDispatch(t, p.provider)
+	stand.answer = func(string) map[string]any { return judged(qualitygate.AnswerDrop, 0.95, connectors.SidePersonal, 0.4) }
+	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_aa1", "misc"), redditSave("t3_bb2", "misc"))})
+	p.parse(t, extract.Builtin())
+	p.scanFindingNothing(t)
+	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
+		t.Fatal(err)
+	}
+	p.run(t, p.qualityGate(t, stand.models(t, "haiku", "medium")))
+	for _, placed := range [][2]string{{"reddit/t3_aa1", "5"}, {"reddit/t3_bb2", "1"}} {
+		if out, err := runCLI(t, "review", "place", placed[0], "reading-list", "--rating", placed[1], "--config", p.config); err != nil {
+			t.Fatalf("review place %s --rating %s printed %q, %v", placed[0], placed[1], out, err)
+		}
+	}
+	rows, err := p.st.Reader().QueryContext(t.Context(), `SELECT item_key || ' ' || kind || ' ' || agreement FROM gate_trust_decisions ORDER BY item_key`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var words []string
+	for rows.Next() {
+		var w string
+		if err := rows.Scan(&w); err != nil {
+			t.Fatal(err)
+		}
+		words = append(words, w)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"reddit/t3_aa1 mark disagreed", "reddit/t3_bb2 mark agreed"}; !slices.Equal(words, want) {
+		t.Errorf("the gate's trust took %q, want one word per placement: %q", words, want)
+	}
+}

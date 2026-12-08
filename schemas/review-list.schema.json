@@ -71,6 +71,18 @@
               "error": {"description": "Why the read failed, and null unless it did.", "type": ["string", "null"]}
             }
           },
+          "critique": {
+            "description": "How the item's critique stands, which the service queues once the item waits in review. missing where the item takes a critique and holds no task of one, which a replay of the critique stage queues. writing while its task or its run has not ended, unclaimed while its task waits and no worker heard from lately claims critique tasks, done with the answer in the shape prompts/critique/answer.schema.json holds, plus read, the shown and total characters of the text, where the prompt quoted only its opening, and failed where its task failed, which `ingestion tasks retry` queues again. Null where the item takes no critique: the owner's own words, an item with no done parse, or a PDF of 50 pages or more. A model wrote the answer over outsider text, so it is outsider text.",
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["state", "answer", "task_id", "error"],
+            "properties": {
+              "state": {"enum": ["missing", "writing", "unclaimed", "done", "failed"]},
+              "answer": {"type": ["object", "null"]},
+              "task_id": {"type": ["string", "null"]},
+              "error": {"description": "Why the critique failed, and null unless it did.", "type": ["string", "null"]}
+            }
+          },
           "connectors": {"type": "array", "items": {"type": "string"}},
           "sightings": {
             "description": "Each connector's arrival of the item: the tags the side gate read, and the source's fields, such as a Reddit save's subreddit, which a routing rule matches.",

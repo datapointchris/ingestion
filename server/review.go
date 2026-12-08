@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/datapointchris/goapiauth"
 
@@ -143,7 +144,10 @@ type ReviewItem struct {
 	CommentCount *int64 `json:"comment_count"`
 	// Comments is how the read of what the item's top comments say stands,
 	// and nil where no source of this build reads the item's comments.
-	Comments       *ReviewComments  `json:"comments"`
+	Comments *ReviewComments `json:"comments"`
+	// Critique is how the item's critique stands, and nil where the item
+	// takes none, such as the owner's own words or a whole book.
+	Critique       *ReviewCritique  `json:"critique"`
 	Connectors     []string         `json:"connectors"`
 	Sightings      []ReviewSighting `json:"sightings"`
 	WaitingSinceTS string           `json:"waiting_since_ts"`
@@ -174,6 +178,32 @@ type ReviewComments struct {
 // of this build reads the item's comments. The comments stage answers it,
 // so the review list reports the state that its route acts on.
 type CommentsState func(r store.ItemRecords, claimed map[string]bool) *ReviewComments
+
+// The states of an item's critique. Missing is an item that takes a critique
+// and holds no task of one. A replay of the stage queues one. Unclaimed is a
+// critique queued while no worker heard from lately claims its tasks.
+const (
+	CritiqueMissing   = "missing"
+	CritiqueWriting   = "writing"
+	CritiqueUnclaimed = "unclaimed"
+	CritiqueDone      = "done"
+	CritiqueFailed    = "failed"
+)
+
+// ReviewCritique is how an item's critique stands, and its answer once done.
+// The answer is a model's over outsider text. Its read names how much of the
+// text the critique read, where the prompt quoted only the opening.
+type ReviewCritique struct {
+	State  string          `json:"state"`
+	Answer json.RawMessage `json:"answer"`
+	TaskID *string         `json:"task_id"`
+	Error  *string         `json:"error"`
+}
+
+// CritiqueState is how an item's critique stands in its records, given each
+// capability that a live worker claims, and nil where the item takes none.
+// The critique stage answers it.
+type CritiqueState func(r store.ItemRecords, claimed map[string]bool) *ReviewCritique
 
 // ReviewRule is the routing rule whose review share drew an item: its name,
 // and the destination that a keep would place it on, which is nil where a
@@ -223,6 +253,43 @@ type PlaceRequest struct {
 	Login          string           `json:"login,omitempty"`
 	Presented      *store.Presented `json:"presented,omitempty"`
 	DecidedAfterMS *int64           `json:"decided_after_ms,omitempty"`
+	Rating         *Rating          `json:"rating,omitempty"`
+}
+
+// Rating is a person's score of the item, sent with a placement, an archive
+// or a drop: 1 garbage, 2 weak, 3 okay, 4 good, 5 great, and why in their own
+// words. Where the caller may write marks, the score writes route.MarkOf's
+// mark in place of the choice's own.
+type Rating struct {
+	Score  int    `json:"score" jsonschema:"minimum=1,maximum=5"`
+	Reason string `json:"reason,omitempty" jsonschema:"maxLength=2000"`
+}
+
+// ratingReasonRunes bounds a rating's reason.
+const ratingReasonRunes = 2000
+
+// routeRating is r as route reads it, and nil where r is nil.
+func routeRating(r *Rating) *route.Rating {
+	if r == nil {
+		return nil
+	}
+	return &route.Rating{Score: r.Score, Reason: r.Reason}
+}
+
+// refusedRating refuses the request where r holds a score or a reason that a
+// rating cannot, and says whether it did.
+func refusedRating(w http.ResponseWriter, r *Rating) bool {
+	switch {
+	case r == nil:
+		return false
+	case r.Score < route.LowestScore || r.Score > route.HighestScore:
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a rating's score runs from %d to %d, not %d", route.LowestScore, route.HighestScore, r.Score)
+	case utf8.RuneCountInString(r.Reason) > ratingReasonRunes:
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a rating's reason holds at most %d characters", ratingReasonRunes)
+	default:
+		return false
+	}
+	return true
 }
 
 // ArchiveRequest archives an item: done, its record kept with no destination,
@@ -234,6 +301,7 @@ type ArchiveRequest struct {
 	Login          string           `json:"login,omitempty"`
 	Presented      *store.Presented `json:"presented,omitempty"`
 	DecidedAfterMS *int64           `json:"decided_after_ms,omitempty"`
+	Rating         *Rating          `json:"rating,omitempty"`
 }
 
 // DropRequest drops an item, which keeps its row. Cause names the aspect that
@@ -246,6 +314,7 @@ type DropRequest struct {
 	Login          string           `json:"login,omitempty"`
 	Presented      *store.Presented `json:"presented,omitempty"`
 	DecidedAfterMS *int64           `json:"decided_after_ms,omitempty"`
+	Rating         *Rating          `json:"rating,omitempty"`
 }
 
 // presentedSchema is the record schema's presented, which a card sent with a
@@ -288,14 +357,17 @@ type PlacementAnswer struct {
 // archive or a drop sent again with the same body appends nothing.
 // watchDefault is the playlist that a watch takes where its pick names none,
 // and "" where serve names none.
-func ReviewRoutes(st *store.Store, comments CommentsState, watchDefault string, log *slog.Logger) Routes {
+func ReviewRoutes(st *store.Store, comments CommentsState, critique CritiqueState, watchDefault string, log *slog.Logger) Routes {
 	if log == nil {
 		log = slog.Default()
 	}
 	if comments == nil {
 		comments = func(store.ItemRecords, map[string]bool) *ReviewComments { return nil }
 	}
-	h := reviewHandlers{store: st, comments: comments, watchDefault: watchDefault, log: log}
+	if critique == nil {
+		critique = func(store.ItemRecords, map[string]bool) *ReviewCritique { return nil }
+	}
+	h := reviewHandlers{store: st, comments: comments, critique: critique, watchDefault: watchDefault, log: log}
 	return func(r *Router) {
 		r.Handle(RouteReview, h.list)
 		r.Handle(RouteReviewPlace, h.place)
@@ -307,6 +379,7 @@ func ReviewRoutes(st *store.Store, comments CommentsState, watchDefault string, 
 type reviewHandlers struct {
 	store        *store.Store
 	comments     CommentsState
+	critique     CritiqueState
 	watchDefault string
 	log          *slog.Logger
 }
@@ -333,6 +406,7 @@ func (h reviewHandlers) list(w http.ResponseWriter, r *http.Request) {
 		item := ReviewItem{
 			Key: it.Item.Key, Zone: it.Item.Zone, Title: it.Item.Title, URL: it.Item.URL, Reason: it.Reason,
 			MediaType: it.Item.MediaType, SourceTS: it.Item.SourceTS, Comments: h.comments(it.ItemRecords, claimed),
+			Critique:   h.critique(it.ItemRecords, claimed),
 			Connectors: []string{}, Sightings: []ReviewSighting{}, WaitingSinceTS: it.Since,
 		}
 		roles := landing.ReadRoles(it.Sightings)
@@ -405,7 +479,7 @@ func (h reviewHandlers) place(w http.ResponseWriter, r *http.Request) {
 		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "cause is a lowercase word or words joined by hyphens, such as subreddit, not %q", body.Cause)
 		return
 	}
-	if h.refusedPresented(w, r, body.Presented, body.DecidedAfterMS) {
+	if h.refusedPresented(w, r, body.Presented, body.DecidedAfterMS) || refusedRating(w, body.Rating) {
 		return
 	}
 	if body.Choice != "" {
@@ -418,6 +492,7 @@ func (h reviewHandlers) place(w http.ResponseWriter, r *http.Request) {
 	}
 	h.decide(w, r, route.Placement{
 		Destination: body.Destination, Cause: body.Cause, Note: body.Note, Presented: body.Presented, DecidedAfterMS: body.DecidedAfterMS,
+		Rating: routeRating(body.Rating), Unmarked: !mayMark(r),
 	}, body.Login)
 }
 
@@ -430,10 +505,13 @@ func (h reviewHandlers) drop(w http.ResponseWriter, r *http.Request) {
 		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "cause is a lowercase word or words joined by hyphens, such as subreddit, not %q", body.Cause)
 		return
 	}
-	if h.refusedPresented(w, r, body.Presented, body.DecidedAfterMS) {
+	if h.refusedPresented(w, r, body.Presented, body.DecidedAfterMS) || refusedRating(w, body.Rating) {
 		return
 	}
-	h.decide(w, r, route.Placement{Cause: body.Cause, Note: body.Note, Presented: body.Presented, DecidedAfterMS: body.DecidedAfterMS, Unmarked: !mayMark(r)}, body.Login)
+	h.decide(w, r, route.Placement{
+		Cause: body.Cause, Note: body.Note, Presented: body.Presented, DecidedAfterMS: body.DecidedAfterMS, Unmarked: !mayMark(r),
+		Rating: routeRating(body.Rating),
+	}, body.Login)
 }
 
 // choose picks the item by body's choice, which place has checked but for
@@ -462,6 +540,7 @@ func (h reviewHandlers) choose(w http.ResponseWriter, r *http.Request, body Plac
 		made, err = route.Choose(r.Context(), tx, key, route.Pick{
 			Choice: body.Choice, Playlist: body.Playlist, DefaultPlaylist: h.watchDefault, Cause: body.Cause, Note: body.Note,
 			Login: login, ClientID: clientID, Presented: body.Presented, DecidedAfterMS: body.DecidedAfterMS,
+			Rating: routeRating(body.Rating), Unmarked: !mayMark(r),
 		})
 		return err
 	})
@@ -486,7 +565,7 @@ func (h reviewHandlers) archive(w http.ResponseWriter, r *http.Request) {
 		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "liked is one of %s, or left out, not %q", strings.Join(route.Likes, ", "), body.Liked)
 		return
 	}
-	if h.refusedPresented(w, r, body.Presented, body.DecidedAfterMS) {
+	if h.refusedPresented(w, r, body.Presented, body.DecidedAfterMS) || refusedRating(w, body.Rating) {
 		return
 	}
 	key, login, clientID, ok := h.decidedItem(w, r, body.Login)
@@ -499,6 +578,7 @@ func (h reviewHandlers) archive(w http.ResponseWriter, r *http.Request) {
 		var err error
 		made, err = route.Archive(r.Context(), tx, key, route.Archival{
 			Liked: body.Liked, Login: login, ClientID: clientID, Presented: body.Presented, DecidedAfterMS: body.DecidedAfterMS, Unmarked: unmarked,
+			Rating: routeRating(body.Rating),
 		})
 		return err
 	})

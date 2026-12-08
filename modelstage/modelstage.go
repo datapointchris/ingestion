@@ -51,10 +51,12 @@ const (
 // answer is kept without a second call. Where it keeps none, the output fails.
 var ErrKeepAgain = errors.New("the answer waits to be kept")
 
-// Settings are what a stage asks its run for.
+// Settings are what a stage asks its run for. Agent names the dispatch
+// service's agent where the stage runs on one other than the adapter's own.
 type Settings struct {
 	Model  string
 	Effort string
+	Agent  string
 }
 
 // Stage is one model stage as its handler runs it.
@@ -78,7 +80,8 @@ type Stage struct {
 	// returns the answer's fields that the answered line logs, never outsider
 	// text. An error fails the output, as an answer that breaks prompt's
 	// schema does, and `tasks retry` starts a new run. An error that wraps
-	// ErrKeepAgain leaves the output waiting on its dispatch instead.
+	// ErrKeepAgain leaves the output waiting on its dispatch instead. Where
+	// Keep sets out's Answer, the output keeps it in place of the run's.
 	Keep func(ctx context.Context, task worker.Task, prompt prompts.Prompt, answer json.RawMessage, out *server.ReportOutput) (logged []any, err error)
 }
 
@@ -176,7 +179,10 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 		log.Warn("the run's answer was not kept, so its output fails", "dispatch", progress.Dispatch, "run", a.Run, "error", err)
 		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason, Outputs: []server.ReportOutput{out}}
 	}
-	kept.State, kept.Answer = store.OutputDone, a.Output
+	kept.State = store.OutputDone
+	if kept.Answer == nil {
+		kept.Answer = a.Output
+	}
 	log.Info("the stage's run answered", append([]any{"dispatch", progress.Dispatch, "run", a.Run, "findings", len(kept.Findings)}, logged...)...)
 	return worker.Result{Outcome: server.OutcomeDone, Outputs: []server.ReportOutput{kept}}
 }
@@ -207,7 +213,7 @@ func (h handler) request(ctx context.Context, task worker.Task, prompt prompts.P
 	}
 	request := modelport.Request{
 		Subject: subject(task), Stage: h.stage.Name, PromptVersion: prompt.Version, NoteDigest: deref(store.NoteDigest(task.Answers())),
-		Prompt: text, Schema: prompt.Schema, Model: h.model(task), Effort: h.settings.Effort,
+		Prompt: text, Schema: prompt.Schema, Model: h.model(task), Effort: h.settings.Effort, Agent: h.settings.Agent,
 	}
 	if extractor, version := quoted(task); extractor != nil {
 		request.Parse = *extractor + "@" + *version

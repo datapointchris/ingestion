@@ -81,7 +81,7 @@ var Choices = []Choice{
 	},
 	{
 		Name: ChoiceArchive,
-		Help: "done: kept with no destination, marked read, asks what you liked",
+		Help: "done: kept with no destination, marked as rated or read, asks what you liked",
 	},
 	{
 		Name: ChoiceDrop,
@@ -169,6 +169,9 @@ type Pick struct {
 	Login, ClientID string
 	Presented       *store.Presented
 	DecidedAfterMS  *int64
+	// Rating and Unmarked are a Placement's.
+	Rating   *Rating
+	Unmarked bool
 }
 
 // ChoiceRefusedError is a pick that its choice cannot carry out on the item: no destination of the
@@ -259,7 +262,11 @@ func Choose(ctx context.Context, tx *store.Tx, key string, p Pick) ([]store.Deci
 			read = *drafted
 		}
 	}
-	return decideByPerson(ctx, tx, key, side, set, p.Note, &read)
+	made, err := decideByPerson(ctx, tx, key, side, set, p.Note, &read, p.Rating == nil || p.Unmarked)
+	if err == nil && p.Rating != nil {
+		err = rate(ctx, tx, key, *p.Rating, c.Name, side.DecidedBy, p.ClientID, p.Unmarked)
+	}
+	return made, err
 }
 
 // The likes that an archive may name: what the person liked about the item, which a keep-rule
@@ -275,13 +282,15 @@ var Likes = []string{LikedChannel, LikedTheme, LikedThisItem}
 
 // Archival is a person's archive of an item: done, such as a video watched elsewhere. Liked is what
 // they liked, one of Likes, or empty where they named none. Login, ClientID, Presented,
-// DecidedAfterMS and Unmarked are a Placement's, and Unmarked keeps the read mark unwritten.
+// DecidedAfterMS, Unmarked and Rating are a Placement's, and Unmarked keeps the read mark unwritten.
+// A rating's mark takes the place of the read mark.
 type Archival struct {
 	Liked           string
 	Login, ClientID string
 	Presented       *store.Presented
 	DecidedAfterMS  *int64
 	Unmarked        bool
+	Rating          *Rating
 }
 
 // ErrUnknownLike is an archive naming a like that is none of Likes.
@@ -316,6 +325,9 @@ func Archive(ctx context.Context, tx *store.Tx, key string, a Archival) ([]store
 	}
 	read := store.Decision{Gate: store.GateRead, Verdict: store.VerdictArchive, DecidedBy: side.DecidedBy, Cause: ChoiceArchive, ClientID: side.ClientID}
 	made, err := decide(ctx, tx, key, side, set, nil, nil, &read)
+	if err == nil && a.Rating != nil {
+		return made, rate(ctx, tx, key, *a.Rating, ChoiceArchive, side.DecidedBy, a.ClientID, a.Unmarked)
+	}
 	if err != nil || a.Unmarked {
 		return made, err
 	}
@@ -367,9 +379,10 @@ func personsSide(verdict, cause string, note *string, login, clientID string, pr
 	return side
 }
 
-// decideByPerson appends a person's side decision and read, and where the gate showed or hid the
-// item's drop, disagrees with it, as a placement on a destination does.
-func decideByPerson(ctx context.Context, tx *store.Tx, key string, side store.Decision, set connectors.Set, note *string, read *store.Decision) ([]store.Decision, error) {
+// decideByPerson appends a person's side decision and read. Where disagree is set and the gate
+// showed or hid the item's drop, it disagrees with the drop, as a placement on a destination does.
+// A choice sent with a rating that writes its mark leaves disagree unset.
+func decideByPerson(ctx context.Context, tx *store.Tx, key string, side store.Decision, set connectors.Set, note *string, read *store.Decision, disagree bool) ([]store.Decision, error) {
 	sightings, err := tx.Sightings(ctx, key)
 	if err != nil {
 		return nil, err
@@ -379,7 +392,7 @@ func decideByPerson(ctx context.Context, tx *store.Tx, key string, side store.De
 		return nil, err
 	}
 	made, err := decide(ctx, tx, key, side, set, sightings, note, read)
-	if err != nil || !sided || !gateDropped(held) {
+	if err != nil || !disagree || !sided || !gateDropped(held) {
 		return made, err
 	}
 	_, err = gatetrust.Disagree(ctx, tx, key, side.DecidedBy, text(side.ClientID))

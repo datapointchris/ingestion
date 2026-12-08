@@ -18,13 +18,15 @@ import (
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/ypl"
 )
 
 // document is the item's reading pane as markdown: its title, URL and where it came from, the
-// note's draft where one was drafted, the quality gate's whole answer, the scan's findings, then
-// the parse's text, each unit opened by its number and drawn as its extractor labels it. Every
-// value that an item carries is drawn literally, so markdown in a stranger's text reads as typed.
-// A code block of a web page is the one exception, held whole in a fence that it cannot close.
+// critique, what the comments say, the note's draft where one was drafted, the scan's findings,
+// then the parse's text, each unit opened by its number and drawn as its extractor labels it. A
+// video's or a recording's transcript shows only once t opens it. Every value that an item
+// carries is drawn literally, so markdown in a stranger's text reads as typed. A code block of a
+// web page is the one exception, held whole in a fence that it cannot close.
 func (b *Board) document(key string) string {
 	it, ok := b.queue.Value().item(key)
 	if !ok {
@@ -42,17 +44,16 @@ func (b *Board) document(key string) string {
 		fmt.Fprintf(&d, "- **from** %s\n", literalLine(sightingWords(s)))
 	}
 	d.WriteString(cardSection(it))
+	d.WriteString(critiqueSection(it))
 	d.WriteString(commentsSection(it))
 	d.WriteString(draftSection(it))
-	d.WriteString("\n## The quality gate's answer\n\n")
-	d.WriteString(answerSection(it))
-	d.WriteString(b.parseSections(key))
+	d.WriteString(b.parseSections(it))
 	return d.String()
 }
 
 // cardSection is what a person decides from at a glance: the channel, the length, when it was
-// made at its source, the views, likes and comments and the likes per view, then the gate's
-// quality, fit, verdict, reason and side guess, and whether the gate would drop it.
+// made at its source, the views, likes and comments and the likes per view, and why a gate or a
+// rule would have decided it without a person.
 func cardSection(it item) string {
 	rows := []string{"- **channel** " + literalLine(cmp.Or(channelOf(it), "none named"))}
 	if it.LengthS != nil {
@@ -73,16 +74,6 @@ func cardSection(it item) string {
 	if ratio, ok := likesPerView(it); ok {
 		rows = append(rows, "- **likes per view** "+literalLine(percent(ratio)))
 	}
-	if a := it.answer; a != nil {
-		rows = append(rows,
-			fmt.Sprintf("- **quality** %d of 10", a.Quality),
-			"- **fit** "+fitWords(a.Fit),
-			fmt.Sprintf("- **verdict** %s at %s confidence", literalLine(a.Verdict), confidence(a.VerdictConfidence)),
-			"- **reason** "+literalLine(cmp.Or(a.Reason, "none given")),
-			fmt.Sprintf("- **side hint** %s at %s confidence", literalLine(a.Side), confidence(a.SideConfidence)))
-	} else if g := it.Guess; g != nil {
-		rows = append(rows, fmt.Sprintf("- **side hint** %s at %s confidence", literalLine(g.Side), confidence(g.Confidence)))
-	}
 	if it.Reason == route.CauseGateWouldDrop {
 		rows = append(rows, "- **"+literalLine(route.CauseGateWouldDrop)+"** the gate would drop it, and its family has not earned hiding the drop")
 	}
@@ -100,12 +91,31 @@ func cardSection(it item) string {
 	return "\n## The card\n\n" + strings.Join(rows, "\n") + "\n"
 }
 
-// fitWords is the gate's fit to the owner's current work, or why there is none.
-func fitWords(fit *int) string {
-	if fit == nil {
-		return "none, since the gate read no record of the current work"
+// critiqueSection is the critique: its recommendation and score, its category, its reason and
+// tags, then each of its category's sections under its heading. A model wrote it over a
+// stranger's text, so every field is drawn literally. Until it lands, the section says how it
+// stands.
+func critiqueSection(it item) string {
+	switch {
+	case it.critiqueFault != "":
+		return "\n## The critique\n\nThe critique the store keeps could not be read: " + literalLine(it.critiqueFault) + "\n"
+	case it.critique == nil:
+		return "\n## The critique\n\n" + literalLine(critiqueWords(it.Critique, it.Key)) + "\n"
 	}
-	return strconv.Itoa(*fit) + " of 10"
+	c := it.critique
+	var d strings.Builder
+	fmt.Fprintf(&d, "\n## The critique: %s, %d of 10\n\n", literalLine(c.Recommendation), c.Score)
+	if c.Read != nil {
+		fmt.Fprintf(&d, "A model critiqued the first %d of the item's %d characters, as %s.\n\n", c.Read.Shown, c.Read.Total, literalLine(c.Category))
+	} else {
+		fmt.Fprintf(&d, "A model critiqued the item read whole, as %s.\n\n", literalLine(c.Category))
+	}
+	fmt.Fprintf(&d, "- **reason** %s\n", literalLine(c.Reason))
+	fmt.Fprintf(&d, "- **tags** %s\n", literalLine(strings.Join(c.Tags, ", ")))
+	for _, s := range c.Sections {
+		fmt.Fprintf(&d, "\n### %s\n\n%s\n", literalLine(s.Heading), literalBlock(s.Text))
+	}
+	return d.String()
 }
 
 // commentsSection is what a model read in the item's top comments, once the read is done. A model
@@ -158,9 +168,9 @@ func sightingWords(s server.ReviewSighting) string {
 	return strings.Join(parts, " · ")
 }
 
-// draftSection is the note's draft as a list: how sure it is, its summary, how it bears on the
-// owner's work, its idea, why the item was likely saved and its questions. A model drafted it from
-// the item, so every field is drawn literally. It is empty where no draft was made.
+// draftSection is the note's draft as a list: its summary, how it bears on the owner's work, its
+// idea, why the item was likely saved and its questions. A model drafted it from the item, so
+// every field is drawn literally. It is empty where no draft was made.
 func draftSection(it item) string {
 	switch {
 	case it.draftFault != "":
@@ -170,7 +180,6 @@ func draftSection(it item) string {
 	}
 	a := it.draft
 	rows := []string{
-		fmt.Sprintf("- **confidence** %s", confidence(a.Confidence)),
 		"- **summary** " + literalLine(a.Summary),
 		"- **relation** " + literalLine(a.Relation),
 		"- **idea** " + literalLine(a.Idea),
@@ -183,41 +192,10 @@ func draftSection(it item) string {
 		strings.Join(rows, "\n") + "\n"
 }
 
-// answerSection is the gate's whole answer as a list, or why there is none. With no answer, the
-// guess that the queue carries still shows.
-func answerSection(it item) string {
-	a := it.answer
-	if a == nil {
-		var d strings.Builder
-		switch {
-		case it.answerFault != "":
-			fmt.Fprintf(&d, "The answer the store keeps could not be read: %s\n", literalLine(it.answerFault))
-		default:
-			d.WriteString("The quality gate gave no answer.\n")
-		}
-		if g := it.Guess; g != nil {
-			fmt.Fprintf(&d, "\n- **side** %s at %s confidence\n", literalLine(g.Side), confidence(g.Confidence))
-		}
-		return d.String()
-	}
-	rows := []string{
-		fmt.Sprintf("- **verdict** %s at %s confidence", literalLine(a.Verdict), confidence(a.VerdictConfidence)),
-		fmt.Sprintf("- **quality** %d of 10", a.Quality),
-		fmt.Sprintf("- **side** %s at %s confidence", literalLine(a.Side), confidence(a.SideConfidence)),
-		"- **reason** " + literalLine(a.Reason),
-		"- **fit** " + fitWords(a.Fit),
-		"- **genre** " + literalLine(a.Genre),
-		"- **domains** " + literalLine(strings.Join(a.Domains, ", ")),
-		"- **themes** " + literalLine(strings.Join(a.Themes, "; ")),
-		"- **idea** " + literalLine(a.Idea),
-	}
-	return strings.Join(rows, "\n") + "\n"
-}
-
 // parseSections are the scan's findings and the parse's text, or what the read of the parse says
-// while it has not landed.
-func (b *Board) parseSections(key string) string {
-	p, read := b.parses.Value()[key]
+// while it has not landed. A transcript waits behind t, so the critique leads its card.
+func (b *Board) parseSections(it item) string {
+	p, read := b.parses.Value()[it.Key]
 	switch {
 	case !read && b.parses.Status().Fault != "":
 		return "\n## Text\n\n" + literalLine(b.parses.Status().Fault) + ". Moving to the row again, or R, reads it again.\n"
@@ -225,22 +203,24 @@ func (b *Board) parseSections(key string) string {
 		return "\n## Text\n\nReading the parse.\n"
 	case !p.found:
 		return "\n## Text\n\nThe item holds no usable parse.\n"
+	case transcribed(it) && !b.transcripts[it.Key]:
+		return p.findings + "\n## Text\n\nThe transcript is hidden. " + KeyTranscript + " shows it.\n"
 	}
-	return p.sections
+	return p.findings + p.text
 }
 
-// parseText is the scan's findings and the parse's text as markdown.
-func parseText(p server.ParseAnswer) string {
-	var d strings.Builder
-	d.WriteString("\n## The scan's findings\n\n")
-	d.WriteString(findingsSection(p))
-	d.WriteString("\n## Text\n\n")
+// transcribed says whether the item's text is a transcript, a video's or a recording's.
+func transcribed(it item) bool {
+	return it.MediaType == ypl.MediaTypeVideo || slices.Contains(store.MemoMediaTypes, it.MediaType)
+}
+
+// parseText is the scan's findings and the parse's text as markdown, each a section of its own.
+func parseText(p server.ParseAnswer) (findings, text string) {
+	findings = "\n## The scan's findings\n\n" + findingsSection(p)
 	if len(p.Units) == 0 {
-		d.WriteString(literalBlock(p.Text) + "\n")
-		return d.String()
+		return findings, "\n## Text\n\n" + literalBlock(p.Text) + "\n"
 	}
-	d.WriteString(unitsText(p) + "\n")
-	return d.String()
+	return findings, "\n## Text\n\n" + unitsText(p) + "\n"
 }
 
 // findingsSection lists each finding of the newest scan over the parse, with the unit it sits in

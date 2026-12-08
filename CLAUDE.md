@@ -39,6 +39,7 @@ never ahead of it. A stage's code goes in its own package:
 | `lens` | each lens's context: the owner's current work. The note, the model read and the quality gate's fit take it beside an item. Each context source registers its reader once from its own init, as a deliverer does. A cache sits over each reader. `slate` reads a slate tracker's focus and its active initiatives through slate's generated client. It asks for the initiatives as fleet resources. `slatestandin` holds what a stand-in slate answers in a test. slate's own `slatefake` serves those answers |
 | `modelread` | the model stage that reads a fleet item whole under its read decision's lens, beside the lens's context, and answers its note, or the note's draft quoted under its own heading, with a summary, a suggestion sentence, or both: its prompt's data and answer for `modelstage`'s handler, the scan of the suggestion before it is kept, and its replay |
 | `comments` | the model stage that reads what a video's top comments say when a person asks on its card: `StateOf`, how an item's read stands, which the review list and the route both answer, the route that queues one task per item, queues a failed one again and answers how the read stands, the reader of comments that a source registers by media type, and its prompt's data and answer for `modelstage`'s handler. It sits on no item's line, and its answer ships only as outsider text |
+| `critique` | the model stage that critiques an outsider's item in review, read whole. A person then decides from the critique rather than the gate's numbers. The store runs `AfterPhaseMove` in each write that moves an item's phase. It queues one critique as the item moves into review, and withdraws a queued one as it moves out. `Takes` leaves out the owner's words and a PDF of `sections.WholeFilePages` pages or more. The package holds its prompt's data and answer for `modelstage`'s handler, run on the fleet agent that `[model.critique] agent` names. `StateOf` says how an item's critique stands, for the review list. The package also holds the critique's replay. The model picks one of six categories, each with its sections in order. The stage sits on no item's line, and its answer ships only as outsider text |
 | `modelstage` | what every model stage's worker handler shares: the dispatch-once protocol, which starts a call once for an item or a prompt proposal, stores its dispatch and follows it, and a replay's estimate |
 | `promptproposal` | the weekly draft of a change to the quality gate's prompt: the projection of each miss, an answer of the gate that a person's placement from review or mark went against, as keys, enums, numbers and the person's words alone; the scheduler that serve runs on `[gates.proposals] schedule`, which writes an owner `prompt_proposals` row over the misses labeled since the last done proposal, with the prompt's text, and queues its one `prompt-proposal` task; the worker's handler, whose run's exact edits must each apply once to that text; and the route that lists the proposals |
 | `accuracy` | how often the quality gate's verdict and side guess agree with each label, a person's placement of an item that the gates sent to review first, overall and by confidence band, connector, model and prompt version; each arm by model beside the gate's answers on the same items; each note's draft by its confidence, kept by a person's placement, applied at the floor with no person, rewritten by a person's note, waiting in review or other; the route that answers it; and the comparisons of one answer with one label, which `promptproposal` reads too |
@@ -204,6 +205,13 @@ Docling, and the newest done parse otherwise.
   `ingestion.marks.write`, because a mark against a drop raises the trust that hides drops. A
   read decision of verdict `shelf` that no opening followed waits in review as `shelved`, and a
   learning sort that the gate did not pass as `learning-refused`.
+- **A choice may carry a person's rating from 1 to 5, with a reason.** The decision's write
+  appends it to `ratings`. The score's mark replaces the choice's own word to the gate: its mark,
+  or a placement's disagreement with the gate's drop. `route.BandOf` reads the score. 1 or 2
+  writes `low-quality`, 4 or 5 writes `read`, and 3 writes none. `accuracy` takes the label's
+  quality from the item's newest rating.
+- **The critique and the comments' read sit on no item's line.** serve queues a critique as an
+  item moves into review, in the write that moves it, and withdraws a queued one as it moves out.
 - **`ingestion push` starts no model stage.** A push of an item that the service holds starts no
   stage. A push of a new link lands it as the person's, placed at psyche and read as is, so only
   its parse and scan run. psyche's relate is its only model call. Only a person runs it, on the
@@ -320,8 +328,11 @@ the prompt's version, and gets back the structured answer.
   A model stage runs only where config names an adapter. With none named, the stage refuses, and
   the item waits there naming the missing setting. A stage never falls back to reaching a model
   some other way.
-- **A model stage holds no tools.** A model that reads outsider text must never hold both a private
-  read and a way to send data out. With no tools it holds neither.
+- **Each model stage holds only what its fleet agent grants.** `modelport.Request.Agent` names
+  that agent. Where it is empty, the queue adapter dispatches under its default. The claude-cli
+  adapter runs no agent. The critique's prompt asks for the learning plan's read commands. Where
+  the model cannot run them, its section says so. The stage's one write is its answer. serve
+  keeps the answer on the item's row.
 - **Each stage's prompt and schema live in this repo, versioned.** Each output records the prompt
   version beside it, so a better prompt replays over what is already landed. A schema's matched
   names, such as the side and the destinations, are enums that ingestion writes, never values

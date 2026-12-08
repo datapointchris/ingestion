@@ -1,6 +1,6 @@
 // Package review is the review tab of `ingestion tui`: the items that wait on a person's
-// placement, each opening into its text, the quality gate's whole answer and the scan's findings,
-// and placed by a choice's key, archived, dropped or placed with a note through the routes
+// placement, each opening into its critique, the scan's findings and its text, and placed by a
+// choice's key with a rating, archived, dropped or placed with a note through the routes
 // `ingestion review` calls.
 package review
 
@@ -17,8 +17,8 @@ import (
 	"github.com/datapointchris/gotermboard/keywrites"
 	"github.com/datapointchris/gotermboard/markdown"
 
+	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/note"
-	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 )
@@ -71,14 +71,14 @@ type held struct {
 	index        map[string]int
 }
 
-// item is one waiting item with the quality gate's answer and the note's draft decoded, or why
-// either could not be.
+// item is one waiting item with the note's draft and the critique decoded, or why either could
+// not be.
 type item struct {
 	server.ReviewItem
-	answer      *qualitygate.Answer
-	answerFault string
-	draft       *note.Answer
-	draftFault  string
+	draft         *note.Answer
+	draftFault    string
+	critique      *critique.Answer
+	critiqueFault string
 }
 
 func (h held) item(key string) (item, bool) {
@@ -93,8 +93,8 @@ func (h held) item(key string) (item, bool) {
 // none. The markdown is built as the parse is read, off the screen's loop, because a parse of
 // thousands of units takes a long moment to build and the pane is drawn on every open and close.
 type parsed struct {
-	sections string
-	found    bool
+	findings, text string
+	found          bool
 }
 
 // Outside is how the tab reaches the programs beside it. Open hands a URL to the browser. HandOver
@@ -137,6 +137,8 @@ type Board struct {
 	// decision's presented card counts from.
 	cursorKey string
 	cursorAt  time.Time
+	// transcripts holds each item whose transcript t showed.
+	transcripts map[string]bool
 }
 
 // NewBoard declares the board's reads, reading nothing yet.
@@ -146,7 +148,10 @@ func NewBoard(ctx context.Context, service Service, outside Outside) *Board {
 			return m.HandOver(cmd, then)
 		}
 	}
-	b := &Board{ctx: ctx, service: service, outside: outside, choiceKeys: NewChoiceKeys(ctx, service, outside), renderer: markdown.New(nil), drawnIn: map[string]string{}}
+	b := &Board{
+		ctx: ctx, service: service, outside: outside, choiceKeys: NewChoiceKeys(ctx, service, outside), renderer: markdown.New(nil),
+		drawnIn: map[string]string{}, transcripts: map[string]bool{},
+	}
 	b.queue = gotermboard.NewSource(sourceQueue, 30*time.Second, b.readQueue)
 	b.parses = gotermboard.NewSource(sourceParses, time.Hour, b.readParse)
 	return b
@@ -166,18 +171,18 @@ func (b *Board) readQueue(ctx context.Context) (held, string, error) {
 	}
 	for i, it := range answer.Items {
 		decoded := item{ReviewItem: it}
-		if len(it.QualityAnswer) > 0 && string(it.QualityAnswer) != "null" {
-			if a, err := qualitygate.DecodeAnswer(it.QualityAnswer); err != nil {
-				decoded.answerFault = err.Error()
-			} else {
-				decoded.answer = &a
-			}
-		}
 		if len(it.NoteDraft) > 0 && string(it.NoteDraft) != "null" {
 			if a, err := note.DecodeAnswer(it.NoteDraft); err != nil {
 				decoded.draftFault = err.Error()
 			} else {
 				decoded.draft = &a
+			}
+		}
+		if c := it.Critique; c != nil && c.State == server.CritiqueDone {
+			if a, err := critique.DecodeAnswer(c.Answer); err != nil {
+				decoded.critiqueFault = err.Error()
+			} else {
+				decoded.critique = &a
 			}
 		}
 		h.items = append(h.items, decoded)
@@ -211,7 +216,8 @@ func (b *Board) readParse(ctx context.Context) (map[string]parsed, string, error
 	}
 	next[*at] = parsed{found: found}
 	if found {
-		next[*at] = parsed{sections: parseText(answer), found: true}
+		findings, text := parseText(answer)
+		next[*at] = parsed{findings: findings, text: text, found: true}
 	}
 	return next, "", nil
 }
@@ -239,7 +245,8 @@ func (b *Board) Sources() []gotermboard.Refresher {
 // remembered display overrides on screen.
 func (b *Board) Groupings() []string { return store.PresentedGroupings }
 
-// TwoLines is gotermboard.TwoLineBoard's: each row's key and the gate's idea sit dim under it.
+// TwoLines is gotermboard.TwoLineBoard's: each row's key and the critique's reason sit dim under
+// it.
 func (b *Board) TwoLines() bool { return true }
 
 // ReadAll reads the queue, then the parse of the first row under the default grouping, for a frame

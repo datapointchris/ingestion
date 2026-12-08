@@ -113,7 +113,9 @@ var reviewPlaceCmd = &cobra.Command{
 		"or whose deliverer does not take the item, is refused and exits 2. A watch is\n" +
 		"refused the same way where the item's delivery holds another playlist.\n" +
 		"Placing an item again with the same choice, cause, note and playlist changes\n" +
-		"nothing.",
+		"nothing.\n" +
+		"\n" +
+		ratingHelp,
 	Example: "  ingestion review place reddit/t3_1h9xk2 articles --cause subreddit\n" +
 		"  ingestion review place reddit/t3_1h9xk2 suggestion \\\n" +
 		"    --note \"what would this change for retries?\"\n" +
@@ -142,14 +144,16 @@ var reviewArchiveCmd = &cobra.Command{
 		"as a video watched elsewhere. It takes the personal side and no destination,\n" +
 		"and its read decision is archive, so nothing reads or delivers it. It also\n" +
 		"writes your read mark, which teaches the quality gate as `ingestion items mark`\n" +
-		"does.\n" +
+		"does, unless --rating writes its own.\n" +
 		"\n" +
 		"--liked names what you liked, which the archive keeps as its cause, so a\n" +
 		"reader of the decisions learns what to keep from it: " + strings.Join(route.Likes, ", ") + ".\n" +
 		"Left out, the cause is unstated. A channel like also keeps the match on the\n" +
 		"channel's id, where the item's source gives its channel one, which a Reddit\n" +
 		"save's subreddit does not. Archiving an item again with the same like changes\n" +
-		"nothing.",
+		"nothing.\n" +
+		"\n" +
+		ratingHelp,
 	Example: "  ingestion review archive youtube/aqz-KE-bpKQ --liked channel\n" +
 		"  ingestion review archive reddit/t3_1h9xk2",
 	Args: cobra.ExactArgs(1),
@@ -164,14 +168,39 @@ var reviewDropCmd = &cobra.Command{
 		"it. --cause names the aspect that decided it, such as subreddit, channel,\n" +
 		"theme or title, so a filter can learn from it. Left out, the cause is\n" +
 		"unstated. --cause " + route.CauseLowQuality + " also writes your low-quality mark, which\n" +
-		"teaches the quality gate as `ingestion items mark` does. --note keeps why you\n" +
+		"teaches the quality gate as `ingestion items mark` does, unless --rating\n" +
+		"writes its own. --note keeps why you\n" +
 		"dropped it with the decision, and no model reads the item. Where the quality\n" +
 		"gate answered otherwise, the miss that `ingestion gates proposals` drafts from\n" +
-		"carries the note.",
+		"carries the note.\n" +
+		"\n" +
+		ratingHelp,
 	Example: "  ingestion review drop reddit/t3_1hb0qa --cause subreddit\n" +
 		"  ingestion review drop youtube/aqz-KE-bpKQ --cause " + route.CauseLowQuality,
 	Args: cobra.ExactArgs(1),
 	RunE: runReviewDrop,
+}
+
+// ratingHelp is what --rating and --reason do, for each review verb's help.
+const ratingHelp = "--rating scores the item from 1, garbage, to 5, great, and --reason says why\n" +
+	"in your words. 1 and 2 write your low-quality mark, 4 and 5 your read mark,\n" +
+	"and 3 none. That mark takes the place of the verb's own mark, and of a\n" +
+	"placement's disagreement with the gate's drop, so the gate learns once."
+
+// ratingOf is the rating that --rating and --reason name, and nil where
+// --rating is left out.
+func ratingOf(cmd *cobra.Command) (*server.Rating, error) {
+	score, _ := cmd.Flags().GetInt("rating")
+	reason, _ := cmd.Flags().GetString("reason")
+	switch rated := cmd.Flags().Changed("rating"); {
+	case !rated && reason != "":
+		return nil, fmt.Errorf("%w: --reason says why a rating scores what it does, so it goes with --rating", goclikit.ErrUsage)
+	case !rated:
+		return nil, nil
+	case score < route.LowestScore || score > route.HighestScore:
+		return nil, fmt.Errorf("%w: --rating runs from %d to %d, not %d", goclikit.ErrUsage, route.LowestScore, route.HighestScore, score)
+	}
+	return &server.Rating{Score: score, Reason: reason}, nil
 }
 
 func init() {
@@ -186,6 +215,10 @@ func init() {
 	reviewPlaceCmd.Flags().String("playlist", "", "Name the playlist that a watch adds the video to")
 	reviewArchiveCmd.Flags().String("liked", "", "Name what you liked: "+strings.Join(route.Likes, ", "))
 	reviewArchiveCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
+	for _, c := range []*cobra.Command{reviewPlaceCmd, reviewArchiveCmd, reviewDropCmd} {
+		c.Flags().Int("rating", 0, "Score the item from 1, garbage, to 5, great")
+		c.Flags().String("reason", "", "Say why the rating scores what it does, in your words")
+	}
 	for _, c := range []*cobra.Command{reviewListCmd, reviewPlaceCmd, reviewArchiveCmd, reviewDropCmd} {
 		c.Flags().String("api", "", "Call this server rather than the config file's api")
 		addConfigFlag(c)
@@ -242,8 +275,12 @@ func runReviewPlace(cmd *cobra.Command, args []string) error {
 	if note, _ := cmd.Flags().GetString("note"); note != "" {
 		body.Note = &note
 	}
+	var err error
+	if body.Rating, err = ratingOf(cmd); err != nil {
+		return err
+	}
 	if !ok || !c.RunsHere {
-		return sendReview(cmd, server.RouteReviewPlace, args[0], "place", body)
+		return sendReview(cmd, server.RouteReviewPlace, args[0], "place", body, body.Rating)
 	}
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
@@ -252,7 +289,7 @@ func runReviewPlace(cmd *cobra.Command, args []string) error {
 	if err := reviewRefusal(err); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintln(stderr, placedSentence(answer))
+	_, _ = fmt.Fprintln(stderr, placedSentence(answer, body.Rating))
 	return relateHere(ctx, config, api, answer.Key, asJSON, cmd.OutOrStdout(), stderr)
 }
 
@@ -275,7 +312,11 @@ func runReviewArchive(cmd *cobra.Command, args []string) error {
 	if body.Liked != "" && !slices.Contains(route.Likes, body.Liked) {
 		return fmt.Errorf("%w: --liked names %q, and an archive likes one of %s", goclikit.ErrUsage, body.Liked, strings.Join(route.Likes, ", "))
 	}
-	return sendReview(cmd, server.RouteReviewArchive, args[0], "archive", body)
+	var err error
+	if body.Rating, err = ratingOf(cmd); err != nil {
+		return err
+	}
+	return sendReview(cmd, server.RouteReviewArchive, args[0], "archive", body, body.Rating)
 }
 
 func runReviewDrop(cmd *cobra.Command, args []string) error {
@@ -284,7 +325,11 @@ func runReviewDrop(cmd *cobra.Command, args []string) error {
 	if note, _ := cmd.Flags().GetString("note"); note != "" {
 		body.Note = &note
 	}
-	return sendReview(cmd, server.RouteReviewDrop, args[0], "drop", body)
+	var err error
+	if body.Rating, err = ratingOf(cmd); err != nil {
+		return err
+	}
+	return sendReview(cmd, server.RouteReviewDrop, args[0], "drop", body, body.Rating)
 }
 
 // argumentRefusal is err as a usage error where the server refused what the
@@ -302,7 +347,7 @@ func argumentRefusal(err error, codes ...string) error {
 
 // sendReview posts body to the item's verb under route, and prints what the
 // decisions it made placed.
-func sendReview(cmd *cobra.Command, route server.Route, key, verb string, body any) error {
+func sendReview(cmd *cobra.Command, route server.Route, key, verb string, body any, rating *server.Rating) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
 	answer, raw, err := decideReview(cmd.Context(), configPath(cmd), api, route, key, verb, body)
@@ -314,7 +359,7 @@ func sendReview(cmd *cobra.Command, route server.Route, key, verb string, body a
 		_, err := w.Write(raw)
 		return err
 	}
-	_, err = fmt.Fprintln(w, placedSentence(answer))
+	_, err = fmt.Fprintln(w, placedSentence(answer, rating))
 	return err
 }
 
@@ -338,9 +383,10 @@ func decideReview(ctx context.Context, path, api string, route server.Route, key
 	return answer, raw, err
 }
 
-// placedSentence says where the answer's decisions put the item, and how it
-// is read.
-func placedSentence(a server.PlacementAnswer) string {
+// placedSentence says where the answer's decisions put the item, how it is
+// read, and the mark that taught the quality gate: the rating's where one was
+// sent, in place of the choice's own.
+func placedSentence(a server.PlacementAnswer, rating *server.Rating) string {
 	side := a.Decisions[0]
 	var read *server.DecisionView
 	for i, d := range a.Decisions[1:] {
@@ -357,13 +403,16 @@ func placedSentence(a server.PlacementAnswer) string {
 		case route.LikedChannel, route.LikedTheme:
 			liked = ", liked for its " + side.Cause
 		}
+		if rating != nil {
+			return fmt.Sprintf("Archived %s%s. Its record stays with no destination.", a.Key, liked) + ratedWords(rating)
+		}
 		return fmt.Sprintf("Archived %s%s. Its record stays with no destination, and your read mark teaches the quality gate.", a.Key, liked)
-	case side.Destination == nil && side.Cause == route.CauseLowQuality:
+	case side.Destination == nil && side.Cause == route.CauseLowQuality && rating == nil:
 		return fmt.Sprintf("Dropped %s, cause %s, and marked it low quality, which teaches the quality gate.", a.Key, side.Cause)
 	case side.Destination == nil:
-		return fmt.Sprintf("Dropped %s, cause %s.", a.Key, side.Cause)
+		return fmt.Sprintf("Dropped %s, cause %s.", a.Key, side.Cause) + ratedWords(rating)
 	case side.Verdict != connectors.SidePersonal && side.Verdict != connectors.SideFleet:
-		return fmt.Sprintf("Placed %s on %s, which takes no side, so it is dropped.", a.Key, *side.Destination)
+		return fmt.Sprintf("Placed %s on %s, which takes no side, so it is dropped.", a.Key, *side.Destination) + ratedWords(rating)
 	}
 	how := "unread"
 	switch {
@@ -377,5 +426,21 @@ func placedSentence(a server.PlacementAnswer) string {
 	if side.Playlist != nil {
 		to += " in the playlist " + *side.Playlist
 	}
-	return fmt.Sprintf("Placed %s on %s: side %s, %s.", a.Key, to, side.Verdict, how)
+	return fmt.Sprintf("Placed %s on %s: side %s, %s.", a.Key, to, side.Verdict, how) + ratedWords(rating)
+}
+
+// ratedWords names the rating sent with a choice and the mark that its band
+// writes, and is empty where no rating was sent.
+func ratedWords(r *server.Rating) string {
+	if r == nil || r.Score < route.LowestScore || r.Score > route.HighestScore {
+		return ""
+	}
+	words := fmt.Sprintf(" Rated %d, %s", r.Score, route.ScoreWords[r.Score-1])
+	switch route.BandOf(r.Score) {
+	case route.BandLow:
+		return words + ": your low-quality mark teaches the quality gate."
+	case route.BandKept:
+		return words + ": your read mark teaches the quality gate."
+	}
+	return words + ", which writes no mark."
 }

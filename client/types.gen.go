@@ -49,8 +49,11 @@ type ArchiveRequest struct {
 	Liked          *string `json:"liked,omitempty"`
 	Login          *string `json:"login,omitempty"`
 
-	// Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the quality gate's quality, fit, verdict and side guess with their confidences, and when the card was drawn.
+	// Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the critique's recommendation and score, and when the card was drawn.
 	Presented *Presented `json:"presented,omitempty"`
+
+	// Rating Rating is a person's score of the item, sent with a placement, an archive or a drop: 1 garbage, 2 weak, 3 okay, 4 good, 5 great, and why in their own words.
+	Rating *Rating `json:"rating,omitempty"`
 }
 
 // BlobAnswer BlobAnswer is what a blob write answers: schemas/blob.schema.json.
@@ -316,8 +319,11 @@ type DropRequest struct {
 	Login          *string `json:"login,omitempty"`
 	Note           *string `json:"note,omitempty"`
 
-	// Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the quality gate's quality, fit, verdict and side guess with their confidences, and when the card was drawn.
+	// Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the critique's recommendation and score, and when the card was drawn.
 	Presented *Presented `json:"presented,omitempty"`
+
+	// Rating Rating is a person's score of the item, sent with a placement, an archive or a drop: 1 garbage, 2 weak, 3 okay, 4 good, 5 great, and why in their own words.
+	Rating *Rating `json:"rating,omitempty"`
 }
 
 // Finding Finding is one scanner rule's match, without its span: where it starts and how many bytes it covers.
@@ -844,8 +850,11 @@ type PlaceRequest struct {
 	Note           *string `json:"note,omitempty"`
 	Playlist       *string `json:"playlist,omitempty"`
 
-	// Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the quality gate's quality, fit, verdict and side guess with their confidences, and when the card was drawn.
+	// Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the critique's recommendation and score, and when the card was drawn.
 	Presented *Presented `json:"presented,omitempty"`
+
+	// Rating Rating is a person's score of the item, sent with a placement, an archive or a drop: 1 garbage, 2 weak, 3 okay, 4 good, 5 great, and why in their own words.
+	Rating *Rating `json:"rating,omitempty"`
 }
 
 // PlacementAnswer PlacementAnswer is what a placement, an archive or a drop answers: schemas/review-placement.schema.json.
@@ -855,8 +864,10 @@ type PlacementAnswer struct {
 	SchemaVersion int             `json:"schema_version"`
 }
 
-// Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the quality gate's quality, fit, verdict and side guess with their confidences, and when the card was drawn.
+// Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the critique's recommendation and score, and when the card was drawn.
 type Presented struct {
+	Critique          *string  `json:"critique,omitempty"`
+	CritiqueScore     *int     `json:"critique_score,omitempty"`
 	DrawnTS           string   `json:"drawn_ts"`
 	Fit               *int     `json:"fit"`
 	Grouping          string   `json:"grouping"`
@@ -910,6 +921,12 @@ type PushedItem struct {
 	Created bool   `json:"created"`
 	Key     string `json:"key"`
 	Zone    string `json:"zone"`
+}
+
+// Rating Rating is a person's score of the item, sent with a placement, an archive or a drop: 1 garbage, 2 weak, 3 okay, 4 good, 5 great, and why in their own words.
+type Rating struct {
+	Reason *string `json:"reason,omitempty"`
+	Score  int     `json:"score"`
 }
 
 // Refusal Refusal is the body of every answer that refuses a request, as goapiauth's own refusals write it.
@@ -1093,6 +1110,14 @@ type ReviewComments struct {
 	TaskID *string `json:"task_id"`
 }
 
+// ReviewCritique ReviewCritique is how an item's critique stands, and its answer once done.
+type ReviewCritique struct {
+	Answer any     `json:"answer"`
+	Error  *string `json:"error"`
+	State  string  `json:"state"`
+	TaskID *string `json:"task_id"`
+}
+
 // ReviewDestination ReviewDestination is a declared destination and the side it gives an item.
 type ReviewDestination struct {
 	Name string  `json:"name"`
@@ -1120,8 +1145,12 @@ type ReviewItem struct {
 	// and nil where no source of this build reads the item's comments.
 	Comments   *ReviewComments `json:"comments"`
 	Connectors *[]string       `json:"connectors"`
-	Guess      *ReviewGuess    `json:"guess"`
-	Key        string          `json:"key"`
+
+	// Critique Critique is how the item's critique stands, and nil where the item
+	// takes none, such as the owner's own words or a whole book.
+	Critique *ReviewCritique `json:"critique"`
+	Guess    *ReviewGuess    `json:"guess"`
+	Key      string          `json:"key"`
 
 	// LengthS LengthS is how long the item runs in seconds, and Views, Likes and
 	// CommentCount how it was received, each null where no sighting carries

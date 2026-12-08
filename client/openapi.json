@@ -14,6 +14,9 @@
           },
           "decided_after_ms": {
             "type": "integer"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/Rating"
           }
         },
         "additionalProperties": false,
@@ -976,6 +979,9 @@
           },
           "decided_after_ms": {
             "type": "integer"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/Rating"
           }
         },
         "additionalProperties": false,
@@ -2818,6 +2824,9 @@
           },
           "decided_after_ms": {
             "type": "integer"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/Rating"
           }
         },
         "additionalProperties": false,
@@ -2870,6 +2879,12 @@
             "type": "integer"
           },
           "shown": {
+            "type": "integer"
+          },
+          "critique": {
+            "type": "string"
+          },
+          "critique_score": {
             "type": "integer"
           },
           "quality": {
@@ -2952,7 +2967,7 @@
           "side_confidence",
           "drawn_ts"
         ],
-        "description": "Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the quality gate's quality, fit, verdict and side guess with their confidences, and when the card was drawn."
+        "description": "Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the critique's recommendation and score, and when the card was drawn."
       },
       "PromoteRequest": {
         "properties": {
@@ -3052,6 +3067,25 @@
           "created"
         ],
         "description": "PushedItem is one item a push or a drop landed."
+      },
+      "Rating": {
+        "properties": {
+          "score": {
+            "type": "integer",
+            "maximum": 5,
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "score"
+        ],
+        "description": "Rating is a person's score of the item, sent with a placement, an archive or a drop: 1 garbage, 2 weak, 3 okay, 4 good, 5 great, and why in their own words."
       },
       "Refusal": {
         "properties": {
@@ -3670,6 +3704,43 @@
         ],
         "description": "ReviewComments is how the read of an item's comments stands, and its answer once done."
       },
+      "ReviewCritique": {
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "answer": true,
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state",
+          "answer",
+          "task_id",
+          "error"
+        ],
+        "description": "ReviewCritique is how an item's critique stands, and its answer once done."
+      },
       "ReviewDestination": {
         "properties": {
           "name": {
@@ -3860,6 +3931,17 @@
             ],
             "description": "Comments is how the read of what the item's top comments say stands,\nand nil where no source of this build reads the item's comments."
           },
+          "critique": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewCritique"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Critique is how the item's critique stands, and nil where the item\ntakes none, such as the owner's own words or a whole book."
+          },
           "connectors": {
             "anyOf": [
               {
@@ -3911,6 +3993,7 @@
           "likes",
           "comment_count",
           "comments",
+          "critique",
           "connectors",
           "sightings",
           "waiting_since_ts"

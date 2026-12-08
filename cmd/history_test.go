@@ -137,6 +137,7 @@ func TestTheHistoryTabListsAGateDropAndAPlacementThereOverrulesTheGate(t *testin
 		t.Fatalf("the cursor does not reach %s", hidden)
 	}
 	runKey(t, m, letter('A'))
+	runKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	p.run(t, p.lifeDeliverer(t, life))
 	if life.find(func(a *standInArticle) bool { return text(a.sourceKey) == hidden }) == nil {
 		t.Errorf("life holds no article under %s after the articles key placed it from history", hidden)
