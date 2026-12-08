@@ -1465,8 +1465,8 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   either way.
 - **Each choice takes a rating from 1 to 5 with its reason.** `--rating` sends the score:
   garbage, weak, okay, good or great. `--reason` sends why. The service refuses an overlong one. The
-  decision's write appends a `ratings` row. The row ships on the record channel, and its reason
-  on the text channel. The score's mark replaces the choice's own word to the gate. That word is
+  decision's write appends a `ratings` row. The person wrote the reason, so the whole row ships on
+  the record channel, as a decision's note does. The score's mark replaces the choice's own word to the gate. That word is
   its mark, or a placement's disagreement with the gate's drop. 1 or 2 writes `low-quality`, 4
   or 5 writes `read`, and 3 writes none. `gates agreement` labels the quality gate's verdict
   from the newest rating, and so does the next prompt proposal.
