@@ -354,7 +354,7 @@ type PlacementAnswer struct {
 
 // ReviewRoutes are the routes for a person, or a service acting for one, to
 // read the review queue, and place, archive or drop an item. A placement, an
-// archive or a drop sent again with the same body appends nothing.
+// archive or a drop sent again with the same body appends only its rating.
 // watchDefault is the playlist that a watch takes where its pick names none,
 // and "" where serve names none.
 func ReviewRoutes(st *store.Store, comments CommentsState, critique CritiqueState, watchDefault string, log *slog.Logger) Routes {

@@ -458,6 +458,17 @@ func TestARatedPlacementOverTheGatesDropTeachesTheGateOnce(t *testing.T) {
 			t.Fatalf("review place %s --rating %s printed %q, %v", placed[0], placed[1], out, err)
 		}
 	}
+	// Rating an item already placed keeps the rating, and teaches the gate nothing more.
+	if out, err := runCLI(t, "review", "place", "reddit/t3_aa1", "reading-list", "--rating", "2", "--config", p.config); err != nil {
+		t.Fatalf("a repeated placement with a rating printed %q, %v", out, err)
+	}
+	var newest int
+	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT score FROM ratings WHERE item_key = 'reddit/t3_aa1' ORDER BY sequence DESC LIMIT 1`).Scan(&newest); err != nil {
+		t.Fatal(err)
+	}
+	if newest != 2 {
+		t.Errorf("the repeated placement left the newest rating at %d, want 2", newest)
+	}
 	rows, err := p.st.Reader().QueryContext(t.Context(), `SELECT item_key || ' ' || kind || ' ' || agreement FROM gate_trust_decisions ORDER BY item_key`)
 	if err != nil {
 		t.Fatal(err)

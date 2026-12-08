@@ -194,7 +194,7 @@ var ErrUnknownChoice = errors.New("the choice is none that places an item")
 // fleet lens, after a note's draft, and takes a draft already done. Watch keeps the playlist on its
 // side decision for the delivery, and a watch whose item's delivery already holds another playlist
 // is refused, since a delivery adds the video to one. A pick that repeats the newest side decision,
-// playlist included, appends nothing. A pick of an item whose drop the gate showed or hid disagrees
+// playlist included, appends only its rating, with no mark. A pick of an item whose drop the gate showed or hid disagrees
 // with the gate, as a placement does. It answers what Place answers, a ChoiceRefusedError, and
 // ErrUnknownChoice.
 func Choose(ctx context.Context, tx *store.Tx, key string, p Pick) ([]store.Decision, error) {
@@ -246,6 +246,9 @@ func Choose(ctx context.Context, tx *store.Tx, key string, p Pick) ([]store.Deci
 		side.Playlist = &playlist
 	}
 	if made, ok, err := repeated(ctx, tx, key, side); err != nil || ok {
+		if err == nil {
+			err = rateRepeat(ctx, tx, key, p.Rating, c.Name, side.DecidedBy, p.ClientID)
+		}
 		return made, err
 	}
 	read := store.Decision{Gate: store.GateRead, Verdict: c.Read, DecidedBy: side.DecidedBy, Cause: c.Name, ClientID: side.ClientID}
@@ -301,7 +304,7 @@ var ErrUnknownLike = errors.New("the like is none that an archive names")
 // archive, so nothing reads or delivers it. A channel like keeps on the side decision the match that
 // it implies, where a sighting holds the channel's id. It then writes the person's read mark, which
 // teaches the quality gate as the mark does, unless the archival is Unmarked. An archive that
-// repeats the newest side decision appends nothing. It answers store.ErrNoItem, a ChapterError and
+// repeats the newest side decision appends only its rating, with no mark. It answers store.ErrNoItem, a ChapterError and
 // ErrUnknownLike.
 func Archive(ctx context.Context, tx *store.Tx, key string, a Archival) ([]store.Decision, error) {
 	if a.Liked != "" && !slices.Contains(Likes, a.Liked) {
@@ -321,6 +324,9 @@ func Archive(ctx context.Context, tx *store.Tx, key string, a Archival) ([]store
 		}
 	}
 	if made, ok, err := repeated(ctx, tx, key, side); err != nil || ok {
+		if err == nil {
+			err = rateRepeat(ctx, tx, key, a.Rating, ChoiceArchive, side.DecidedBy, a.ClientID)
+		}
 		return made, err
 	}
 	read := store.Decision{Gate: store.GateRead, Verdict: store.VerdictArchive, DecidedBy: side.DecidedBy, Cause: ChoiceArchive, ClientID: side.ClientID}

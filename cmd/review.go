@@ -185,7 +185,9 @@ var reviewDropCmd = &cobra.Command{
 const ratingHelp = "--rating scores the item from 1, garbage, to 5, great, and --reason says why\n" +
 	"in your words. 1 and 2 write your low-quality mark, 4 and 5 your read mark,\n" +
 	"and 3 none. That mark takes the place of the verb's own mark, and of a\n" +
-	"placement's disagreement with the gate's drop, so the gate learns once."
+	"placement's disagreement with the gate's drop, so the gate learns once. A\n" +
+	"choice that repeats your last one on the item keeps the rating and writes no\n" +
+	"mark, since that choice already wrote its own."
 
 // ratingOf is the rating that --rating and --reason name, and nil where
 // --rating is left out.
@@ -438,9 +440,9 @@ func ratedWords(r *server.Rating) string {
 	words := fmt.Sprintf(" Rated %d, %s", r.Score, route.ScoreWords[r.Score-1])
 	switch route.BandOf(r.Score) {
 	case route.BandLow:
-		return words + ": your low-quality mark teaches the quality gate."
+		return words + ": your low-quality mark teaches the quality gate, unless this repeats your last choice."
 	case route.BandKept:
-		return words + ": your read mark teaches the quality gate."
+		return words + ": your read mark teaches the quality gate, unless this repeats your last choice."
 	}
 	return words + ", which writes no mark."
 }

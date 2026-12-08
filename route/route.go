@@ -1115,7 +1115,7 @@ func (e *PushOnlyError) Error() string {
 // note's draft takes the draft, so its read by a model answers the draft, as
 // the person's decision. A person can place any item, including one that
 // a rule already placed. A placement that repeats the newest side decision
-// appends nothing, and answers the decisions it made. A placement on a
+// appends only its rating, with no mark, and answers the decisions it made. A placement on a
 // destination of an item whose drop the gate showed or hid disagrees with the
 // gate, which returns each family of its answer to rung 0. A drop for low
 // quality also writes the person's low-quality mark, which teaches the
@@ -1172,6 +1172,9 @@ func Place(ctx context.Context, tx *store.Tx, key string, p Placement) ([]store.
 		side.Verdict, side.Destination = verdictOf(destination), &destination.Name
 	}
 	if made, ok, err := repeated(ctx, tx, key, side); err != nil || ok {
+		if err == nil {
+			err = rateRepeat(ctx, tx, key, p.Rating, cmp.Or(p.Destination, ChoiceDrop), side.DecidedBy, p.ClientID)
+		}
 		return made, err
 	}
 	sightings, err := tx.Sightings(ctx, key)

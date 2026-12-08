@@ -80,3 +80,13 @@ func rate(ctx context.Context, tx *store.Tx, key string, r Rating, choice, decid
 	_, _, err := gatetrust.Mark(ctx, tx, key, gatetrust.Marking{Mark: mark, DecidedBy: decidedBy, ClientID: clientID})
 	return err
 }
+
+// rateRepeat appends a rating sent with a choice that repeats the item's
+// newest decisions, as when a person rates an item they already decided. The
+// first choice already taught the gate its word, so the rating writes no mark.
+func rateRepeat(ctx context.Context, tx *store.Tx, key string, r *Rating, choice, decidedBy, clientID string) error {
+	if r == nil {
+		return nil
+	}
+	return rate(ctx, tx, key, *r, choice, decidedBy, clientID, true)
+}

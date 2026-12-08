@@ -1468,8 +1468,10 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   decision's write appends a `ratings` row. The person wrote the reason, so the whole row ships on
   the record channel, as a decision's note does. The score's mark replaces the choice's own word to the gate. That word is
   its mark, or a placement's disagreement with the gate's drop. 1 or 2 writes `low-quality`, 4
-  or 5 writes `read`, and 3 writes none. `gates agreement` labels the quality gate's verdict
-  from the newest rating, and so does the next prompt proposal.
+  or 5 writes `read`, and 3 writes none. When a choice repeats the person's last one on the item,
+  its write appends the rating alone. The first choice already taught the gate its word.
+  `gates agreement` labels the quality gate's verdict from the newest rating, and so does the
+  next prompt proposal.
 - **Two reasons wait in review only on records already written.** `shelved` is a read decision
   of verdict `shelf` that no opening followed. `learning-refused` is a learning sort that the
   quality gate did not pass. A person places either item by a choice.

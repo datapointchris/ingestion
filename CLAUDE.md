@@ -208,8 +208,9 @@ Docling, and the newest done parse otherwise.
 - **A choice may carry a person's rating from 1 to 5, with a reason.** The decision's write
   appends it to `ratings`. The score's mark replaces the choice's own word to the gate: its mark,
   or a placement's disagreement with the gate's drop. `route.BandOf` reads the score. 1 or 2
-  writes `low-quality`, 4 or 5 writes `read`, and 3 writes none. `accuracy` takes the label's
-  quality from the item's newest rating.
+  writes `low-quality`, 4 or 5 writes `read`, and 3 writes none. When a choice repeats the
+  item's newest decisions, `route.rateRepeat` appends the rating with no mark. `accuracy` takes
+  the label's quality from the item's newest rating.
 - **The critique and the comments' read sit on no item's line.** serve queues a critique as an
   item moves into review, in the write that moves it, and withdraws a queued one as it moves out.
 - **`ingestion push` starts no model stage.** A push of an item that the service holds starts no
