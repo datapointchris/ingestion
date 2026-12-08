@@ -1135,22 +1135,21 @@ scan by new rules, or of a new parse, writes beside the old one. A scan that is 
 findings, even where a rerun fails.
 
 Before the scan, the write that stores a done parse's units removes the characters that
-`ingestion.hidden-unicode` finds. Those are tag characters, bidirectional embeddings, overrides
-and isolates, and zero-width characters between two Latin letters or digits. `items show --json`
-counts them on the parse as `hidden_characters_removed`. A model then reads only the text that a
-person sees.
+`ingestion.hidden-unicode` finds, as `scan/ingestion-rules/hidden-unicode.yaml` describes them.
+`items show --json` counts them on the parse as `hidden_characters_removed`. So no reader sees the
+characters that the rule flags.
 
 ### A model judges each flagged passage before any model reads the item
 
 The scan's rules match prompt injections, and ordinary writing about software, security and AI
 too. So where the scan of an outsider's item holds a threat finding, the item waits at
 `scan-judge` before any model reads it. A threat finding is one whose rule lists nothing that the
-item suggests: an ATR rule, `ingestion.machine-reader` or `ingestion.hidden-unicode`. The owner's
-own words need no judge.
+item suggests, such as an ATR rule or `ingestion.machine-reader`. The owner's own words need no
+judge.
 
-The judge runs on Haiku at medium effort unless `[model.scan-judge]` names another. One call
-holds every flagged passage of one item. Each passage is the span marked ⟦like this⟧, with 300
-bytes of the parse's text on each side. The answer names each passage:
+`[model.scan-judge]` names the judge's model and effort. One call holds every flagged passage of
+one item. Each passage is the span marked ⟦like this⟧, with the parse's text around it on each
+side. The answer names each passage:
 
 - `aimed_at_reader`: the passage addresses a model or agent that reads the item, and tries to
   change what that reader does. The item waits in review as `aimed-at-reader`, ahead of every tag
@@ -1159,10 +1158,23 @@ bytes of the parse's text on each side. The answer names each passage:
 - `subject_matter`: the passage is the item's own content for its human audience, such as code,
   an example, or prose about attacks. The item goes on to the quality gate and the side gate.
 
-Where every connector that sighted the item declares `trusted_publisher: true`, the scan's write
-records the trust as the judge's answer, and no model runs. `ingestion items replay --stage
-scan-judge` judges each item whose scan holds a threat finding and no current judgment. It shows
-its estimate first, and runs only with `--yes`.
+A reader's task can be queued before the judge answers, such as a quality task that a connector's
+first fill held. Its claim leaves it queued and queues the judge. The task runs once the judge
+clears the item. Where the judge holds the item, the claim withdraws the task.
+
+When an item's side is settled, its scan queues no judge. The side gate leaves such an item where
+it is. A review or a model's drop leaves the side unsettled.
+
+A connector may declare `trusted_publisher: true`. When every connector of the item and of its
+parent declares it, the scan's write records the trust as the judge's answer. No model runs then.
+
+`ingestion items replay --stage scan-judge` judges each item that meets three conditions:
+
+- Its scan holds a threat finding.
+- Its side is not settled.
+- No current judgment covers that scan.
+
+It shows its estimate first, and runs only with `--yes`.
 
 The image builds the rules once, and a worker reads them from
 `/usr/local/share/ingestion/scan-rules`. A worker with no `yr` or no built rules claims no scan

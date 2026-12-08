@@ -33,8 +33,7 @@ const (
 var SuggestsRule = func(string) bool { return false }
 
 // ThreatFindings are the findings of scan that flag an attack: each one whose
-// rule declares nothing that the item suggests, as ATR's rules,
-// ingestion.machine-reader and ingestion.hidden-unicode do.
+// rule declares nothing that the item suggests.
 func ThreatFindings(scan Output) []Finding {
 	return slices.DeleteFunc(slices.Clone(scan.Findings), func(f Finding) bool { return SuggestsRule(f.Rule) })
 }
@@ -99,8 +98,7 @@ func NeedsScanJudge(item Item, outputs []Output) bool {
 // ScanCleared says whether every reader of the item's text may read it: its
 // reading parse holds a done scan, and the item needs no scan judge, or the
 // judge's newest done output over that scan holds no passage aimed at the
-// item's reader. The side gate, the quality gate and the topics stage each
-// wait on it.
+// item's reader.
 func ScanCleared(item Item, outputs []Output) bool {
 	if ReadingScan(outputs) == nil {
 		return false

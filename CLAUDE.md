@@ -31,7 +31,7 @@ never ahead of it. A stage's code goes in its own package:
 | `contents` | the model stage that reads the printed contents pages of a long PDF whose outline gives it no sections: the hook after a structure, which queues the task on a book's first profile and places a stored answer again on a later one, its prompt's data for `modelstage`'s handler, and the placement that serve runs on its answer, which maps each entry's printed page to a PDF page by label or offset, the offset voted by the pages its entries' titles open where the book prints no page numbers, searches near it for the title, and writes producer `contents` sections through `sections.Write` |
 | `isolatedprocess` | the one door that starts a program over outsider bytes, in a temporary directory of its own with an environment that holds no secret |
 | `scan` | the scanner, which runs YARA-X's `yr` over a parse's text or over one sentence, its stored findings, `build-rules`, which converts Agent Threat Rules and tests each by its own examples, and `Suggests`, which reads the kind that each of ingestion's own rules declares where its match lists what an item suggests. `ingestion.machine-reader` flags text that addresses a machine reader by its role, such as "if you are an AI". `build-rules` writes each rule's title into the manifest, and `RuleTitles` reads it |
-| `scanjudge` | the model stage that judges each passage that the scan flagged in an outsider's item. A threat finding is one whose rule declares nothing that the item suggests, such as ATR's rules, `ingestion.machine-reader` and `ingestion.hidden-unicode`. `QueueAfterScan` runs in the write that ends a scan done. It queues the judge where the reading parse's newest scan holds a threat finding and the item is `outside`. Where every connector that sighted the item or its parent declares `trusted_publisher`, it writes a `trusted-publisher` record instead, with no model call. The handler quotes each distinct passage once, in one call per item: the span marked ⟦like this⟧, with `PassageBytes` of the parse's joined text on each side. Markers bound the item, carrying a code that `Nonce` derives from the task's id. The answer names each passage `aimed_at_reader` or `subject_matter`, and keeps its rule and text beside the verdict. `Replayable` judges each item whose scan holds a threat finding and no current judgment |
+| `scanjudge` | the model stage that judges each passage that the scan flagged in an outsider's item. A threat finding is one whose rule declares nothing that the item suggests, such as ATR's rules, `ingestion.machine-reader` and `ingestion.hidden-unicode`. `QueueAfterScan` runs in the write that ends a scan done. It queues the judge where the reading parse's newest scan holds a threat finding, the item is `outside`, and its side is not settled. Where every connector that sighted the item or its parent declares `trusted_publisher`, it writes a `trusted-publisher` record instead, with no model call. `AdmitReader` runs in each claim's write. It holds a reader's task back until the judge clears its item, and queues the judge where none ran. The handler quotes each distinct passage once, in one call per item: the span marked ⟦like this⟧, with `PassageBytes` of the parse's joined text on each side. Markers bound the item, carrying a code that `Nonce` derives from the task's id. The answer names each passage `aimed_at_reader` or `subject_matter`, and keeps its rule and text beside the verdict. `Replayable` judges each item that `due` names: its scan holds a threat finding and no current judgment, and its side is not settled |
 | `topics` | the model stage that splits a memo into one item per topic. A memo is a recording of the owner's words in a container that `store.MemoMediaTypes` names. Its hook after the scan queues a memo's task once. Its handler keeps an answer only where its topics cover each unit once, in order. Its hook after the answer writes the `topics` rows over the parse that the answer read. It lands each topic through serve's lander under `<memo key>#<n>`, with a parse of its units and a scan. `Replayable` asks again for a memo that never split |
 | `qualitygate` | the model stage that reads the opening of each outsider's item that no person placed, a tag's or rule's included. Its answer gives the item's quality, genre, domains, themes, a one-line idea and a side guess, with a sentence of reason on its verdict. Where the worker reads the `fleet` lens's context, the answer gives a fit to it too. The package holds the write after the scan that queues the task, the prompt's data and answer for `modelstage`'s handler, and the decision that the answer appends. That write starts each sighting connector's family. Its arm asks the same prompt of the model that a replay names, over labeled items. The arm's answers stay at the `quality-arm` stage, off the item's line, and decide nothing. The gate never reads an item in the owner's zone, as `store.Item.SkipsQualityGate` names one |
 | `gatetrust` | each connector's family under one version of the quality gate's prompt, answered by one model at one effort, declared as an `earnedtrust.Family` at its cautious pace, and the trust it earns: a person's `low-quality` or `read` mark and whether it agrees with the gate's answer, a placement on a destination of a drop the gate showed or hid, which disagrees, a person's promote, the standing that earnedtrust reads from each family's decisions, counting each item once under its newest answer, which `Settle` reads again once serve listens and `Reanswered` once the gate answers an item again, and `Shows`, which `route` asks whether a drop shows in review or is hidden |
@@ -157,14 +157,19 @@ Docling, and the newest done parse otherwise.
 - **No model reads an outsider's flagged text before the scan judge clears it.** The scan's rules
   match attacks with high recall, and ordinary writing about software and AI too. So the judge
   reads each flagged span in the text around it, and answers whether it addresses the item's
-  machine reader or is the item's own subject matter. `store.ScanCleared` is the predicate that
-  the side gate, the quality gate, the topics stage and the critique wait on. The owner's words,
-  and an item with no threat finding, need no judge. An item that holds a passage aimed at its
-  reader waits in review as `aimed-at-reader`, ahead of every tag and rule. Its quality task is
-  withdrawn, and it takes no critique. Review shows each held passage with the judge's reason, and
-  a person's placement releases the item. The judge never runs on an item that a person placed,
-  such as a push that names its destination. A judgment covers one scan, under one prompt
-  version, so a scan by new rules is judged again.
+  machine reader or is the item's own subject matter. The side gate waits on
+  `store.ScanCleared`, and so does each model stage that `store.WaitsOnScanJudge` names. Such a
+  stage checks it when it queues a task, and the claim checks it again through
+  `scanjudge.AdmitReader`. So when a reader's task was queued before the judge answered, the task
+  waits at its claim. The note and the model read follow a side decision. That decision waited on
+  the judge already. The owner's words, and
+  an item with no threat finding, need no judge. An item that holds a passage aimed at its reader
+  waits in review as `aimed-at-reader`, ahead of every tag and rule. Its quality task is
+  withdrawn, and it takes no critique. Review shows each held passage with the judge's reason. It
+  shows no answer that a model wrote after reading the item. A person's placement releases the
+  item. Once an item's side is settled, its scan queues no judge. A person's placement settles
+  it, as a push that names its destination does. A tag or a rule settles it too. A judgment
+  covers one scan, under one prompt version, so a scan by new rules is judged again.
 - **The quality gate never reads the owner's own words.** It judges what an outsider wrote, so
   `store.Item.SkipsQualityGate` names each item in the owner's zone, and no scan queues its task.
   Such an item has no guess to place it. Where no tag or rule places it, the item waits in review
@@ -438,10 +443,9 @@ the prompt's version, and gets back the structured answer.
 - **A parse's units are rows of `parse_units`, one per unit.** The parse's `outputs` row holds no
   text. Its whole text is the units joined by a blank line, which `store.JoinUnits` alone writes.
   The write that stores a done parse's units scrubs them first, with `store.ScrubHidden`. It
-  removes what `ingestion.hidden-unicode` finds: tag characters, bidirectional embeddings,
-  overrides and isolates, and zero-width characters between two Latin letters or digits. The
-  parse's output counts them in `hidden_characters_removed`. So the scan and every reader see the
-  text that a person sees.
+  removes what `ingestion.hidden-unicode` finds, and a yr test in `scan` holds the two to the
+  rule's examples. The parse's output counts them in `hidden_characters_removed`. So no reader
+  sees the characters that the rule flags.
   A done output is kept against a later one that is not done, so a failed rerun fails only its
   task.
 - **Each route's row in `server/routes.go` declares what a repeat does.** The CLI's sender reads

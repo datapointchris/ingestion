@@ -24,8 +24,7 @@ import (
 
 const (
 	// DefaultModel and DefaultEffort are what the judge's run is asked for
-	// where config names neither. Haiku at medium judged every measured
-	// attack and false flag right.
+	// where config names neither.
 	DefaultModel  = "haiku"
 	DefaultEffort = "medium"
 	// PassageBytes is how much of the parse's joined text the prompt quotes

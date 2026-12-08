@@ -189,7 +189,7 @@
         "fit": {"description": "The quality gate's 0 to 10 of how well the item bears on the owner's current work, and null where the gate read no context of that work.", "type": ["integer", "null"], "minimum": 0, "maximum": 10},
         "side_guess": {"description": "The quality gate's guess at the side.", "enum": ["personal", "fleet", "unsure", null]},
         "side_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-        "hidden_characters_removed": {"description": "How many characters the scrub removed from a done parse's units before they were stored: tag characters, bidirectional embeddings, overrides and isolates, and zero-width characters between two Latin letters or digits. Null on every other output, and on a parse stored before the scrub.", "type": ["integer", "null"], "minimum": 0},
+        "hidden_characters_removed": {"description": "How many characters the scrub removed from a done parse's units before they were stored: those that the scan rule ingestion.hidden-unicode finds. Null on every other output, and on a parse stored before the scrub.", "type": ["integer", "null"], "minimum": 0},
         "created_ts": {"$ref": "#/$defs/timestamp"},
         "updated_ts": {"$ref": "#/$defs/timestamp"}
       }
