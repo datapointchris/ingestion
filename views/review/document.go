@@ -105,7 +105,11 @@ func critiqueSection(it item) string {
 	c := it.critique
 	var d strings.Builder
 	fmt.Fprintf(&d, "\n## The critique: %s, %d of 10\n\n", literalLine(c.Recommendation), c.Score)
-	fmt.Fprintf(&d, "A model critiqued the item read whole, as %s.\n\n", literalLine(c.Category))
+	if c.Read != nil {
+		fmt.Fprintf(&d, "A model critiqued the first %d of the item's %d characters, as %s.\n\n", c.Read.Shown, c.Read.Total, literalLine(c.Category))
+	} else {
+		fmt.Fprintf(&d, "A model critiqued the item read whole, as %s.\n\n", literalLine(c.Category))
+	}
 	fmt.Fprintf(&d, "- **reason** %s\n", literalLine(c.Reason))
 	fmt.Fprintf(&d, "- **tags** %s\n", literalLine(strings.Join(c.Tags, ", ")))
 	for _, s := range c.Sections {

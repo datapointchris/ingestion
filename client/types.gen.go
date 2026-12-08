@@ -866,8 +866,8 @@ type PlacementAnswer struct {
 
 // Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the critique's recommendation and score, and when the card was drawn.
 type Presented struct {
-	Critique          *string  `json:"critique"`
-	CritiqueScore     *int     `json:"critique_score"`
+	Critique          *string  `json:"critique,omitempty"`
+	CritiqueScore     *int     `json:"critique_score,omitempty"`
 	DrawnTS           string   `json:"drawn_ts"`
 	Fit               *int     `json:"fit"`
 	Grouping          string   `json:"grouping"`

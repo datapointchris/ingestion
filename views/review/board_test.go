@@ -275,7 +275,7 @@ func TestAVideosCardLeadsWithItsCritiqueAndTShowsItsTranscript(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
 	key := m.Cursor()
 	card := b.document(key)
-	if !strings.Contains(card, "## The critique: SKIM, 5 of 10") || !strings.Contains(card, "### Summary") || strings.Contains(card, "Words spoken") {
+	if id := strings.TrimPrefix(key, "youtube/"); !strings.Contains(card, "What "+id+" shows") || !strings.Contains(card, "### Summary") || strings.Contains(card, "Words spoken") {
 		t.Errorf("the card of %s reads:\n%s\nwant the critique and no transcript", key, card)
 	}
 	runKey(m, letter(KeyTranscript[0]))

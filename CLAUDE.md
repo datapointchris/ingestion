@@ -206,9 +206,10 @@ Docling, and the newest done parse otherwise.
   read decision of verdict `shelf` that no opening followed waits in review as `shelved`, and a
   learning sort that the gate did not pass as `learning-refused`.
 - **A choice may carry a person's rating from 1 to 5, with a reason.** The decision's write
-  appends it to `ratings`. The score's mark replaces the choice's own. 1 or 2 writes
-  `low-quality`, 4 or 5 writes `read`, and 3 writes none. `accuracy` takes the label's quality
-  from the item's newest rating.
+  appends it to `ratings`. The score's mark replaces the choice's own word to the gate: its mark,
+  or a placement's disagreement with the gate's drop. `route.BandOf` reads the score. 1 or 2
+  writes `low-quality`, 4 or 5 writes `read`, and 3 writes none. `accuracy` takes the label's
+  quality from the item's newest rating.
 - **The critique and the comments' read sit on no item's line.** serve queues a critique as an
   item moves into review, in the write that moves it, and withdraws a queued one as it moves out.
 - **`ingestion push` starts no model stage.** A push of an item that the service holds starts no
@@ -327,11 +328,11 @@ the prompt's version, and gets back the structured answer.
   A model stage runs only where config names an adapter. With none named, the stage refuses, and
   the item waits there naming the missing setting. A stage never falls back to reaching a model
   some other way.
-- **Each model stage holds only the commands that its fleet agent names, each of them a read.**
-  When a stage needs the owner's context, its agent names read-only commands. The critique's
-  agent names the learning plan's. The stage's one write is its answer. serve keeps the answer on
-  the item's row. `modelport.Request.Agent` names the agent, and every other stage keeps the
-  queue's default.
+- **Each model stage holds only what its fleet agent grants.** `modelport.Request.Agent` names
+  that agent. Where it is empty, the queue adapter dispatches under its default. The claude-cli
+  adapter runs no agent. The critique's prompt asks for the learning plan's read commands. Where
+  the model cannot run them, its section says so. The stage's one write is its answer. serve
+  keeps the answer on the item's row.
 - **Each stage's prompt and schema live in this repo, versioned.** Each output records the prompt
   version beside it, so a better prompt replays over what is already landed. A schema's matched
   names, such as the side and the destinations, are enums that ingestion writes, never values

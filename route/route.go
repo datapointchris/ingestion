@@ -1048,7 +1048,8 @@ type Placement struct {
 	// for a caller that may not write marks.
 	Unmarked bool
 	// Rating is the person's rating sent with the placement, and nil where
-	// they gave none. Its mark takes the place of a low-quality drop's.
+	// they gave none. Where the caller may write marks, its mark takes the
+	// place of a low-quality drop's mark and of a placement's disagreement.
 	Rating *Rating
 }
 
@@ -1118,7 +1119,8 @@ func (e *PushOnlyError) Error() string {
 // destination of an item whose drop the gate showed or hid disagrees with the
 // gate, which returns each family of its answer to rung 0. A drop for low
 // quality also writes the person's low-quality mark, which teaches the
-// quality gate as the mark does. Place answers store.ErrNoItem where the
+// quality gate as the mark does. A rating's mark replaces either word, so a
+// placement teaches the gate once. Place answers store.ErrNoItem where the
 // store holds no such item, a NotDeclaredError for a destination that the set
 // in force does not declare, a PushOnlyError for a push-only destination that
 // p does not push to, a PlaylistDestinationError for a destination that only
@@ -1193,7 +1195,9 @@ func Place(ctx context.Context, tx *store.Tx, key string, p Placement) ([]store.
 	switch {
 	case err != nil:
 		return nil, err
-	case p.Rating == nil && p.Destination == "" && p.Cause == CauseLowQuality && !p.Unmarked:
+	case p.Rating != nil && !p.Unmarked:
+		// The rating's mark, written below, replaces the choice's own word.
+	case p.Destination == "" && p.Cause == CauseLowQuality && !p.Unmarked:
 		_, _, err = gatetrust.Mark(ctx, tx, key, gatetrust.Marking{Mark: gatetrust.MarkLowQuality, DecidedBy: side.DecidedBy, ClientID: p.ClientID})
 	case sided && p.Destination != "" && gateDropped(held):
 		_, err = gatetrust.Disagree(ctx, tx, key, side.DecidedBy, p.ClientID)

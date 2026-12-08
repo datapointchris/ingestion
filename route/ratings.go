@@ -24,14 +24,35 @@ const (
 // ScoreWords names each score, ScoreWords[score-1].
 var ScoreWords = []string{"garbage", "weak", "okay", "good", "great"}
 
-// MarkOf is the mark that a rating's score teaches the quality gate:
-// low-quality for 1 and 2, read for 4 and 5, and none for 3, which neither
-// agrees nor disagrees with any answer.
-func MarkOf(score int) string {
+// Band is what a rating's score says of the item to every reader of it.
+type Band int
+
+// The bands of a score. Neutral neither agrees nor disagrees with any answer.
+const (
+	BandNeutral Band = iota
+	BandLow
+	BandKept
+)
+
+// BandOf is the band of score: low for 1 and 2, kept for 4 and 5, and neutral
+// for 3.
+func BandOf(score int) Band {
 	switch {
 	case score <= 2:
-		return gatetrust.MarkLowQuality
+		return BandLow
 	case score >= 4:
+		return BandKept
+	}
+	return BandNeutral
+}
+
+// MarkOf is the mark that a rating's score teaches the quality gate:
+// low-quality for BandLow, read for BandKept, and none for BandNeutral.
+func MarkOf(score int) string {
+	switch BandOf(score) {
+	case BandLow:
+		return gatetrust.MarkLowQuality
+	case BandKept:
 		return gatetrust.MarkRead
 	}
 	return ""

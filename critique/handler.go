@@ -19,8 +19,7 @@ import (
 
 const (
 	// DefaultModel and DefaultEffort are what the critique's run is asked
-	// for where config names neither. Opus at high caught what opus at xhigh
-	// caught on the talks it was measured on, at under half the output.
+	// for where config names neither.
 	DefaultModel  = "claude-opus-5-5"
 	DefaultEffort = "high"
 	// textRunes bounds the item's text that the prompt quotes.
@@ -39,7 +38,9 @@ func NewHandler(port modelport.Port, client *worker.Client, contexts lens.Reader
 		Data: func(ctx context.Context, task worker.Task) (any, error) {
 			return read(ctx, client, contexts, task, log)
 		},
-		Keep: keep,
+		Keep: func(ctx context.Context, task worker.Task, _ prompts.Prompt, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
+			return keep(ctx, client, task, raw, out)
+		},
 	}, settings, log)
 }
 
@@ -60,26 +61,50 @@ func read(ctx context.Context, client *worker.Client, contexts lens.Readers, tas
 	if err != nil {
 		return promptData{}, fmt.Errorf("read the parse: %w", err)
 	}
-	text, _ := store.JoinUnits(parse.Units)
-	runes := []rune(text)
+	text, read := cut(parse.Units)
 	data := promptData{
-		MediaType: task.MediaType, Title: deref(task.Title), URL: deref(task.URL), Text: text, Total: len(runes),
+		MediaType: task.MediaType, Title: deref(task.Title), URL: deref(task.URL), Text: text, Total: read.Total,
 		Context: contexts.Text(ctx, route.LensFleet, log.With("task", task.ID)),
 	}
-	if len(runes) > textRunes {
-		data.Text, data.Truncated, data.Shown = string(runes[:textRunes]), true, textRunes
+	if read.Shown < read.Total {
+		data.Truncated, data.Shown = true, read.Shown
 	}
 	return data, nil
 }
 
+// cut is the text of units that the prompt quotes, at most textRunes of it,
+// and how much of the whole that is.
+func cut(units []store.Unit) (string, Read) {
+	text, _ := store.JoinUnits(units)
+	runes := []rune(text)
+	if len(runes) <= textRunes {
+		return text, Read{Shown: len(runes), Total: len(runes)}
+	}
+	return string(runes[:textRunes]), Read{Shown: textRunes, Total: len(runes)}
+}
+
 // keep checks the answer and logs its category, recommendation and score,
-// which ingestion's enums and a number hold, never the model's text.
-func keep(_ context.Context, _ worker.Task, _ prompts.Prompt, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
+// which ingestion's enums and a number hold, never the model's text. Where
+// the prompt quoted only the opening of the parse, the kept answer says how
+// much it read, so the card can say so.
+func keep(ctx context.Context, client *worker.Client, task worker.Task, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
 	a, err := ReadAnswer(raw)
 	if err != nil {
 		return nil, err
 	}
-	return []any{"category", a.Category, "recommendation", a.Recommendation, "score", a.Score, "sections", len(a.Sections)}, nil
+	parse, err := client.QuotedParse(ctx, task)
+	if err != nil {
+		return nil, fmt.Errorf("read the parse that the critique read: %w: %w", modelstage.ErrKeepAgain, err)
+	}
+	logged := []any{"category", a.Category, "recommendation", a.Recommendation, "score", a.Score, "sections", len(a.Sections)}
+	if _, read := cut(parse.Units); read.Shown < read.Total {
+		a.Read = &read
+		if out.Answer, err = json.Marshal(a); err != nil {
+			return nil, fmt.Errorf("encode the critique's answer: %w", err)
+		}
+		logged = append(logged, "shown", read.Shown, "total", read.Total)
+	}
+	return logged, nil
 }
 
 func deref(s *string) string {

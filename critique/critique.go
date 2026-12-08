@@ -13,7 +13,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/datapointchris/ingestion/modelstage"
 	"github.com/datapointchris/ingestion/prompts"
@@ -36,17 +38,64 @@ const (
 	RecommendSkip = "SKIP"
 )
 
-// Headings are each category's sections, in the order the prompt names them.
-var Headings = map[string][]string{
-	"technical": {
-		"Summary", "The Architecture", "Tradeoffs", "What Holds Up", "What Doesn't", "Bullshit Detector", "Counter-Positions",
-		"The Actual Lesson", "Learning Connections", "Related",
-	},
-	"argumentative": {"Summary", "The Argument", "Steelman", "Where It Breaks", "What Holds Up", "Bullshit Detector", "Connections", "Related"},
-	"informational": {"Summary", "The Ideas", "The Source", "Steelman & Counter-Positions", "Connections"},
-	"philosophical": {"The Content", "The Argument", "Assessment", "Counter-Positions", "Bullshit Detector", "Connections", "Related"},
-	"creative":      {"Summary", "The Technique", "What Transfers", "Craft vs. Marketing", "Practice Connections", "Related"},
-	"minimal":       {"Summary", "Key Points"},
+// Headings are each category's sections, in the order the prompt in force
+// names them. Loading panics where the answer's schema names another set.
+var Headings = mustAgree(headingsOf(prompts.Critique.Text()), prompts.Critique.Schema)
+
+// headingsOf reads each category's "## " headings from the prompt's
+// "===== CATEGORY <name> =====" blocks.
+func headingsOf(text string) map[string][]string {
+	const opens, closes = "===== CATEGORY ", " ENDS ====="
+	out := map[string][]string{}
+	category := ""
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, opens) && strings.HasSuffix(line, closes):
+			category = ""
+		case strings.HasPrefix(line, opens):
+			category = strings.TrimSuffix(strings.TrimPrefix(line, opens), " =====")
+			out[category] = nil
+		case category != "" && strings.HasPrefix(line, "## "):
+			out[category] = append(out[category], strings.TrimPrefix(line, "## "))
+		}
+	}
+	return out
+}
+
+// mustAgree answers headings where schema's category enum names each of its
+// categories and its heading enum each of its headings, and panics otherwise,
+// because the binary carries both files.
+func mustAgree(headings map[string][]string, schema json.RawMessage) map[string][]string {
+	var s struct {
+		Properties struct {
+			Category struct {
+				Enum []string `json:"enum"`
+			} `json:"category"`
+			Sections struct {
+				Items struct {
+					Properties struct {
+						Heading struct {
+							Enum []string `json:"enum"`
+						} `json:"heading"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"sections"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(schema, &s); err != nil {
+		panic(fmt.Sprintf("read the critique's schema: %v", err))
+	}
+	var all []string
+	for _, h := range headings {
+		all = append(all, h...)
+	}
+	categories, named := slices.Sorted(maps.Keys(headings)), slices.Sorted(slices.Values(s.Properties.Category.Enum))
+	enum := slices.Sorted(slices.Values(s.Properties.Sections.Items.Properties.Heading.Enum))
+	if all = slices.Compact(slices.Sorted(slices.Values(all))); !slices.Equal(categories, named) || !slices.Equal(all, enum) {
+		panic(fmt.Sprintf("the critique's prompt names categories %v and headings %v, and its schema %v and %v", categories, all, named, enum))
+	}
+	return headings
 }
 
 // Section is one of the category's sections as the critique wrote it.
@@ -56,7 +105,8 @@ type Section struct {
 }
 
 // Answer is the model's answer, as prompts/critique/answer.schema.json holds
-// it.
+// it. The worker adds Read where the prompt quoted only the opening of the
+// item's text.
 type Answer struct {
 	Category       string    `json:"category"`
 	Recommendation string    `json:"recommendation"`
@@ -64,6 +114,14 @@ type Answer struct {
 	Reason         string    `json:"reason"`
 	Sections       []Section `json:"sections"`
 	Tags           []string  `json:"tags"`
+	Read           *Read     `json:"read,omitempty"`
+}
+
+// Read is how much of the item's text the critique read: the first Shown
+// characters of Total.
+type Read struct {
+	Shown int `json:"shown"`
+	Total int `json:"total"`
 }
 
 // ReadAnswer checks raw against the schema of the prompt in force, decodes

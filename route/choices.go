@@ -262,7 +262,7 @@ func Choose(ctx context.Context, tx *store.Tx, key string, p Pick) ([]store.Deci
 			read = *drafted
 		}
 	}
-	made, err := decideByPerson(ctx, tx, key, side, set, p.Note, &read)
+	made, err := decideByPerson(ctx, tx, key, side, set, p.Note, &read, p.Rating == nil || p.Unmarked)
 	if err == nil && p.Rating != nil {
 		err = rate(ctx, tx, key, *p.Rating, c.Name, side.DecidedBy, p.ClientID, p.Unmarked)
 	}
@@ -379,9 +379,10 @@ func personsSide(verdict, cause string, note *string, login, clientID string, pr
 	return side
 }
 
-// decideByPerson appends a person's side decision and read, and where the gate showed or hid the
-// item's drop, disagrees with it, as a placement on a destination does.
-func decideByPerson(ctx context.Context, tx *store.Tx, key string, side store.Decision, set connectors.Set, note *string, read *store.Decision) ([]store.Decision, error) {
+// decideByPerson appends a person's side decision and read. Where disagree is set and the gate
+// showed or hid the item's drop, it disagrees with the drop, as a placement on a destination does.
+// A choice sent with a rating that writes its mark leaves disagree unset.
+func decideByPerson(ctx context.Context, tx *store.Tx, key string, side store.Decision, set connectors.Set, note *string, read *store.Decision, disagree bool) ([]store.Decision, error) {
 	sightings, err := tx.Sightings(ctx, key)
 	if err != nil {
 		return nil, err
@@ -391,7 +392,7 @@ func decideByPerson(ctx context.Context, tx *store.Tx, key string, side store.De
 		return nil, err
 	}
 	made, err := decide(ctx, tx, key, side, set, sightings, note, read)
-	if err != nil || !sided || !gateDropped(held) {
+	if err != nil || !disagree || !sided || !gateDropped(held) {
 		return made, err
 	}
 	_, err = gatetrust.Disagree(ctx, tx, key, side.DecidedBy, text(side.ClientID))

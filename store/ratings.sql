@@ -2,8 +2,7 @@
 -- person's own words, appended. 1 is garbage, 2 weak, 3 okay, 4 good and 5
 -- great. source names where the person rated it, review for a choice on the
 -- review card, and choice names that choice. The item's newest rating is its
--- label: 1 and 2 read as low quality, 4 and 5 as worth keeping, and 3 as
--- neither.
+-- label, read through route.BandOf.
 
 CREATE TABLE IF NOT EXISTS ratings (
     item_key  TEXT NOT NULL REFERENCES items (key),

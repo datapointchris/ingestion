@@ -180,9 +180,8 @@ type ReviewComments struct {
 type CommentsState func(r store.ItemRecords, claimed map[string]bool) *ReviewComments
 
 // The states of an item's critique. Missing is an item that takes a critique
-// and holds no task of one, such as one that waited in review before the
-// stage ran, which a replay of the stage queues. Unclaimed is a critique
-// queued while no worker heard from lately claims its tasks.
+// and holds no task of one. A replay of the stage queues one. Unclaimed is a
+// critique queued while no worker heard from lately claims its tasks.
 const (
 	CritiqueMissing   = "missing"
 	CritiqueWriting   = "writing"
@@ -192,7 +191,8 @@ const (
 )
 
 // ReviewCritique is how an item's critique stands, and its answer once done.
-// The answer is a model's over outsider text.
+// The answer is a model's over outsider text. Its read names how much of the
+// text the critique read, where the prompt quoted only the opening.
 type ReviewCritique struct {
 	State  string          `json:"state"`
 	Answer json.RawMessage `json:"answer"`
@@ -258,8 +258,8 @@ type PlaceRequest struct {
 
 // Rating is a person's score of the item, sent with a placement, an archive
 // or a drop: 1 garbage, 2 weak, 3 okay, 4 good, 5 great, and why in their own
-// words. 1 and 2 write the low-quality mark and 4 and 5 the read mark, where
-// the caller may write marks, in place of the choice's own.
+// words. Where the caller may write marks, the score writes route.MarkOf's
+// mark in place of the choice's own.
 type Rating struct {
 	Score  int    `json:"score" jsonschema:"minimum=1,maximum=5"`
 	Reason string `json:"reason,omitempty" jsonschema:"maxLength=2000"`

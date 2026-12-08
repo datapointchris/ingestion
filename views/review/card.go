@@ -162,7 +162,7 @@ func (b *Board) presented(m *gotermboard.Model, key string, now time.Time) (*sto
 func critiqueWords(c *server.ReviewCritique, key string) string {
 	switch {
 	case c == nil:
-		return "none: the critique reads no owner's words and no whole book"
+		return "none: this item takes no critique, such as the owner's own words, a whole book, or an item with no done parse"
 	case c.State == server.CritiqueMissing:
 		return "none queued, since the item waited in review before the critique ran. `ingestion items replay --stage critique --key " + key + "` writes one"
 	case c.State == server.CritiqueUnclaimed:

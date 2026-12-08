@@ -336,19 +336,19 @@ func (s reviewService) Parse(ctx context.Context, key string) (server.ParseAnswe
 func (s reviewService) Place(ctx context.Context, key string, body server.PlaceRequest) (string, error) {
 	bare := body
 	bare.Presented, bare.DecidedAfterMS = nil, nil
-	return s.decide(ctx, server.RouteReviewPlace, key, "place", body, bare)
+	return s.decide(ctx, server.RouteReviewPlace, key, "place", body, bare, body.Rating)
 }
 
 func (s reviewService) Drop(ctx context.Context, key string, body server.DropRequest) (string, error) {
 	bare := body
 	bare.Presented, bare.DecidedAfterMS = nil, nil
-	return s.decide(ctx, server.RouteReviewDrop, key, "drop", body, bare)
+	return s.decide(ctx, server.RouteReviewDrop, key, "drop", body, bare, body.Rating)
 }
 
 func (s reviewService) Archive(ctx context.Context, key string, body server.ArchiveRequest) (string, error) {
 	bare := body
 	bare.Presented, bare.DecidedAfterMS = nil, nil
-	return s.decide(ctx, server.RouteReviewArchive, key, "archive", body, bare)
+	return s.decide(ctx, server.RouteReviewArchive, key, "archive", body, bare, body.Rating)
 }
 
 // Relate is `ingestion push <key> --to psyche --relate` under the same config and server, which
@@ -394,18 +394,18 @@ func (s reviewService) Playlists(ctx context.Context) ([]review.Playlist, error)
 // decide sends body, and sends bare, the same decision with no card, where a server built before
 // the tab sent a card refuses body for the card alone. The decision is the person's, so it lands
 // either way, and the sentence says the card was not kept.
-func (s reviewService) decide(ctx context.Context, route server.Route, key, verb string, body, bare any) (string, error) {
+func (s reviewService) decide(ctx context.Context, route server.Route, key, verb string, body, bare any, rating *server.Rating) (string, error) {
 	answer, _, err := decideReview(ctx, s.config, s.api, route, key, verb, body)
 	var refused *refusal
 	if errors.As(err, &refused) && refused.Code == server.CodeUnknownField && (refused.Field == "presented" || refused.Field == "decided_after_ms") {
 		if answer, _, err = decideReview(ctx, s.config, s.api, route, key, verb, bare); err == nil {
-			return placedSentence(answer) + " The service reads no card yet, so the card as shown was not kept.", nil
+			return placedSentence(answer, rating) + " The service reads no card yet, so the card as shown was not kept.", nil
 		}
 	}
 	if err != nil {
 		return "", refusalWords(err)
 	}
-	return placedSentence(answer), nil
+	return placedSentence(answer, rating), nil
 }
 
 func (s reviewService) Comments(ctx context.Context, key string) (server.ReviewComments, error) {

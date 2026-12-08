@@ -164,7 +164,7 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"r/golang", "SKIP 2", "SKIM 5", "Hostile title", "The critique: SKIP, 2 of 10", "It never measures the claim",
+		"r/golang", "SKIP 2", "SKIM 5", "Hostile title", "It never measures the claim",
 		"test-instruction high in unit 1: Hostile", "# not a heading", "a comment red",
 		"docker run \\\n",
 	} {

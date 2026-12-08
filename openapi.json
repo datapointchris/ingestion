@@ -2882,24 +2882,10 @@
             "type": "integer"
           },
           "critique": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string"
           },
           "critique_score": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "integer"
           },
           "quality": {
             "anyOf": [
@@ -2973,8 +2959,6 @@
           "rank",
           "position",
           "shown",
-          "critique",
-          "critique_score",
           "quality",
           "fit",
           "verdict",

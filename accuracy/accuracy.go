@@ -389,19 +389,22 @@ func compare(o store.Output, label, rated string, connectorNames []string) (comp
 }
 
 // ratedLabel is the label that the item's newest rating gives the gate's
-// verdict: a drop for 1 and 2, and for 4 and 5 the placement's side, or the
-// personal side where the person dropped it. It is "" for 3 or where nobody
-// rated the item, so the placement stands.
+// verdict, by route.BandOf its score: a drop for BandLow, and for BandKept
+// the placement's side, or the personal side where the person dropped it. It
+// is "" for BandNeutral or where nobody rated the item, so the placement
+// stands.
 func ratedLabel(r store.ItemRecords, placed string) string {
 	rating, ok := r.NewestRating()
-	switch {
-	case !ok:
+	if !ok {
 		return ""
-	case rating.Score <= 2:
+	}
+	switch route.BandOf(rating.Score) {
+	case route.BandLow:
 		return route.VerdictDrop
-	case rating.Score >= 4 && placed == route.VerdictDrop:
-		return connectors.SidePersonal
-	case rating.Score >= 4:
+	case route.BandKept:
+		if placed == route.VerdictDrop {
+			return connectors.SidePersonal
+		}
 		return placed
 	}
 	return ""

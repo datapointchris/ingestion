@@ -430,17 +430,16 @@ var (
 // among the rows shown, how many rows were shown, the critique's
 // recommendation and score, and when the card was drawn. A row shown is one
 // on the table once the filter and the folds hid theirs, on the screen or
-// scrolled off it. The quality gate's fields hold what a card drew before the
-// critique replaced the gate's numbers, and are nil on a card drawn since.
-// Each holds no outsider text, so it ships as a record.
+// scrolled off it. The quality gate's fields are nil on every card this build
+// draws, and hold what an older build drew. Each holds no outsider text, so it ships as a record.
 type Presented struct {
 	Sort              string   `json:"sort"`
 	Grouping          string   `json:"grouping"`
 	Rank              int      `json:"rank"`
 	Position          int      `json:"position"`
 	Shown             int      `json:"shown"`
-	Critique          *string  `json:"critique"`
-	CritiqueScore     *int     `json:"critique_score"`
+	Critique          *string  `json:"critique,omitempty"`
+	CritiqueScore     *int     `json:"critique_score,omitempty"`
 	Quality           *int     `json:"quality"`
 	Fit               *int     `json:"fit"`
 	Verdict           *string  `json:"verdict"`

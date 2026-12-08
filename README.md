@@ -1464,10 +1464,11 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   later drops, so `ingestion.review.place` alone does not write one. The decision is written
   either way.
 - **Each choice takes a rating from 1 to 5 with its reason.** `--rating` sends the score:
-  garbage, weak, okay, good or great. `--reason` sends why, in up to 2,000 characters. The
+  garbage, weak, okay, good or great. `--reason` sends why. The service refuses an overlong one. The
   decision's write appends a `ratings` row. The row ships on the record channel, and its reason
-  on the text channel. The score's mark replaces the choice's own: 1 or 2 writes `low-quality`,
-  4 or 5 writes `read`, and 3 writes none. `gates agreement` labels the quality gate's verdict
+  on the text channel. The score's mark replaces the choice's own word to the gate. That word is
+  its mark, or a placement's disagreement with the gate's drop. 1 or 2 writes `low-quality`, 4
+  or 5 writes `read`, and 3 writes none. `gates agreement` labels the quality gate's verdict
   from the newest rating, and so does the next prompt proposal.
 - **Two reasons wait in review only on records already written.** `shelved` is a read decision
   of verdict `shelf` that no opening followed. `learning-refused` is a learning sort that the
@@ -1604,8 +1605,8 @@ the card as the tab showed it:
 - the critique's recommendation and score
 - when the cursor came to rest on it
 
-Before the critique, the card kept the gate's quality, fit, verdict and side guess with their
-confidences. Those fields stay null on each card drawn since.
+This build draws no gate field on the card. So `quality`, `fit`, `verdict` and `side`, with their
+confidences, are null. Older builds wrote them.
 
 `decided_after_ms` counts the milliseconds from then to the decision. Both sit on the side
 decision, and ship on the record channel, so a reader can measure how the card's order and
@@ -1692,13 +1693,14 @@ stands, and null where no source of the build reads its comments:
 
 ### Each item that waits in review takes one critique of its whole text
 
-The quality gate reads only an item's first 2,000 characters. A talk's opening is usually its
+The quality gate reads only an item's opening. A talk's opening is usually its
 introduction. So once an item moves into review, the write that moves it queues one task of
 capability `critique`. Each write that moves the item out of review withdraws a queued one. That
 covers a placement, an archive and a drop, so no call is spent on a decided item.
 
-- **The critique reads the item whole.** It reads the reading parse up to 240,000 characters, and
-  says in its reason where it stopped. The fleet lens's context rides beside it, as for the note.
+- **The critique reads the item whole.** It reads the reading parse up to a bound. When the
+  worker cuts the text, the answer's `read` gives the characters shown and the total. The card
+  then names both. The fleet lens's context rides beside it, as for the note.
 - **The owner's own words and whole books take none.** A PDF of `sections.WholeFilePages` pages
   or more takes no critique.
 - **One prompt holds six categories, and the model picks one.** They are `technical`,
