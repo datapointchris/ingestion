@@ -5,8 +5,7 @@
 // withdraws a queued one once a placement, an archive or a drop moves the item
 // on. A worker holding a model port runs it through modelstage's dispatch-once
 // protocol, on the fleet agent that [model.critique] agent names. The answer
-// is kept as the output's answer. A model wrote it over outsider text, so it
-// ships as outsider text alone. It sits on no item's line, as comments does.
+// is kept as the output's answer. It sits on no item's line, as comments does.
 package critique
 
 import (

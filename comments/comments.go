@@ -3,9 +3,7 @@
 // per item and never as a batch: the route queues one task, a worker reads
 // the source's top comments through the source's own reader and asks one
 // model call through modelstage's dispatch-once protocol, and the answer is
-// kept as the output's answer. A model wrote that answer over strangers'
-// comments, so it ships as outsider text alone, and the comments themselves
-// are not kept.
+// kept as the output's answer. The comments themselves are not kept.
 package comments
 
 import (

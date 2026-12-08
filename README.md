@@ -2181,8 +2181,7 @@ land → parse → structure → contents → sections → scan → quality gate
   send it on.
 - **The zone records who wrote the content.** `outside` marks what an outsider wrote, such as a
   page, a post, a transcript or a book, even when you share the link. `owner` marks your own
-  words, such as a voice memo. An item takes the strictest zone among its sightings. Outsider text
-  is shipped apart from everything else, so a reader can be granted one without the other.
+  words, such as a voice memo. An item takes the strictest zone among its sightings.
 - **A model stage holds no tools.** It reads the prompt and answers the stage's schema, and
   nothing else.
 - **`ingestion serve` is the one writer, and `ingestion worker run` does the heavy work.** The

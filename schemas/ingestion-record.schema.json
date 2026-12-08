@@ -432,7 +432,7 @@
         "finished_ts": {"description": "When a connector scheduled once ran a poll that landed everything it found, after which the scheduler never runs it. Null until then and for every other connector, and null again once an apply declares the connector other than once. Absent from a record shipped before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "created_ts": {"description": "When an apply first declared the connector. A due time with no run or delivery before it counts from here.", "$ref": "#/$defs/timestamp"},
         "updated_ts": {"$ref": "#/$defs/timestamp"},
-        "position": {"description": "Where the connector's next poll reads from, as its source wrote it, such as a page token or a feed entry's id. It moves only once a poll lands everything it found. Absent from a record shipped before it left on this channel.", "type": ["string", "null"]},
+        "position": {"description": "Where the connector's next poll reads from, as its source wrote it, such as a page token or a feed entry's id. It moves only once a poll lands everything it found.", "type": ["string", "null"]},
         "last_error": {"description": "Why the connector's newest run failed, such as a folder scan's error naming the files it could not land, or a poll's refusal of an arrival.", "type": ["string", "null"]}
       }
     },

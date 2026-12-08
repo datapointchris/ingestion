@@ -8,7 +8,7 @@
 -- which places it on destination. The match columns are a declared rule's
 -- match: the connector that sighted the item, a tag of a sighting, and a
 -- field of a sighting with the values it holds for. match_values copies a
--- source's field, so it ships as outsider text. review_share is the share of
+-- source's field. review_share is the share of
 -- matched items that wait in review as rule-would-hide instead, picked by a
 -- seeded draw over the rule's name and the item's key. retired marks a
 -- version that takes the rule out of force, copying the version before it.
