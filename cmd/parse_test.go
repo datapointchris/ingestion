@@ -34,6 +34,7 @@ import (
 	"github.com/datapointchris/ingestion/publicweb"
 	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/route"
+	"github.com/datapointchris/ingestion/scanjudge"
 	"github.com/datapointchris/ingestion/schemas"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -102,7 +103,7 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 	provider.Register("ingestion-svc-worker", "worker-secret", server.ScopeTasksClaim)
 	gate := verifiedGate{provider.Verifier(t, "ingestion-cli-", "ingestion-svc-")}
 	api := httptest.NewServer(answersHoldToTheDocument(t, server.Handler(server.Config{Store: st, Gate: gate, Issuer: provider.URL, Version: "test", Log: log},
-		server.TaskRoutes(st, lander, log, hook), server.BlobRoutes(lander, log), server.ItemRoutes(st, log), server.ReviewRoutes(st, comments.StateOf, critique.StateOf, "", log),
+		server.TaskRoutes(st, lander, log, hook, scanjudge.AdmitReader), server.BlobRoutes(lander, log), server.ItemRoutes(st, log), server.ReviewRoutes(st, comments.StateOf, critique.StateOf, "", log),
 		server.TrustRoutes(st, log), server.RoutingRuleRoutes(st, log),
 		server.ConnectorRoutes(server.ConnectorConfig{
 			Store: st, Lander: lander, Scheduler: connectors.NewScheduler(st, lander, log),

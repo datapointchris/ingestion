@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/datapointchris/ingestion/extract"
+	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/scan"
+	"github.com/datapointchris/ingestion/scanjudge"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/worker"
@@ -47,7 +49,9 @@ func (h threatFound) Run(ctx context.Context, task worker.Task) worker.Result {
 }
 
 // An outsider's save whose scan flags a threat waits at the scan judge, and
-// no quality task reads it until the judge answers. A save that the judge
+// no quality task reads it until the judge answers. A quality task queued
+// before the judge, as an earlier release left one, waits at its claim, which
+// queues the judge, and runs once the judge clears the save. A save that the judge
 // finds aimed at its reader waits in review as aimed-at-reader, beside each
 // held passage, and takes neither a quality task nor a critique. A save that
 // only a trusted publisher sighted takes the trusted-publisher record with no
@@ -105,6 +109,22 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 	}
 
 	models := stand.models(t, "", "")
+	qualityAnswers := func(key string) int {
+		return p.count(t, `SELECT count(*) FROM outputs WHERE item_key = ? AND stage = ?`, key, store.StageQuality)
+	}
+	if err := p.st.Update(t.Context(), func(tx *store.Tx) error {
+		if err := tx.WithdrawQueued(t.Context(), plain, store.StageScanJudge, "as a release before the judge leaves it"); err != nil {
+			return err
+		}
+		_, err := tx.Enqueue(t.Context(), store.Task{ItemKey: ptr(plain), Stage: store.StageQuality, Capability: qualitygate.Capability})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p.run(t, p.qualityGate(t, models))
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = ? AND state = ?`, plain, store.StageScanJudge, store.TaskQueued); qualityAnswers(plain) != 0 || n != 1 {
+		t.Errorf("a quality task queued before the judge answered %d times and queued %d judges, want none and one", qualityAnswers(plain), n)
+	}
 	if ran := p.run(t, p.scanJudge(t, models)); ran != 2 {
 		t.Fatalf("the scan judge ran %d tasks, want one for each untrusted save", ran)
 	}
@@ -117,8 +137,10 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 	if len(judged) != 2 || judged[0].Model != "haiku" || judged[0].Effort != "medium" {
 		t.Errorf("the judge dispatched %+v, want two runs on haiku at medium", judged)
 	}
-	if tasks(plain, store.StageQuality) != 1 {
-		t.Errorf("the save judged subject matter holds %d quality tasks, want 1", tasks(plain, store.StageQuality))
+	p.advance(scanjudge.ReaderWait)
+	p.run(t, p.qualityGate(t, models))
+	if tasks(plain, store.StageQuality) != 1 || qualityAnswers(plain) != 1 {
+		t.Errorf("the save judged subject matter holds %d quality tasks and %d answers, want 1 of each", tasks(plain, store.StageQuality), qualityAnswers(plain))
 	}
 	if p.phase(t, aimed) != store.PhaseReview || tasks(aimed, store.StageQuality) != 0 || tasks(aimed, store.StageCritique) != 0 {
 		t.Errorf("the save aimed at its reader is %s with %d quality and %d critique tasks, want it in review with none",

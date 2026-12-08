@@ -475,15 +475,20 @@ const WorkersHeardWithin = 10 * time.Minute
 // An error rolls the whole report back, so the task stays leased.
 type AfterStage func(ctx context.Context, tx *store.Tx, task store.Task) error
 
+// AdmitTask runs in a claim's write before the claim leases each task that
+// the set in force lets through, and answers whether the task runs now.
+type AdmitTask func(ctx context.Context, tx *store.Tx, task store.Task) (store.Admitted, error)
+
 // TaskRoutes are the routes for a worker to lease tasks through and read a
 // task's input, and the list for a person to read. lander lands what each poll
 // found, in the write that ends the poll's lease. after runs in the write that
-// ends each item's task done, and nil runs nothing.
-func TaskRoutes(st *store.Store, lander *landing.Lander, log *slog.Logger, after AfterStage) Routes {
+// ends each item's task done, and admit in each claim's write. A nil hook runs
+// nothing.
+func TaskRoutes(st *store.Store, lander *landing.Lander, log *slog.Logger, after AfterStage, admit AdmitTask) Routes {
 	if log == nil {
 		log = slog.Default()
 	}
-	h := taskHandlers{store: st, lander: lander, log: log, after: after}
+	h := taskHandlers{store: st, lander: lander, log: log, after: after, admit: admit}
 	return func(r *Router) {
 		r.Handle(RouteTaskClaims, h.claim)
 		r.Handle(RouteTaskHeartbeats, h.heartbeat)
@@ -499,6 +504,7 @@ type taskHandlers struct {
 	lander *landing.Lander
 	log    *slog.Logger
 	after  AfterStage
+	admit  AdmitTask
 }
 
 func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
@@ -533,12 +539,15 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 	tasks, err := h.store.Claim(r.Context(), store.Claim{
 		Worker: store.Worker{ID: body.WorkerID, Capabilities: body.Capabilities, Version: body.Version, StartedTS: body.StartedTS},
 		Max:    body.Max, MaxByCapability: body.MaxByCapability, SlotGroups: groups, Lease: lease,
-		Admit: func(ctx context.Context, tx *store.Tx, task store.Task) (string, error) {
+		Admit: func(ctx context.Context, tx *store.Tx, task store.Task) (store.Admitted, error) {
 			why, keys, err := admission.Admit(ctx, tx, task)
 			if len(keys) > 0 {
 				keysOf[task.ID] = keys
 			}
-			return why, err
+			if err != nil || why != "" || h.admit == nil {
+				return store.Admitted{Withdraw: why}, err
+			}
+			return h.admit(ctx, tx, task)
 		},
 		Lapsed: func(ctx context.Context, tx *store.Tx, task store.Task, reason string) error {
 			if task.Stage != store.StagePoll || task.Connector == nil {

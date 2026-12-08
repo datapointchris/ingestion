@@ -7,13 +7,14 @@
 // own subject matter. Its prompt and answer schema are prompts.ScanJudge.
 //
 // The service queues the judge in the write that ends a scan done, where the
-// reading parse's newest scan holds a threat finding and an outsider wrote
-// the item. Every reader of the item's text waits on the judge's answer, as
-// store.ScanCleared decides. An answer that finds a passage aimed at the
-// item's reader holds the item in review as aimed-at-reader, ahead of any tag
-// or rule. Where every connector that sighted the item declares
-// trusted_publisher, the same write keeps a trusted-publisher record instead,
-// with no model call.
+// reading parse's newest scan holds a threat finding, an outsider wrote the
+// item, and its side is not settled. Every reader of the item's text waits on
+// the judge's answer, as store.ScanCleared decides. AdmitReader holds back a
+// reader's task that was queued before the answer. An answer that finds a
+// passage aimed at the item's reader holds the item in review as
+// aimed-at-reader, ahead of any tag or rule. Where every connector that
+// sighted the item or its parent declares trusted_publisher, the same write
+// keeps a trusted-publisher record instead, with no model call.
 //
 // The call holds every passage of one item and no other item's, because an
 // attacker writes every finding in its own item. Each passage is the span,
@@ -25,6 +26,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/modelstage"
@@ -47,16 +49,21 @@ const (
 // writes the trusted-publisher record where every connector that sighted the
 // item trusts its publisher, and otherwise queues the judge where no task of
 // it is open. The judge's own end runs it again, so a scan by new rules that
-// landed while the judge read the older one is judged too. A person's
-// placement already released the item, such as a push that names its
-// destination, so it queues nothing for an item that a person placed.
+// landed while the judge read the older one is judged too.
+//
+// It queues nothing for an item whose side is settled, as
+// store.ItemRecords.SideSettled reads it. The gate leaves such an item where a
+// tag, a rule, a model or a person placed it, so no reader waits on the
+// answer. A person's placement released the item, such as a push that names
+// its destination. A reader's task that is still queued on a settled item
+// queues the judge at its claim, through AdmitReader.
 func QueueAfterScan(ctx context.Context, tx *store.Tx, task store.Task) error {
 	key := *task.ItemKey
 	item, _, err := tx.Item(ctx, key)
 	if err != nil {
 		return err
 	}
-	if side, sided, err := tx.NewestDecision(ctx, key, store.GateSide); err != nil || (sided && side.ByPerson()) {
+	if side, sided, err := tx.NewestDecision(ctx, key, store.GateSide); err != nil || (sided && !side.Provisional()) {
 		return err
 	}
 	outputs, err := tx.Outputs(ctx, key)
@@ -65,6 +72,59 @@ func QueueAfterScan(ctx context.Context, tx *store.Tx, task store.Task) error {
 	}
 	_, err = judge(ctx, tx, item, outputs)
 	return err
+}
+
+// ReaderWait is how long a reader's task waits on the judge before its next
+// claim asks again.
+const ReaderWait = time.Minute
+
+// AdmitReader runs in each claim's write before the claim leases a task at a
+// stage that waits on the judge, as store.WaitsOnScanJudge names one. A
+// reader's task can be queued before its item's newest scan landed: a quality
+// task that a connector's first fill held across the release that added the
+// judge, or one queued before a scan by new rules. Without this check, such a
+// task reads text that no judge cleared.
+//
+// It leases the task where a person placed the item or the judge cleared it.
+// It withdraws the task where the judge holds the item. Otherwise the task
+// waits ReaderWait. Where the item needs the judge, the same write writes the
+// trusted-publisher record or queues the judge, as QueueAfterScan does. It
+// queues none where a task of the judge failed since the scan, so a failing
+// judge is retried only by `tasks retry`.
+func AdmitReader(ctx context.Context, tx *store.Tx, task store.Task) (store.Admitted, error) {
+	if task.ItemKey == nil || !store.WaitsOnScanJudge(task.Stage) {
+		return store.Admitted{}, nil
+	}
+	key := *task.ItemKey
+	if side, sided, err := tx.NewestDecision(ctx, key, store.GateSide); err != nil || (sided && side.ByPerson()) {
+		return store.Admitted{}, err
+	}
+	item, _, err := tx.Item(ctx, key)
+	if err != nil {
+		return store.Admitted{}, err
+	}
+	outputs, err := tx.Outputs(ctx, key)
+	if err != nil || store.ScanCleared(item, outputs) {
+		return store.Admitted{}, err
+	}
+	if _, held := store.HeldByScanJudge(item, outputs); held {
+		return store.Admitted{Withdraw: "the scan judge found a passage aimed at the item's reader, so no model reads its text before a person places it"}, nil
+	}
+	wait := store.Admitted{Wait: ReaderWait}
+	if !store.NeedsScanJudge(item, outputs) {
+		return wait, nil
+	}
+	newest, found, err := tx.NewestTask(ctx, key, store.StageScanJudge)
+	if err != nil || (found && newest.State == store.TaskFailed && newest.CreatedTS >= store.ReadingScan(outputs).CreatedTS) {
+		return wait, err
+	}
+	if _, err := judge(ctx, tx, item, outputs); err != nil {
+		return wait, err
+	}
+	if outputs, err = tx.Outputs(ctx, key); err != nil || store.ScanCleared(item, outputs) {
+		return store.Admitted{}, err
+	}
+	return wait, nil
 }
 
 // judge writes the trusted-publisher record over the item's reading scan
@@ -141,13 +201,13 @@ func writeTrusted(ctx context.Context, tx *store.Tx, key string, scan store.Outp
 	}, nil)
 }
 
-// due says whether a replay judges the item: it needs the judge, no person
-// placed it, no task of it is open, and no done answer of the prompt in
+// due says whether a replay judges the item: it needs the judge, its side is
+// not settled, no task of it is open, and no done answer of the prompt in
 // force, nor a trusted publisher's record, judged its reading parse's newest
 // scan.
 func due(r store.ItemRecords, open bool) bool {
 	item, outputs := r.Item, r.Outputs
-	if side, sided := r.NewestDecision(store.GateSide); open || !store.NeedsScanJudge(item, outputs) || (sided && side.ByPerson()) {
+	if open || !store.NeedsScanJudge(item, outputs) || r.SideSettled() {
 		return false
 	}
 	scan := *store.ReadingScan(outputs)
