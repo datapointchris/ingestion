@@ -121,12 +121,15 @@ type ReviewItem struct {
 	// item's reader, where it waits as aimed-at-reader, and absent under any
 	// other reason. An outsider wrote each passage.
 	HeldPassages []ReviewHeldPassage `json:"held_passages,omitempty"`
-	Guess        *ReviewGuess        `json:"guess"`
+	// Guess is the quality gate's side guess, and null where it gave none or
+	// the item waits as aimed-at-reader.
+	Guess *ReviewGuess `json:"guess"`
 	// QualityAnswer is the quality gate's newest done answer as the store
-	// keeps it, and null where the gate gave none.
+	// keeps it, and null where the gate gave none or the item waits as
+	// aimed-at-reader.
 	QualityAnswer json.RawMessage `json:"quality_answer"`
 	// NoteDraft is the note stage's newest done draft as the store keeps it,
-	// and null where none was drafted.
+	// and null where none was drafted or the item waits as aimed-at-reader.
 	NoteDraft json.RawMessage `json:"note_draft"`
 	// MediaType is the item's, and SourceTS when its artifact was made at its
 	// source, such as a video's upload, and null where the source gave none.
@@ -438,6 +441,10 @@ func (h reviewHandlers) list(w http.ResponseWriter, r *http.Request) {
 			for _, p := range it.HeldPassages() {
 				item.HeldPassages = append(item.HeldPassages, ReviewHeldPassage{Rule: p.Rule, Passage: p.Passage, Reason: p.Reason})
 			}
+			// A model that wrote the guess, the quality answer or the note's
+			// draft read the passage that the judge held, so none is shown.
+			answer.Items = append(answer.Items, item)
+			continue
 		}
 		if guess := route.GuessOf(it.Outputs); guess != nil {
 			item.Guess = &ReviewGuess{Side: guess.Side, Confidence: guess.Confidence}

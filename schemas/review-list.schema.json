@@ -42,13 +42,13 @@
               "required": ["rule", "passage", "reason"],
               "properties": {
                 "rule": {"description": "The scan rule that flagged the passage, by its id.", "type": "string"},
-                "passage": {"description": "The flagged span marked ⟦like this⟧, with up to 300 bytes of the parse's text on each side, on one line.", "type": "string"},
+                "passage": {"description": "The flagged span marked ⟦like this⟧, with the parse's text around it on each side, on one line.", "type": "string"},
                 "reason": {"description": "The judge's sentence on why the passage addresses the item's reader.", "type": "string"}
               }
             }
           },
           "guess": {
-            "description": "The quality gate's side guess, where it gave one. It is present under any reason, and a reader shows it wherever it is present rather than by the reason.",
+            "description": "The quality gate's side guess, where it gave one. It is null under aimed-at-reader, because the model that wrote it read the passage that the judge held. A reader shows it wherever it is present rather than by the reason.",
             "type": ["object", "null"],
             "additionalProperties": false,
             "required": ["side", "confidence"],
@@ -58,11 +58,11 @@
             }
           },
           "quality_answer": {
-            "description": "The quality gate's newest done answer, in the shape prompts/quality/answer.schema.json holds. Null where the gate gave none. Its idea and themes are a model's reading of the item, so they take the item's zone.",
+            "description": "The quality gate's newest done answer, in the shape prompts/quality/answer.schema.json holds. Null where the gate gave none, and under aimed-at-reader. Its idea and themes are a model's reading of the item, so they take the item's zone.",
             "type": ["object", "null"]
           },
           "note_draft": {
-            "description": "The note stage's newest done draft, in the shape prompts/note/answer.schema.json holds: the questions for a model read to answer, why the item was likely saved, how it bears on the owner's current work, a summary, a one-line idea and a confidence. Null where none was drafted. A model wrote it from the item, so it takes the item's zone. Placing the item with no note takes the draft.",
+            "description": "The note stage's newest done draft, in the shape prompts/note/answer.schema.json holds: the questions for a model read to answer, why the item was likely saved, how it bears on the owner's current work, a summary, a one-line idea and a confidence. Null where none was drafted, and under aimed-at-reader. A model wrote it from the item, so it takes the item's zone. Placing the item with no note takes the draft.",
             "type": ["object", "null"]
           },
           "media_type": {"type": "string"},

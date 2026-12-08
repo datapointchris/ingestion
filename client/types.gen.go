@@ -1172,7 +1172,10 @@ type ReviewItem struct {
 	// Critique Critique is how the item's critique stands, and nil where the item
 	// takes none, such as the owner's own words or a whole book.
 	Critique *ReviewCritique `json:"critique"`
-	Guess    *ReviewGuess    `json:"guess"`
+
+	// Guess Guess is the quality gate's side guess, and null where it gave none or
+	// the item waits as aimed-at-reader.
+	Guess *ReviewGuess `json:"guess"`
 
 	// HeldPassages HeldPassages is each passage that the scan judge found aimed at the
 	// item's reader, where it waits as aimed-at-reader, and absent under any
@@ -1191,11 +1194,12 @@ type ReviewItem struct {
 	MediaType string `json:"media_type"`
 
 	// NoteDraft NoteDraft is the note stage's newest done draft as the store keeps it,
-	// and null where none was drafted.
+	// and null where none was drafted or the item waits as aimed-at-reader.
 	NoteDraft any `json:"note_draft"`
 
 	// QualityAnswer QualityAnswer is the quality gate's newest done answer as the store
-	// keeps it, and null where the gate gave none.
+	// keeps it, and null where the gate gave none or the item waits as
+	// aimed-at-reader.
 	QualityAnswer any `json:"quality_answer"`
 
 	// Reason Reason is why the item waits, as schemas/review-list.schema.json

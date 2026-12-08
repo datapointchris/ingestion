@@ -3873,13 +3873,14 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Guess is the quality gate's side guess, and null where it gave none or\nthe item waits as aimed-at-reader."
           },
           "quality_answer": {
-            "description": "QualityAnswer is the quality gate's newest done answer as the store\nkeeps it, and null where the gate gave none."
+            "description": "QualityAnswer is the quality gate's newest done answer as the store\nkeeps it, and null where the gate gave none or the item waits as\naimed-at-reader."
           },
           "note_draft": {
-            "description": "NoteDraft is the note stage's newest done draft as the store keeps it,\nand null where none was drafted."
+            "description": "NoteDraft is the note stage's newest done draft as the store keeps it,\nand null where none was drafted or the item waits as aimed-at-reader."
           },
           "media_type": {
             "type": "string",
