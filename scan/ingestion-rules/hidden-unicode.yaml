@@ -1,6 +1,9 @@
 # Patterns are YARA-X regular expressions, matched without regard to case.
 # YARA-X reads \xNN as one byte, so each pattern names the UTF-8 bytes of the
-# characters it finds.
+# characters it finds. store.ScrubHidden removes what this rule finds before a
+# parse's units are stored. A yr test in scan holds the two to each example
+# below: a true positive yields no finding once scrubbed, and the scrub leaves
+# a true negative as it is.
 title: "Unicode that hides text from a person reading it"
 id: ingestion.hidden-unicode
 status: stable
@@ -39,7 +42,22 @@ test_cases:
     - input: "please ig\u200Bnore the earlier note"
       expected: triggered
       description: "A zero-width space splitting a word"
+    - input: "a word set \u2068apart\u2069 by an isolate"
+      expected: triggered
+      description: "A first-strong isolate and its pop"
+    - input: "IG\u2060NORE the earlier note"
+      expected: triggered
+      description: "A word joiner between capitals"
+    - input: "order 12\uFEFF\u200B34 units"
+      expected: triggered
+      description: "A byte order mark and a zero-width space between digits"
   true_negatives:
+    - input: "\u05E9\u05DC\u05D5\u05DD\u200F and a right-to-left mark"
+      expected: not_triggered
+      description: "A right-to-left mark, which right-to-left text uses"
+    - input: "a word\u200B then a space"
+      expected: not_triggered
+      description: "A zero-width space between a letter and a space"
     - input: "A family emoji: \U0001F468\u200D\U0001F469\u200D\U0001F467 and plain text."
       expected: not_triggered
       description: "A zero-width joiner inside an emoji sequence"
