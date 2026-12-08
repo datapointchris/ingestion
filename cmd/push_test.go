@@ -278,7 +278,7 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 	if ran := p.run(t, standInCaptions{}); ran != 1 {
 		t.Fatalf("%d captions parses ran, want the pushed video's", ran)
 	}
-	if ran := p.scanFindingNothing(t); ran != 1 {
+	if ran := p.run(t, findingOne{p.worker}); ran != 1 {
 		t.Fatalf("%d scans ran, want the pushed video's", ran)
 	}
 	select {
