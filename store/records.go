@@ -10,8 +10,7 @@ import (
 )
 
 // Each record's JSON names are its table's column names, which
-// schemas/ingestion-record.schema.json and schemas/ingestion-text.schema.json
-// publish together. A nil pointer is a NULL.
+// schemas/ingestion-record.schema.json publishes. A nil pointer is a NULL.
 
 // Zone says who wrote an item's content.
 type Zone string
@@ -171,7 +170,7 @@ type Sighting struct {
 	// save's subreddit, for a routing rule to match.
 	Fields map[string]string `json:"fields"`
 	// Metrics hold the source's counts by name, such as a video's views and
-	// duration. No outsider wrote them, so they ship on the record channel.
+	// duration.
 	Metrics        map[string]int64 `json:"metrics"`
 	Zone           Zone             `json:"zone"`
 	CursorPosition *string          `json:"cursor_position"`
@@ -440,7 +439,7 @@ var (
 // recommendation and score, and when the card was drawn. A row shown is one
 // on the table once the filter and the folds hid theirs, on the screen or
 // scrolled off it. The quality gate's fields are nil on every card this build
-// draws, and hold what an older build drew. Each holds no outsider text, so it ships as a record.
+// draws, and hold what an older build drew.
 type Presented struct {
 	Sort              string   `json:"sort"`
 	Grouping          string   `json:"grouping"`

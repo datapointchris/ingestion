@@ -58,7 +58,7 @@ func otlpShipper(ctx context.Context, endpoint, version string) (func(context.Co
 			lr.SetSeverity(otellog.SeverityInfo)
 			lr.SetBody(attribute.StringValue(string(r.body)))
 			lr.AddAttributes(
-				attribute.String("fleet.kind", r.fleetKind),
+				attribute.String("fleet.kind", RecordKind),
 				attribute.String("ingestion.record.kind", r.kind),
 				attribute.String("ingestion.record.id", r.id),
 				attribute.String("ingestion.record.version", r.version),

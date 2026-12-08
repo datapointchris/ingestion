@@ -4,9 +4,8 @@
 -- are values its connector read from the source's payload, such as a Reddit
 -- save's subreddit, which a routing rule matches. A sighting's metrics hold
 -- the source's counts by name, such as a video's views. No outsider wrote
--- them, so they ship on the record channel. title, url, external_key,
--- fields and path are outsider-written, so the outbox ships them as
--- ingestion.text. An item's phase is what ItemRecords.Phase decides from its
+-- them. title, url, external_key, fields and path are outsider-written. An
+-- item's phase is what ItemRecords.Phase decides from its
 -- records, which every write that touches the item settles. source_ts is when
 -- the artifact was made at its source, such as a Reddit post's creation, and
 -- null where the source gives no time. Landing writes it as a store stamp.

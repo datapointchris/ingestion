@@ -2,8 +2,8 @@
 -- transcript's segment. A parse's whole text is its units' text in order,
 -- joined by a blank line, so the text has one owner. An extractor version's
 -- units are written once, beside every other version's. label and text are
--- outsider-written, so the outbox ships them as ingestion.text, each unit
--- apart, and no parse is too large for one record.
+-- outsider-written. Each unit ships apart, so no parse is too large for one
+-- record.
 
 CREATE TABLE IF NOT EXISTS parse_units (
     item_key          TEXT NOT NULL REFERENCES items (key),

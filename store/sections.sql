@@ -10,7 +10,7 @@
 -- where neither gives one. start_placed_by says how the start page was found,
 -- such as outline or whole-file. child_key names the item made for a chapter,
 -- and is null on every row of a version that made no children. title is
--- outsider-written, so the outbox ships it as ingestion.text.
+-- outsider-written.
 
 CREATE TABLE IF NOT EXISTS sections (
     item_key           TEXT NOT NULL REFERENCES items (key),

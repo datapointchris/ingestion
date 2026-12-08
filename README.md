@@ -138,8 +138,8 @@ state_dir = "/var/lib/ingestion"
 public_url = "https://ingestion.example.com"
 # The OTLP/HTTP logs endpoint the outbox ships every change to. With none,
 # serve keeps every record and ships nothing. Set it only once the collector
-# routes ingestion.record and ingestion.text each to a table of its own that
-# folds on kind, id and version. Once the collector accepts a record, the
+# routes ingestion.record to a table of its own that folds on kind, id and
+# version. Once the collector accepts a record, the
 # outbox moves past it, so a record filed elsewhere first never ships again.
 records_otlp_url = "http://collector.example.com:4318/v1/logs"
 
@@ -934,8 +934,7 @@ program as `youtube-whisper` over the memo's bytes, in the slot group `heavy`.
   it, with that sighting's tags. Its parse is its run of the memo's units, and its scan follows.
   Where the push named `recorded_at`, a topic's source time is when its first unit starts.
 - **The memo then reads `split`**, and routes nothing of its own. Its side decision is `split`,
-  by `gate`, for `topics`. The `topics` table keeps each topic's units, title and idea, and the
-  outbox ships the title and idea as `ingestion.text`.
+  by `gate`, for `topics`. The `topics` table keeps each topic's units, title and idea.
 - **Each topic waits in review as `owners-words`**, because the quality gate never reads the
   owner's words. A tag or a rule still places it first. `suggestion` reads a topic by a model
   after its note's draft.
@@ -1367,8 +1366,7 @@ Each mark is a row of `marks`. Each word that counts on a family is a row of
 `gate_trust_decisions`, and the family's `gate_trust` row holds the standing that earnedtrust reads
 from them. Both family tables carry the family's `model` and `effort` as columns, so a reader
 filters by them without parsing the name. `serve` reads every family's standing again once it
-listens, so a release that changes the ladder places each family again from its decisions. All
-three ship on the record channel.
+listens, so a release that changes the ladder places each family again from its decisions.
 
 ### The side gate places each item, and a person places what it leaves
 
@@ -1517,8 +1515,7 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   either way.
 - **Each choice takes a rating from 1 to 5 with its reason.** `--rating` sends the score:
   garbage, weak, okay, good or great. `--reason` sends why. The service refuses an overlong one. The
-  decision's write appends a `ratings` row. The person wrote the reason, so the whole row ships on
-  the record channel, as a decision's note does. The score's mark replaces the choice's own word to the gate. That word is
+  decision's write appends a `ratings` row. The score's mark replaces the choice's own word to the gate. That word is
   its mark, or a placement's disagreement with the gate's drop. 1 or 2 writes `low-quality`, 4
   or 5 writes `read`, and 3 writes none. When a choice repeats the person's last one on the item,
   its write appends the rating alone. The first choice already taught the gate its word.
@@ -1550,7 +1547,7 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
 
 A rule written by hand stays in `routing-rules.yml`. A rule that a person accepts, such as one
 proposed from their run of verdicts on a connector, is a row of `routing_rules` instead. Each
-write appends a version, so the table's history ships on the record channel. The newest version
+write appends a version, so the outbox ships the table's history. The newest version
 of a name is in force until it is retired. The side gate reads each rule in force after every
 declared rule: each keep, then each block, by name. A keep goes first because a like on a feature
 wins over a dislike, as NewsBlur weighs them.
@@ -1598,8 +1595,7 @@ is refused with 422 `routing_rule_refused`, and the answer names each reason. `c
 refuses a set in turn where an accepted rule could not hold under it: a declared rule under an
 accepted rule's name, retired ones included, or a set that drops what a rule in force names.
 `list` reads `GET /api/v1/routing-rules` under
-`ingestion.items.read`, in `schemas/routing-rules-list.schema.json`. A match's values copy a
-source's field, so `match_values` ships on the text channel.
+`ingestion.items.read`, in `schemas/routing-rules-list.schema.json`.
 
 ### `ingestion tui` reads each waiting item whole, and one key decides it
 
@@ -1663,7 +1659,7 @@ This build draws no gate field on the card. So `quality`, `fit`, `verdict` and `
 confidences, are null. Older builds wrote them.
 
 `decided_after_ms` counts the milliseconds from then to the decision. Both sit on the side
-decision, and ship on the record channel, so a reader can measure how the card's order and
+decision, so a reader can measure how the card's order and
 numbers sway a decision. `review place` and `review drop` send neither. A service built before
 the card refuses a decision that carries one, naming the field. The tab then sends the decision
 again without it, and says that the card was not kept. A decided item leaves the table at once, and the cursor moves on
@@ -1736,7 +1732,7 @@ stands, and null where no source of the build reads its comments:
 - **The answer holds to `prompts/comments/answer.schema.json`.** It gives a summary, up to four
   points of praise and four of criticism, and a tone of `positive`, `mixed`, `negative` or `none`.
 - **The answer is outsider text.** A model wrote it over strangers' comments, so the store keeps
-  it as the output's `answer`, which ships only as `ingestion.text`. It keeps none of the
+  it as the output's `answer`. It keeps none of the
   comments themselves.
 - **The card shows the answer under "What the comments say" once it lands.**
 - **The stage sits on no item's line.** It moves no phase, places nothing and delivers nothing.
@@ -1768,8 +1764,6 @@ covers a placement, an archive and a drop, so no call is spent on a decided item
   `high`. Its `agent` names the fleet agent that the queue adapter dispatches it under, and
   defaults to the queue's. That agent may hold read-only commands, such as the owner's learning
   plan.
-- **The answer is outsider text.** A model wrote it over a stranger's text, so it ships only as
-  `ingestion.text`.
 - **The review list carries how each item's critique stands**, and null where the item takes
   none: `missing`, `writing`, `unclaimed`, `done` with the answer, or `failed`.
 - **A replay writes the first critique of each item that waited in review before the stage ran.**
@@ -1905,7 +1899,7 @@ how it bears on the owner's current work, a summary, a one-line idea and a confi
   summary, relation and idea. `review place --note` replaces the draft with the person's note.
   Placing the item with no note takes the draft.
 - **A draft never reaches a decision's note.** A model wrote it from outsider text, so it takes the
-  item's zone, and the outbox ships it as `ingestion.text`. The model read quotes it under its own
+  item's zone. The model read quotes it under its own
   heading.
 - **A person's note skips the draft.** A placement with `--note` queues no `note` task, and
   withdraws one that has not run.
@@ -1989,8 +1983,7 @@ reddit/t3_bb2   outside   read
   finding     ingestion.command  info  "sudo"
 ```
 
-The outbox ships the answer and each span as `ingestion.text`, and the findings with the output's
-`ingestion.record`. `ingestion items replay --stage model-read` runs the prompt in force over each
+The outbox ships the answer, each span and the findings in the output's `ingestion.record`. `ingestion items replay --stage model-read` runs the prompt in force over each
 item whose newest decisions read it by a model, and that holds no answer of that prompt. Like the
 quality gate's replay, it first prints its estimate, and queues only with `--yes`.
 
@@ -2156,10 +2149,9 @@ holds nothing landed after the upgrade, and stays until a person deletes it.
 ### Every change leaves through the outbox
 
 Each table logs its own change in the transaction that writes it, and the outbox ships every
-change past its mark as an OTLP log record. A row's keys, states, hashes, versions, tags, zones
-and decisions go out as an `ingestion.record`. Its outsider-written text goes out as an
-`ingestion.text` with the same kind, id and version, so a reader can be granted one without the
-other. `schemas/` holds the shape of each.
+change past its mark as an OTLP log record. Each row goes out whole as one
+`ingestion.record`, the fields an outsider wrote included, and its `zone` says who wrote it.
+`schemas/` holds its shape.
 
 Delivery is at least once. A restart ships from each table's mark, so a clean restart sends
 nothing twice. After a crash, a reader folds a resent record on its kind, id and version.

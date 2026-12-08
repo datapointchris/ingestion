@@ -71,8 +71,7 @@ what a person reads.
 
 `schemas/` holds the JSON Schema of each record the outbox ships, of each API answer and of each
 declaration file. Its one Go file embeds and compiles them, so `connectors` checks a declaration,
-and `server` the card sent with a decision, against the same file a catalog reads. Each store table's columns are its fields in `ingestion-record.schema.json` and
-`ingestion-text.schema.json` together. The second file holds each outsider-written field. A
+and `server` the card sent with a decision, against the same file a catalog reads. Each store table's columns are its fields in `ingestion-record.schema.json`. A
 test in the package that writes a shape validates real output against its file. A data catalog
 builds its contracts from these files, so a reader points at them rather than copying the fields.
 
@@ -325,13 +324,14 @@ zone tells every reader downstream which text that is.
   item skips the scan judge only where every connector that sighted it, or its parent, declares
   it. That is the opposite quantifier from `person_sorts`, so one stranger's sighting keeps the
   judge.
-- **Outsider text leaves only on its own channel.** The outbox ships keys, states, hashes,
-  versions, tags, zones and decisions as one record kind. It ships every outsider-written field as
-  another kind, so a reader can be granted the first without the second.
+- **Each row ships whole, as one record.** The outbox ships every column of a row as one
+  `ingestion.record`, the fields an outsider wrote included. The scan, the scrub and the judge
+  decide what text the fleet takes in, so the warehouse stores it as it stores any fleet text.
+  The item's `zone` column still says who wrote it.
 - **An archive's channel like keeps the channel's id, never its title.** `route.Archive` writes
   the side decision's `liked_match` in a routing rule's match shape. It names the connector, the
   id's field and the id. Each source registers that field as its `ChannelID` role. The source
-  assigns the id, so the match ships on the record's own channel. Reddit names a subreddit by its
+  assigns the id. Reddit names a subreddit by its
   name alone, so `redditexport` registers no id. A channel like on a save keeps no match.
 
 ## Every model call goes through the model port

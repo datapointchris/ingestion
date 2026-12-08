@@ -13,7 +13,7 @@
 -- report accepted, which any accepted report resets. waiting_since_ts is when
 -- a report first said the task waits on its far end or a stopping worker, and
 -- null where none has. error is outsider-written, because an extractor's
--- stderr can quote the item, so the outbox ships it as ingestion.text.
+-- stderr can quote the item.
 
 CREATE TABLE IF NOT EXISTS tasks (
     id               TEXT PRIMARY KEY,

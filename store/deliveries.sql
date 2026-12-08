@@ -11,8 +11,7 @@
 -- that name the chapter. Each is null for every other item. playlist is the
 -- playlist that a watch adds the video to, from the side decision, kept the
 -- same way, and null for every other deliverer. last_error is the
--- destination's answer, or why the delivery was withdrawn. It, title, url and
--- path can quote the item, so the outbox ships them as ingestion.text.
+-- destination's answer, or why the delivery was withdrawn.
 
 CREATE TABLE IF NOT EXISTS deliveries (
     item_key            TEXT NOT NULL REFERENCES items (key),

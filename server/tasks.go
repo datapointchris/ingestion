@@ -303,7 +303,7 @@ type ReportMetrics struct {
 // declares for it. Key or URL names the item, and landing refuses a key that
 // the URL does not derive. Title, ExternalKey and Fields are outsider text
 // where the connector's zone is outside. Metrics are the source's counts by
-// name, which ship on the record channel. SourceTS is when the item was made
+// name. SourceTS is when the item was made
 // at its source, in RFC 3339.
 type ReportArrival struct {
 	Key       string `json:"key,omitempty"`

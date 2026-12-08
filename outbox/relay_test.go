@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,8 +26,8 @@ import (
 )
 
 // An item put in by hand gains each stage's record, and its phase follows.
-// Every change reaches the collector once, a row's outsider-written fields
-// only as ingestion.text, and each body holds to its published schema.
+// Every change reaches the collector once as one record holding the row's
+// outsider-written fields, and each body holds to its published schema.
 func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testing.T) {
 	ctx := t.Context()
 	st := openStore(t)
@@ -243,7 +244,7 @@ func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testi
 	got := collector.records()
 	seen := map[string]int{}
 	for _, r := range got {
-		seen[r.fleetKind+" "+r.key()]++
+		seen[r.key()]++
 	}
 	for k, n := range seen {
 		if n != 1 {
@@ -266,22 +267,22 @@ func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testi
 	}
 
 	schemas := compileSchemas(t)
-	outsider := []string{title, url, text, "redd.it", "shelf/a.pdf", "sed -i", "loud markers", "Sourdough Circle"}
+	outsider := []string{title, url, text, "redd.it", "shelf/a.pdf", "loud markers", "Sourdough Circle"}
 	for _, r := range got {
 		tab, _ := store.TableNamed(r.kind)
 		if r.service != "ingestion" || r.serviceVersion != "v0.0.0-test" {
 			t.Errorf("%s carries service %q at %q", r.key(), r.service, r.serviceVersion)
 		}
-		if r.fleetKind == RecordKind && r.version != Version(tab, r.stamp(tab)) {
-			t.Errorf("%s carries version %q, not its stamp's", r.key(), r.version)
+		if r.fleetKind != RecordKind {
+			t.Errorf("%s ships as %q, want %s", r.key(), r.fleetKind, RecordKind)
 		}
-		if r.fleetKind == TextKind && seen[RecordKind+" "+r.key()] != 1 {
-			t.Errorf("text %s joins no %s on kind, id and version", r.key(), RecordKind)
+		if r.version != Version(tab, r.stamp(tab)) {
+			t.Errorf("%s carries version %q, not its stamp's", r.key(), r.version)
 		}
 		if r.sentTS == "" {
 			t.Errorf("%s carries no sent_ts", r.key())
 		}
-		schema := schemas[r.fleetKind][r.kind]
+		schema := schemas[r.kind]
 		instance, err := jsonschema.UnmarshalJSON(strings.NewReader(r.raw))
 		if err != nil {
 			t.Fatal(err)
@@ -289,31 +290,16 @@ func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testi
 		if err := schema.Validate(instance); err != nil {
 			t.Errorf("%s %s does not hold to its published schema: %v\n%s", r.fleetKind, r.key(), err, r.raw)
 		}
-		for name := range r.body {
-			if tab.IsText(name) != (r.fleetKind == TextKind) {
-				t.Errorf("%s %s carries column %s", r.fleetKind, r.key(), name)
-			}
-		}
-		if r.fleetKind == RecordKind && r.kind == "sightings" {
+		if r.kind == "sightings" {
 			if metrics, _ := r.body["metrics"].(map[string]any); metrics["views"] != float64(1200) {
 				t.Errorf("%s %s carries metrics %v, want the sighting's views", RecordKind, r.key(), r.body["metrics"])
 			}
 		}
-		if r.fleetKind == RecordKind {
-			for _, words := range outsider {
-				if strings.Contains(r.raw, words) {
-					t.Errorf("%s %s carries the outsider's %q: %s", RecordKind, r.key(), words, r.raw)
-				}
-			}
-		}
 	}
-	for _, kind := range []string{"items", "sightings", "homes", "outputs", "parse_units", "routing_rules"} {
-		if !collector.has(TextKind, kind) {
-			t.Errorf("no %s text reached the collector as %s", kind, TextKind)
+	for _, words := range outsider {
+		if !slices.ContainsFunc(got, func(r shipped) bool { return strings.Contains(r.raw, words) }) {
+			t.Errorf("no record carries the outsider's %q, which its row holds", words)
 		}
-	}
-	if collector.has(TextKind, "tasks") {
-		t.Errorf("a task with no error shipped an %s record", TextKind)
 	}
 }
 
@@ -476,7 +462,7 @@ func drain(t *testing.T, r *Relay) {
 // compileSchemas is each table's published schema, by kind attribute. Every
 // file in schemas/ is a resource under its $id, so a $ref to a sibling file
 // resolves as the data catalog resolves it.
-func compileSchemas(t *testing.T) map[string]map[string]*jsonschema.Schema {
+func compileSchemas(t *testing.T) map[string]*jsonschema.Schema {
 	t.Helper()
 	c := jsonschema.NewCompiler()
 	c.AssertFormat()
@@ -497,19 +483,14 @@ func compileSchemas(t *testing.T) map[string]map[string]*jsonschema.Schema {
 			t.Fatal(err)
 		}
 	}
-	out := map[string]map[string]*jsonschema.Schema{RecordKind: {}, TextKind: {}}
-	const base = "https://github.com/datapointchris/ingestion/schemas/"
-	for kind, file := range map[string]string{RecordKind: "ingestion-record", TextKind: "ingestion-text"} {
-		for _, tab := range store.Tables {
-			if kind == TextKind && len(tab.Text) == 0 {
-				continue
-			}
-			s, err := c.Compile(base + file + ".schema.json#/$defs/" + tab.Name)
-			if err != nil {
-				t.Fatalf("compile %s's %s: %v", file, tab.Name, err)
-			}
-			out[kind][tab.Name] = s
+	out := map[string]*jsonschema.Schema{}
+	const at = "https://github.com/datapointchris/ingestion/schemas/ingestion-record.schema.json#/$defs/"
+	for _, tab := range store.Tables {
+		s, err := c.Compile(at + tab.Name)
+		if err != nil {
+			t.Fatalf("compile ingestion-record's %s: %v", tab.Name, err)
 		}
+		out[tab.Name] = s
 	}
 	return out
 }

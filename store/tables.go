@@ -34,9 +34,6 @@ type Table struct {
 	// Bool names the columns holding a boolean, which SQLite keeps as 0 or 1
 	// and a read answers as false or true.
 	Bool []string
-	// Text names the outsider-written columns, which ship as ingestion.text
-	// and never as ingestion.record.
-	Text []string
 	// Kept names the columns written once, on insert, and never by an upsert.
 	Kept   []string
 	Writes Writes
@@ -46,43 +43,43 @@ type Table struct {
 // here, beside its schema file.
 var Tables = []Table{
 	{
-		Name: "items", Key: []string{"key"}, Stamp: []string{"updated_ts"}, Text: []string{"title", "url"},
+		Name: "items", Key: []string{"key"}, Stamp: []string{"updated_ts"},
 		Kept: []string{"created_ts", "flow_id", "parent_flow_id"}, Writes: Upserts,
 	},
 	{
 		Name: "sightings", Key: []string{"item_key", "connector"}, Stamp: []string{"written_ts", "last_seen_ts"}, JSON: []string{"tags", "fields", "metrics"},
-		Text: []string{"external_key", "fields"}, Kept: []string{"first_seen_ts"}, Writes: Upserts,
+		Kept: []string{"first_seen_ts"}, Writes: Upserts,
 	},
 	{Name: "blobs", Key: []string{"sha256"}, Stamp: []string{"created_ts"}, Writes: Appends},
 	{
 		Name: "homes", Key: []string{"blob_sha256", "root", "path_sha256"}, Stamp: []string{"gone_ts", "found_ts"},
-		Text: []string{"path"}, Writes: Upserts,
+		Writes: Upserts,
 	},
 	{
 		Name: "outputs", Key: []string{"item_key", "stage", "producer", "producer_version"}, Stamp: []string{"updated_ts"},
 		JSON: []string{"tokens", "findings", "units", "spans", "answer"},
-		Text: []string{"text", "units", "spans", "answer", "error"}, Kept: []string{"created_ts"}, Writes: Upserts,
+		Kept: []string{"created_ts"}, Writes: Upserts,
 	},
 	{
 		Name: "parse_units", Key: []string{"item_key", "extractor", "extractor_version", "n"}, Stamp: []string{"created_ts"},
-		Text: []string{"label", "text"}, Writes: Appends,
+		Writes: Appends,
 	},
 	{
 		Name: "sections", Key: []string{"item_key", "producer", "producer_version", "n"}, Stamp: []string{"created_ts"},
-		Text: []string{"title"}, Writes: Appends,
+		Writes: Appends,
 	},
 	{
 		Name: "topics", Key: []string{"item_key", "n"}, Stamp: []string{"created_ts"},
-		Text: []string{"title", "idea"}, Writes: Appends,
+		Writes: Appends,
 	},
 	{Name: "replays", Key: []string{"id"}, Stamp: []string{"requested_ts"}, Writes: Appends},
 	{Name: "decisions", Key: []string{"item_key", "gate", "sequence"}, Stamp: []string{"decided_ts"}, JSON: []string{"presented", "liked_match"}, Writes: Appends},
 	{
-		Name: "deliveries", Key: []string{"item_key", "destination"}, Stamp: []string{"updated_ts"}, Text: []string{"last_error", "title", "url", "path"},
+		Name: "deliveries", Key: []string{"item_key", "destination"}, Stamp: []string{"updated_ts"},
 		Writes: Upserts,
 	},
 	{
-		Name: "tasks", Key: []string{"id"}, Stamp: []string{"updated_ts"}, Text: []string{"error"},
+		Name: "tasks", Key: []string{"id"}, Stamp: []string{"updated_ts"},
 		Kept: []string{"created_ts"}, Writes: Upserts,
 	},
 	{
@@ -90,7 +87,7 @@ var Tables = []Table{
 		Kept: []string{"started_ts"}, Writes: Upserts,
 	},
 	{
-		Name: "cursors", Key: []string{"connector"}, Stamp: []string{"updated_ts"}, Text: []string{"position", "last_error"},
+		Name: "cursors", Key: []string{"connector"}, Stamp: []string{"updated_ts"},
 		Kept: []string{"created_ts"}, Writes: Upserts,
 	},
 	{
@@ -117,7 +114,7 @@ var Tables = []Table{
 	},
 	{
 		Name: "routing_rules", Key: []string{"name", "sequence"}, Stamp: []string{"decided_ts"}, JSON: []string{"match_values"},
-		Bool: []string{"retired"}, Text: []string{"match_values"}, Writes: Appends,
+		Bool: []string{"retired"}, Writes: Appends,
 	},
 }
 
@@ -146,9 +143,6 @@ func (t Table) StampSQL(qualifier string) string {
 	}
 	return "coalesce(" + strings.Join(columns, ", ") + ")"
 }
-
-// IsText says whether an outsider wrote column.
-func (t Table) IsText(column string) bool { return contains(t.Text, column) }
 
 // IsJSON says whether column holds JSON text.
 func (t Table) IsJSON(column string) bool { return contains(t.JSON, column) }

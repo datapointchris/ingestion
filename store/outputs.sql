@@ -1,8 +1,7 @@
 -- One row per item, stage, producer and producer version, so a new extractor,
 -- rule set or prompt writes beside the old one. A parse's units are rows of
 -- parse_units, so text and units stay null, kept for a store that holds them.
--- text, units, spans, answer and error are outsider-written, so the outbox
--- ships them as ingestion.text. A model stage's model and effort are what it
+-- text, units, spans, answer and error are outsider-written. A model stage's model and effort are what it
 -- asked its run for, and answered_model is the model its run reports.
 -- rules_version is the scanner rules' version that made findings: a scan's
 -- over its parse, and a model read's over its suggestion sentence. On a scan

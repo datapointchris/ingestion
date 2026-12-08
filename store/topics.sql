@@ -5,8 +5,7 @@
 -- memo's parse that the topic holds, counted from 1, and the topics of one
 -- memo cover every unit in order. producer and producer_version name the
 -- topics output that answered, and input_producer and input_version the parse
--- that it split. title and idea are a model's words over the transcript, so
--- the outbox ships them as ingestion.text.
+-- that it split. title and idea are a model's words over the transcript.
 
 CREATE TABLE IF NOT EXISTS topics (
     item_key         TEXT NOT NULL REFERENCES items (key),

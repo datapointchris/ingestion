@@ -1,11 +1,10 @@
 // Package outbox is the relay half of a transactional outbox whose log is the
 // store itself. Every table logs its change in the transaction that makes it,
 // as a row stamped later than every write before it. The relay reads each
-// table past its mark in stamp order and ships each row over OTLP: its keys,
-// states, hashes, versions, tags, zones and decisions as one ingestion.record,
-// and every outsider-written field as one ingestion.text of the same kind, id
-// and version. A mark moves only once the collector accepts the batch, so the
-// relay ships at least once, and a resend folds on kind, id and version.
+// table past its mark in stamp order and ships each row over OTLP as one
+// ingestion.record holding every column. A mark moves only once the collector
+// accepts the batch, so the relay ships at least once, and a resend folds on
+// kind, id and version.
 package outbox
 
 import (
@@ -23,10 +22,8 @@ import (
 )
 
 const (
-	// RecordKind is the kind attribute of a row's keys, states and decisions.
+	// RecordKind is the kind attribute of each row's record.
 	RecordKind = "ingestion.record"
-	// TextKind is the kind attribute of a row's outsider-written fields.
-	TextKind = "ingestion.text"
 
 	// poll is how often the relay reads past each mark while nothing waits.
 	poll = time.Second
@@ -54,9 +51,9 @@ const (
 
 // record is one OTLP log record in a batch.
 type record struct {
-	fleetKind, kind, id, version string
-	at                           time.Time
-	body                         []byte
+	kind, id, version string
+	at                time.Time
+	body              []byte
 }
 
 // tableState is what the relay holds of one table between passes.
@@ -217,66 +214,39 @@ func (r *Relay) shipBatch(ctx context.Context, ts *tableState) (bool, error) {
 
 // records builds the records of rows in order, as many rows as one batch
 // carries: bodies up to batchBytes, and always the first row. It answers how
-// many rows they cover. A row's record and its text always go in one batch.
+// many rows they cover.
 func (r *Relay) records(t store.Table, rows []store.Row) ([]record, int, error) {
 	var out []record
 	size := 0
 	for i, row := range rows {
-		recs, err := r.rowRecords(t, row)
+		rec, err := r.rowRecord(t, row)
 		if err != nil {
 			return nil, 0, err
 		}
-		rowSize := 0
-		for _, rec := range recs {
-			rowSize += len(rec.body)
-		}
-		if i > 0 && size+rowSize > batchBytes {
+		if i > 0 && size+len(rec.body) > batchBytes {
 			return out, i, nil
 		}
-		size += rowSize
-		out = append(out, recs...)
+		size += len(rec.body)
+		out = append(out, rec)
 	}
 	return out, len(rows), nil
 }
 
-// rowRecords is row as its ingestion.record, and as its ingestion.text where
-// any outsider-written field holds a value.
-func (r *Relay) rowRecords(t store.Table, row store.Row) ([]record, error) {
+// rowRecord is row as its ingestion.record, holding every column.
+func (r *Relay) rowRecord(t store.Table, row store.Row) (record, error) {
 	keys := make([]string, len(t.Key))
 	for i, k := range t.Key {
 		keys[i] = row.Text(k)
 	}
-	base := record{kind: t.Name, id: strings.Join(keys, "/")}
+	rec := record{kind: t.Name, id: strings.Join(keys, "/")}
 	stamp := stampOf(t, row)
-	base.at, _ = time.Parse(store.StampLayout, stamp)
-	base.version = Version(t, stamp)
-
-	fields, text := map[string]any{}, map[string]any{}
-	anyText := false
-	for name, v := range row.Values {
-		if t.IsText(name) {
-			text[name] = v
-			anyText = anyText || v != nil
-			continue
-		}
-		fields[name] = v
-	}
-	main := base
-	main.fleetKind = RecordKind
+	rec.at, _ = time.Parse(store.StampLayout, stamp)
+	rec.version = Version(t, stamp)
 	var err error
-	if main.body, err = r.body(main, fields); err != nil {
-		return nil, fmt.Errorf("write %s %s: %w", t.Name, main.id, err)
+	if rec.body, err = r.body(rec, row.Values); err != nil {
+		return record{}, fmt.Errorf("write %s %s: %w", t.Name, rec.id, err)
 	}
-	out := []record{main}
-	if anyText {
-		outside := base
-		outside.fleetKind = TextKind
-		if outside.body, err = r.body(outside, text); err != nil {
-			return nil, fmt.Errorf("write %s %s's text: %w", t.Name, outside.id, err)
-		}
-		out = append(out, outside)
-	}
-	return out, nil
+	return rec, nil
 }
 
 // body is values as JSON. A body past bodyMax keeps each column under
@@ -288,7 +258,7 @@ func (r *Relay) body(rec record, values map[string]any) ([]byte, error) {
 	if err != nil || len(encoded) <= bodyMax {
 		return encoded, err
 	}
-	r.log.Warn("a record is past what one carries, so each large column names its size", "fleet_kind", rec.fleetKind,
+	r.log.Warn("a record is past what one carries, so each large column names its size",
 		"kind", rec.kind, "id", rec.id, "version", rec.version, "bytes", len(encoded))
 	kept := make(map[string]any, len(values)+1)
 	for name, v := range values {

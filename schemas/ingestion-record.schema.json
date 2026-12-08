@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/datapointchris/ingestion/schemas/ingestion-record.schema.json",
-  "title": "One row of the store, less every field an outsider wrote",
-  "description": "The body of an ingestion.record log record: one row of one store table, as JSON, holding its keys, states, hashes, versions, tags, zones and decisions. The record's ingestion.record.kind attribute names the table, ingestion.record.id the row, and ingestion.record.version its version, so a reader folds the rows on those three. Every field an outsider wrote ships in the ingestion.text record of the same kind, id and version, which schemas/ingestion-text.schema.json describes. The table's columns are this row's fields and that row's together.",
+  "title": "One row of the store",
+  "description": "The body of an ingestion.record log record: one row of one store table, as JSON, holding every column, the fields an outsider wrote included. The record's ingestion.record.kind attribute names the table, ingestion.record.id the row, and ingestion.record.version its version, so a reader folds the rows on those three. The row's zone says who wrote its content.",
   "anyOf": [
     {"$ref": "#/$defs/items"},
     {"$ref": "#/$defs/sightings"},
@@ -89,7 +89,7 @@
     },
     "items": {
       "title": "items, one row per artifact",
-      "description": "ingestion.record.id is the key. The title and URL ship as ingestion.text.",
+      "description": "ingestion.record.id is the key.",
       "type": "object",
       "additionalProperties": false,
       "required": ["key", "media_type", "zone", "flow_id", "created_ts", "updated_ts"],
@@ -104,15 +104,17 @@
         "source_ts": {"description": "When the artifact was made at its source, such as a Reddit post's creation, and null where its source gives no time. Absent from a record shipped before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "phase": {"description": "Where the item stands, as the store decides it from the item's records in every write that changes them. A change of phase ships the item again, so a reader counts by this rather than deriving it. Absent from a record shipped before the store kept it.", "$ref": "items-list.schema.json#/$defs/phase"},
         "created_ts": {"$ref": "#/$defs/timestamp"},
-        "updated_ts": {"$ref": "#/$defs/timestamp"}
+        "updated_ts": {"$ref": "#/$defs/timestamp"},
+        "title": {"description": "The artifact's title, as its source gave it.", "type": ["string", "null"]},
+        "url": {"description": "The artifact's canonical URL.", "type": ["string", "null"]}
       }
     },
     "sightings": {
       "title": "sightings, one row per item and connector",
-      "description": "ingestion.record.id is <item key>/<connector>. The connector's own key for the artifact, such as a canonical URL, ships as ingestion.text.",
+      "description": "ingestion.record.id is <item key>/<connector>.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["item_key", "connector", "tags", "zone", "first_seen_ts", "last_seen_ts"],
+      "required": ["item_key", "connector", "tags", "zone", "first_seen_ts", "last_seen_ts", "external_key"],
       "properties": {
         "item_key": {"$ref": "#/$defs/item_key"},
         "connector": {"description": "The connector's name, as its declaration gives it.", "type": "string"},
@@ -123,7 +125,9 @@
         "first_seen_ts": {"description": "When the connector first sighted the item.", "$ref": "#/$defs/timestamp"},
         "last_seen_ts": {"description": "The last arrival that changed the sighting. A refresh of its metrics leaves it as it is.", "$ref": "#/$defs/timestamp"},
         "written_ts": {"description": "When the store last wrote the row, on an arrival or on a refresh of its metrics. The row's stamp is written_ts, or last_seen_ts where written_ts is null. Null or absent on a row written before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
-        "metrics_read_ts": {"description": "When the metrics were last taken from the source, by an arrival that changed them or by a refresh that read them, changed or not. Null where no read stamped them, and absent from a record shipped before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]}
+        "metrics_read_ts": {"description": "When the metrics were last taken from the source, by an arrival that changed them or by a refresh that read them, changed or not. Null where no read stamped them, and absent from a record shipped before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
+        "external_key": {"description": "The connector's own key for the artifact, such as a canonical URL or a post's id.", "type": "string"},
+        "fields": {"description": "Values the connector read from the source's payload, by name, such as a Reddit save's subreddit, which a routing rule matches.", "type": "object", "additionalProperties": {"type": "string"}}
       }
     },
     "blobs": {
@@ -142,22 +146,23 @@
     },
     "homes": {
       "title": "homes, one row per blob and place a file already lives",
-      "description": "ingestion.record.id is <sha256>/<root>/<path_sha256>. The path under the root ships as ingestion.text, because whoever named the file may be an outsider.",
+      "description": "ingestion.record.id is <sha256>/<root>/<path_sha256>.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["blob_sha256", "root", "path_sha256", "found_ts"],
+      "required": ["blob_sha256", "root", "path_sha256", "found_ts", "path"],
       "properties": {
         "blob_sha256": {"$ref": "#/$defs/sha256"},
         "root": {"description": "The named root the path resolves under, such as books.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
         "path_sha256": {"$ref": "#/$defs/sha256"},
         "modified_ts": {"description": "The file's modification time, to the nanosecond, when its bytes were last hashed at this path. A file whose size or modification time differs is hashed again before it is read as the blob.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "found_ts": {"$ref": "#/$defs/timestamp"},
-        "gone_ts": {"description": "When the file left its root. The item stays.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]}
+        "gone_ts": {"description": "When the file left its root. The item stays.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
+        "path": {"description": "Where the file lives under its root.", "type": "string"}
       }
     },
     "outputs": {
       "title": "outputs, one row per item, stage, producer and version",
-      "description": "ingestion.record.id is <item key>/<stage>/<producer>/<producer_version>. A parse's units are rows of parse_units. Each finding's span, a model's answer and an error's text ship as ingestion.text.",
+      "description": "ingestion.record.id is <item key>/<stage>/<producer>/<producer_version>. A parse's units are rows of parse_units. Each finding's span sits at its place in spans.",
       "type": "object",
       "additionalProperties": false,
       "required": ["item_key", "stage", "producer", "producer_version", "state", "created_ts", "updated_ts"],
@@ -180,7 +185,7 @@
         "answered_model": {"description": "The model that a model stage's run reports answering on, such as a model id where the stage asked for an alias. Null while the run has not answered, or where it names none.", "type": ["string", "null"]},
         "tokens": {"anyOf": [{"$ref": "#/$defs/tokens"}, {"type": "null"}]},
         "findings": {
-          "description": "The scan's findings, or a model read's over its suggestion sentence, in the order the matches sit in the text. A done scan that found nothing holds an empty list. Each matched span ships as ingestion.text.",
+          "description": "The scan's findings, or a model read's over its suggestion sentence, in the order the matches sit in the text. A done scan that found nothing holds an empty list. Each matched span sits at its place in spans.",
           "type": ["array", "null"],
           "items": {"$ref": "#/$defs/finding", "unevaluatedProperties": false}
         },
@@ -191,26 +196,48 @@
         "side_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
         "hidden_characters_removed": {"description": "How many characters the scrub removed from a done parse's units before they were stored: those that the scan rule ingestion.hidden-unicode finds. Null on every other output, and on a parse stored before the scrub.", "type": ["integer", "null"], "minimum": 0},
         "created_ts": {"$ref": "#/$defs/timestamp"},
-        "updated_ts": {"$ref": "#/$defs/timestamp"}
+        "updated_ts": {"$ref": "#/$defs/timestamp"},
+        "text": {"description": "Null. A parse's text is its parse_units rows joined by a blank line.", "type": "null"},
+        "units": {"description": "Null. A parse's units are rows of parse_units.", "type": "null"},
+        "spans": {
+          "description": "Each finding's matched text: item i is the span of finding i in the ingestion.record of the same kind, id and version.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule", "span"],
+            "properties": {
+              "rule": {"type": "string"},
+              "span": {"type": "string"}
+            }
+          }
+        },
+        "answer": {
+          "description": "A model stage's structured answer, whole, as the stage's schema holds it. The quality gate answers prompts/quality/answer.schema.json: genre, domains, themes, quality, a one-line idea, a verdict and a side, each with its confidence. A model read answers a summary, a suggestion sentence, or both. The structure stage answers a PDF's profile: its pages, each outline entry's level, title and page, its page-label rules, its metadata's creationDate, and the shares of every fifth page set in monospace and in TeX or math fonts.",
+          "type": ["object", "null"]
+        },
+        "error": {"description": "Why the output failed, such as an extractor's stderr or the run's failure, or why a waiting model stage's dispatch has not started, in the dispatch service's words.", "type": ["string", "null"]}
       }
     },
     "parse_units": {
       "title": "parse_units, one row per unit of one parse, appended",
-      "description": "ingestion.record.id is <item key>/<extractor>/<extractor_version>/<n>. A parse's whole text is its units' text in order, joined by a blank line. Each unit's label and text ship as ingestion.text.",
+      "description": "ingestion.record.id is <item key>/<extractor>/<extractor_version>/<n>. A parse's whole text is its units' text in order, joined by a blank line.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["item_key", "extractor", "extractor_version", "n", "created_ts"],
+      "required": ["item_key", "extractor", "extractor_version", "n", "created_ts", "text"],
       "properties": {
         "item_key": {"$ref": "#/$defs/item_key"},
         "extractor": {"description": "The extractor that wrote the parse, which its outputs row names as the producer.", "type": "string"},
         "extractor_version": {"description": "The extractor's version, which its outputs row names as the producer_version.", "type": "string"},
         "n": {"description": "The unit's place in the parse, from 1.", "type": "integer", "minimum": 1},
-        "created_ts": {"$ref": "#/$defs/timestamp"}
+        "created_ts": {"$ref": "#/$defs/timestamp"},
+        "label": {"description": "The unit's own heading, such as a comment's author or a chapter's title.", "type": ["string", "null"]},
+        "text": {"type": "string"}
       }
     },
     "sections": {
       "title": "sections, one row per entry of one item's sections, appended",
-      "description": "ingestion.record.id is <item key>/<producer>/<producer_version>/<n>. One producer version's rows are written once, beside every other version's. A part holds chapters, and a chapter holds sections. Front and back matter, such as a preface or an index, keep their kind and are no chapter. Each title ships as ingestion.text.",
+      "description": "ingestion.record.id is <item key>/<producer>/<producer_version>/<n>. One producer version's rows are written once, beside every other version's. A part holds chapters, and a chapter holds sections. Front and back matter, such as a preface or an index, keep their kind and are no chapter.",
       "type": "object",
       "additionalProperties": false,
       "required": ["item_key", "producer", "producer_version", "n", "level", "kind", "pdf_page_start", "pdf_page_end", "start_placed_by", "created_ts"],
@@ -228,12 +255,13 @@
         "printed_page_end": {"description": "The last page as the book prints it, found as printed_page_start is.", "type": ["string", "null"]},
         "start_placed_by": {"description": "How the start page was found: outline from the outline entry's own target, whole-file for one section over a short PDF with no usable outline. A contents entry's is label where a page label names its printed page, offset where the page less the book's measured offset gave it, title where the search for its title near that page, or after the entry before it, found it, and next-entry where it printed no page and takes the next placed entry's start.", "type": "string"},
         "child_key": {"description": "The key of the item made for a chapter, which takes the item's side and read decisions, and null on every other row. A version written after the item held chapters names the item of the chapter with the same start page and title, and null where none matches.", "anyOf": [{"$ref": "#/$defs/item_key"}, {"type": "null"}]},
-        "created_ts": {"$ref": "#/$defs/timestamp"}
+        "created_ts": {"$ref": "#/$defs/timestamp"},
+        "title": {"type": ["string", "null"]}
       }
     },
     "topics": {
       "title": "topics, one row per topic of one memo, appended",
-      "description": "ingestion.record.id is <memo key>/<n>. A memo's topics are written once, in the write that lands each as a child item, and they cover every unit of the parse they split, in order, with no gap and no overlap. Each title and idea ships as ingestion.text.",
+      "description": "ingestion.record.id is <memo key>/<n>. A memo's topics are written once, in the write that lands each as a child item, and they cover every unit of the parse they split, in order, with no gap and no overlap.",
       "type": "object",
       "additionalProperties": false,
       "required": ["item_key", "n", "child_key", "first_unit", "last_unit", "producer", "producer_version", "input_producer", "input_version", "created_ts"],
@@ -247,7 +275,9 @@
         "producer_version": {"description": "The version of that output, which is the topics prompt's.", "type": "string"},
         "input_producer": {"description": "The extractor of the memo's parse that the answer split.", "type": "string"},
         "input_version": {"description": "That extractor's version.", "type": "string"},
-        "created_ts": {"$ref": "#/$defs/timestamp"}
+        "created_ts": {"$ref": "#/$defs/timestamp"},
+        "title": {"description": "The topic's title, which its item takes too.", "type": "string"},
+        "idea": {"description": "The topic's idea in one sentence.", "type": "string"}
       }
     },
     "replays": {
@@ -309,7 +339,7 @@
     },
     "deliveries": {
       "title": "deliveries, one row per item and destination",
-      "description": "ingestion.record.id is <item key>/<destination>. A delivery is written pending when its task is queued. Its last error, title, URL and path ship as ingestion.text, because each can quote the item.",
+      "description": "ingestion.record.id is <item key>/<destination>. A delivery is written pending when its task is queued.",
       "type": "object",
       "additionalProperties": false,
       "required": ["item_key", "destination", "outcome", "attempts", "updated_ts"],
@@ -329,12 +359,16 @@
         "printed_page_start": {"description": "For a book's chapter, its first page as the book prints it, kept as pdf_page_start is, and null where the book gives no way to tell.", "type": ["string", "null"]},
         "printed_page_end": {"description": "For a book's chapter, its last page as the book prints it, kept as pdf_page_start is, and null where the book gives no way to tell.", "type": ["string", "null"]},
         "playlist": {"description": "For a watch, the playlist that the delivery adds the video to, from the side decision when the delivery was first queued, which every attempt sends. Null for every other deliverer. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
-        "updated_ts": {"$ref": "#/$defs/timestamp"}
+        "updated_ts": {"$ref": "#/$defs/timestamp"},
+        "last_error": {"description": "The destination's answer to the last write that failed, what a refusal names, or why the delivery was withdrawn.", "type": ["string", "null"]},
+        "title": {"description": "The item's title when the delivery was first queued, which every attempt sends.", "type": ["string", "null"]},
+        "url": {"description": "The item's URL when the delivery was first queued, which every attempt sends.", "type": ["string", "null"]},
+        "path": {"description": "For a deliverer that writes an item by its file, the path of the item's live home below the root that the deliverer's config names, when the delivery was first queued, which every attempt sends. Null for every other deliverer. Absent from a record shipped before the store kept it.", "type": ["string", "null"]}
       }
     },
     "tasks": {
       "title": "tasks, one row per task",
-      "description": "ingestion.record.id is the task's id. A stage's task names its item, a poll's task names its connector, a prompt-proposal task names its prompt proposal, and a refresh-metrics task names its source. A failed task's error ships as ingestion.text, because an extractor's stderr can quote the item.",
+      "description": "ingestion.record.id is the task's id. A stage's task names its item, a poll's task names its connector, a prompt-proposal task names its prompt proposal, and a refresh-metrics task names its source.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "item_key", "connector", "destination", "stage", "capability", "state", "attempts", "created_ts", "updated_ts"],
@@ -359,7 +393,8 @@
         "waiting_since_ts": {"description": "When a report first said the task waits on its far end or on a stopping worker, and null where none has. A retry of a failed task clears it. Absent from a record shipped before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "not_before_ts": {"description": "The backoff's end.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "created_ts": {"$ref": "#/$defs/timestamp"},
-        "updated_ts": {"$ref": "#/$defs/timestamp"}
+        "updated_ts": {"$ref": "#/$defs/timestamp"},
+        "error": {"description": "Why the task last failed.", "type": ["string", "null"]}
       }
     },
     "workers": {
@@ -378,7 +413,7 @@
     },
     "cursors": {
       "title": "cursors, one row per connector",
-      "description": "ingestion.record.id is the connector's name. due_at and stale_at are the scheduler's, which every view of freshness copies. A poll's position ships as ingestion.text, because its source writes it.",
+      "description": "ingestion.record.id is the connector's name. due_at and stale_at are the scheduler's, which every view of freshness copies.",
       "type": "object",
       "additionalProperties": false,
       "required": ["connector", "due_at", "first_fill", "failures", "created_ts", "updated_ts"],
@@ -396,7 +431,9 @@
         "hold_decided_by": {"description": "Who held the connector: person:<login>, or service:<client id> where a service held it. Null while it is not held, and absent from a record shipped before the store kept it.", "type": ["string", "null"], "pattern": "^(person|service):.+$"},
         "finished_ts": {"description": "When a connector scheduled once ran a poll that landed everything it found, after which the scheduler never runs it. Null until then and for every other connector, and null again once an apply declares the connector other than once. Absent from a record shipped before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "created_ts": {"description": "When an apply first declared the connector. A due time with no run or delivery before it counts from here.", "$ref": "#/$defs/timestamp"},
-        "updated_ts": {"$ref": "#/$defs/timestamp"}
+        "updated_ts": {"$ref": "#/$defs/timestamp"},
+        "position": {"description": "Where the connector's next poll reads from, as its source wrote it, such as a page token or a feed entry's id. It moves only once a poll lands everything it found. Absent from a record shipped before it left on this channel.", "type": ["string", "null"]},
+        "last_error": {"description": "Why the connector's newest run failed, such as a folder scan's error naming the files it could not land, or a poll's refusal of an arrival.", "type": ["string", "null"]}
       }
     },
     "declarations": {
@@ -610,10 +647,10 @@
     },
     "routing_rules": {
       "title": "routing_rules, one row per version of a routing rule that a person accepted, appended",
-      "description": "ingestion.record.id is <name>/<sequence>. The newest version of a name is in force unless it is retired, and the side gate reads each rule in force at its rule rung, after every rule that routing-rules.yml declares. A block drops each item that the rule matches as rule:<name>, and a keep places it on destination. review_share of the matched items wait in review instead, marked rule-would-hide, picked by a seeded draw over the rule's name and the item's key. match_values ships as ingestion.text, because each copies a source's field.",
+      "description": "ingestion.record.id is <name>/<sequence>. The newest version of a name is in force unless it is retired, and the side gate reads each rule in force at its rule rung, after every rule that routing-rules.yml declares. A block drops each item that the rule matches as rule:<name>, and a keep places it on destination. review_share of the matched items wait in review instead, marked rule-would-hide, picked by a seeded draw over the rule's name and the item's key.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "sequence", "action", "review_share", "retired", "decided_by", "decided_ts"],
+      "required": ["name", "sequence", "action", "review_share", "retired", "decided_by", "decided_ts", "match_values"],
       "properties": {
         "name": {"description": "The rule's name, which its decisions' decided_by names as rule:<name>.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
         "sequence": {"description": "The version's place among its name's versions, from 1.", "type": "integer", "minimum": 1},
@@ -627,7 +664,8 @@
         "proposal": {"description": "The proposal that the person accepted, and null where none did.", "type": ["string", "null"]},
         "decided_by": {"description": "person:<login>, or service:<client id> where a service holding ingestion.routing-rules.write named nobody.", "type": "string", "pattern": "^(person|service):.+$"},
         "client_id": {"description": "The client that sent the version.", "type": ["string", "null"]},
-        "decided_ts": {"$ref": "#/$defs/timestamp"}
+        "decided_ts": {"$ref": "#/$defs/timestamp"},
+        "match_values": {"description": "The values of match_field that the rule holds for, each matched exactly, and empty where it names no field. Each copies a source's field, such as a channel's name.", "type": "array", "items": {"type": "string"}}
       }
     }
   }
