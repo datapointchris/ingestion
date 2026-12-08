@@ -112,6 +112,7 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 	qualityAnswers := func(key string) int {
 		return p.count(t, `SELECT count(*) FROM outputs WHERE item_key = ? AND stage = ?`, key, store.StageQuality)
 	}
+	// A connector's first fill held this quality task across the release that added the judge.
 	if err := p.st.Update(t.Context(), func(tx *store.Tx) error {
 		if err := tx.WithdrawQueued(t.Context(), plain, store.StageScanJudge, "as a release before the judge leaves it"); err != nil {
 			return err
