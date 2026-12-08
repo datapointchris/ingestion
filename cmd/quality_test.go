@@ -44,8 +44,8 @@ const (
 // with hold as its note. Once hold clears, a read finishes it. A dispatch
 // whose schema is the model read's is answered by read, one whose schema is
 // a prompt proposal's draft by draft, one whose schema is the note's by note,
-// one whose schema is the comments stage's by comments, and any other by
-// answer.
+// one whose schema is the comments stage's by comments, one whose schema is
+// the critique's by critique, and any other by answer.
 type standInDispatch struct {
 	*httptest.Server
 	mu sync.Mutex
@@ -61,6 +61,7 @@ type standInDispatch struct {
 	draft      func(prompt string) map[string]any
 	note       func(prompt string) map[string]any
 	comments   func(prompt string) map[string]any
+	critique   func(prompt string) map[string]any
 	dispatches map[string]*standInRun
 	byKey      map[string]string
 	started    []dispatchStart
@@ -187,6 +188,8 @@ func (d *standInDispatch) settle(run *standInRun) {
 		answer = d.note
 	case strings.HasSuffix(run.schema, "/prompts/comments/answer.schema.json"):
 		answer = d.comments
+	case strings.HasSuffix(run.schema, "/prompts/critique/answer.schema.json"):
+		answer = d.critique
 	}
 	run.answer["state"], run.answer["structured_output"] = modelport.Succeeded, answer(run.prompt)
 }

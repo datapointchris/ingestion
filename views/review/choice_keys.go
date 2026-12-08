@@ -95,10 +95,20 @@ func ChoiceIn(choices []server.ReviewChoice, name string) (server.ReviewChoice, 
 }
 
 // Pick places the item under key by choice through place, which sends body with the choice named,
-// and a watch's playlist. A watch first asks which playlist, offering watchDefault. A choice that
-// runs here hands the terminal to psyche relate on this machine once the placement lands, and
-// relates nothing where it does not.
+// the rating that AskRating asks first, and a watch's playlist. A watch then asks which playlist,
+// offering watchDefault.
 func (k *ChoiceKeys) Pick(m *gotermboard.Model, key string, choice server.ReviewChoice, watchDefault *string, body server.PlaceRequest,
+	place func(body server.PlaceRequest, landed chan<- bool) tea.Cmd,
+) tea.Cmd {
+	return AskRating(m, key, shownName(choice.Choice), func(rating *server.Rating) tea.Cmd {
+		body.Rating = rating
+		return k.pick(m, key, choice, watchDefault, body, place)
+	})
+}
+
+// pick places the rated item. A choice that runs here hands the terminal to psyche relate on this
+// machine once the placement lands, and relates nothing where it does not.
+func (k *ChoiceKeys) pick(m *gotermboard.Model, key string, choice server.ReviewChoice, watchDefault *string, body server.PlaceRequest,
 	place func(body server.PlaceRequest, landed chan<- bool) tea.Cmd,
 ) tea.Cmd {
 	body.Choice = choice.Choice
@@ -207,23 +217,54 @@ func playlistOrder(lists []Playlist, fallback *string) []Playlist {
 	return slices.Insert(slices.Delete(out, i, i+1), 0, first)
 }
 
-// AskLike asks what an archive of the item under key liked, from a menu, then archives it through
-// archive with the like picked, empty for none. The menu offers channel where it is not empty.
-func AskLike(m *gotermboard.Model, key, channel string, archive func(liked string) tea.Cmd) tea.Cmd {
+// AskRating asks how the item under key rates, from 1 to 5, then why, and hands then the rating.
+// Enter skips the rating, which hands then nil, or the reason alone. doing names the choice that
+// the rating goes with.
+func AskRating(m *gotermboard.Model, key, doing string, then func(rating *server.Rating) tea.Cmd) tea.Cmd {
+	choices := make([]gotermboard.Choice, 0, len(route.ScoreWords)+1)
+	for i, word := range route.ScoreWords {
+		choices = append(choices, gotermboard.Choice{Key: strconv.Itoa(i + 1), Label: word})
+	}
+	choices = append(choices, gotermboard.Choice{Key: "enter", Label: "no rating"})
+	m.Ask(gotermboard.Question{
+		Text:    doing + " " + Outsider(key) + ": how good was it? 1 or 2 marks it low quality, 3 marks nothing, and 4 or 5 marks it read:",
+		Choices: choices, Cancel: NothingWritten(m),
+		Answer: func(picked string) tea.Cmd {
+			score, err := strconv.Atoi(picked)
+			if err != nil {
+				return then(nil)
+			}
+			m.Ask(gotermboard.Question{
+				Text:  fmt.Sprintf("why %d, %s? Enter gives no reason:", score, route.ScoreWords[score-1]),
+				Typed: true, Cancel: NothingWritten(m),
+				Answer: func(typed string) tea.Cmd { return then(&server.Rating{Score: score, Reason: typed}) },
+			})
+			return nil
+		},
+	})
+	return nil
+}
+
+// AskLike asks the rating of an archive of the item under key, then what it liked, from a menu,
+// and archives it through archive with the like picked, empty for none. The menu offers channel
+// where it is not empty.
+func AskLike(m *gotermboard.Model, key, channel string, archive func(liked string, rating *server.Rating) tea.Cmd) tea.Cmd {
 	likes := likesOf(channel)
 	choices := make([]gotermboard.Choice, len(likes))
 	for i, l := range likes {
 		choices[i] = gotermboard.Choice{Key: l.key, Label: l.label}
 	}
-	m.Ask(gotermboard.Question{
-		Text:    "archive " + Outsider(key) + ": done, its record kept and marked read. What did you like? The answer can propose a keep rule:",
-		Choices: choices, Cancel: NothingWritten(m),
-		Answer: func(picked string) tea.Cmd {
-			i := slices.IndexFunc(likes, func(l cause) bool { return l.key == picked })
-			return archive(likes[i].cause)
-		},
+	return AskRating(m, key, shownName(route.ChoiceArchive), func(rating *server.Rating) tea.Cmd {
+		m.Ask(gotermboard.Question{
+			Text:    "archive " + Outsider(key) + ": done, and its record kept. What did you like? The answer can propose a keep rule:",
+			Choices: choices, Cancel: NothingWritten(m),
+			Answer: func(picked string) tea.Cmd {
+				i := slices.IndexFunc(likes, func(l cause) bool { return l.key == picked })
+				return archive(likes[i].cause, rating)
+			},
+		})
+		return nil
 	})
-	return nil
 }
 
 // likesOf is what an archive may say was liked: the item's channel where its source names one, its

@@ -35,6 +35,7 @@
 package route
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -1046,6 +1047,9 @@ type Placement struct {
 	// Unmarked keeps a drop for low quality from writing the low-quality mark,
 	// for a caller that may not write marks.
 	Unmarked bool
+	// Rating is the person's rating sent with the placement, and nil where
+	// they gave none. Its mark takes the place of a low-quality drop's.
+	Rating *Rating
 }
 
 // NotDeclaredError is a placement naming a destination that the set in force
@@ -1189,10 +1193,13 @@ func Place(ctx context.Context, tx *store.Tx, key string, p Placement) ([]store.
 	switch {
 	case err != nil:
 		return nil, err
-	case p.Destination == "" && p.Cause == CauseLowQuality && !p.Unmarked:
+	case p.Rating == nil && p.Destination == "" && p.Cause == CauseLowQuality && !p.Unmarked:
 		_, _, err = gatetrust.Mark(ctx, tx, key, gatetrust.Marking{Mark: gatetrust.MarkLowQuality, DecidedBy: side.DecidedBy, ClientID: p.ClientID})
 	case sided && p.Destination != "" && gateDropped(held):
 		_, err = gatetrust.Disagree(ctx, tx, key, side.DecidedBy, p.ClientID)
+	}
+	if err == nil && p.Rating != nil {
+		err = rate(ctx, tx, key, *p.Rating, cmp.Or(p.Destination, ChoiceDrop), side.DecidedBy, p.ClientID, p.Unmarked)
 	}
 	return made, err
 }

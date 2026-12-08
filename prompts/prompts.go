@@ -32,6 +32,7 @@ import (
 //go:embed prompt-proposal/prompt.tmpl prompt-proposal/answer.schema.json
 //go:embed note/prompt.tmpl note/answer.schema.json note/lenses/*.tmpl
 //go:embed comments/prompt.tmpl comments/answer.schema.json
+//go:embed critique/prompt.tmpl critique/answer.schema.json
 var files embed.FS
 
 // Prompt is one stage's prompt and answer schema at one version.
@@ -68,6 +69,10 @@ var Topics = load("topics", "1", nil)
 
 // Comments is the prompt that reads what a video's top comments say about it.
 var Comments = load("comments", "1", nil)
+
+// Critique is the prompt that critiques an item in review whole, under the
+// category that the model reads it as.
+var Critique = load("critique", "1", nil)
 
 // PromptProposal is the prompt that drafts a change to another stage's
 // prompt from the quality gate's misses.

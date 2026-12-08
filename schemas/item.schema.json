@@ -72,7 +72,7 @@
         "additionalProperties": false,
         "required": ["stage", "producer", "producer_version", "state"],
         "properties": {
-          "stage": {"enum": ["parse", "structure", "contents", "scan", "topics", "quality", "quality-arm", "note", "model-read", "comments"]},
+          "stage": {"enum": ["parse", "structure", "contents", "scan", "topics", "quality", "quality-arm", "note", "model-read", "comments", "critique"]},
           "producer": {"type": "string"},
           "producer_version": {"type": "string"},
           "lens": {"type": ["string", "null"]},

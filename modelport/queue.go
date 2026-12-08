@@ -2,6 +2,7 @@ package modelport
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -97,7 +98,7 @@ func (q queue) Start(ctx context.Context, r Request) (Progress, error) {
 		return Progress{}, refused("the %s stage's schema is not JSON: %v", r.Stage, err)
 	}
 	body, err := json.Marshal(dispatchBody{
-		Agent: q.agent, Inputs: map[string]any{"prompt": r.Prompt, "schema": schema}, Model: r.Model, Effort: r.Effort,
+		Agent: cmp.Or(r.Agent, q.agent), Inputs: map[string]any{"prompt": r.Prompt, "schema": schema}, Model: r.Model, Effort: r.Effort,
 	})
 	if err != nil {
 		return Progress{}, err

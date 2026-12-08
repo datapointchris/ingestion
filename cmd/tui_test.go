@@ -19,7 +19,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/connectors"
+	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/extract"
+	"github.com/datapointchris/ingestion/gatetrust"
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/redditexport"
@@ -84,27 +86,42 @@ func runKey(t *testing.T, m *gotermboard.Model, key tea.KeyPressMsg) {
 
 func letter(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
 
-// The review tab lists each item that waits on a person beside the quality gate's verdict, quality
-// and side guess, and reads the item under the cursor whole: the gate's answer, the scan's finding,
-// and its post and comment, with every terminal control a stranger wrote taken out and its markdown
-// drawn as typed. A drop asks its cause and records it, and a note places on the destination its
-// digit picks, each as the person's decision through the routes `ingestion review` calls.
-func TestTheReviewTabShowsTheGatesAnswerAndDecidesByKey(t *testing.T) {
+// The review tab lists each item that waits on a person beside its critique's verdict, and reads
+// the item under the cursor whole: the critique, the scan's finding, and its post and comment, with
+// every terminal control a stranger wrote taken out and its markdown drawn as typed. A drop asks
+// its rating and its cause and records both, and a note places on the destination its digit picks,
+// each as the person's decision through the routes `ingestion review` calls.
+func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = answerBy(map[string]map[string]any{
 		"bb2": judged(qualitygate.AnswerDrop, 0.65, connectors.SidePersonal, 0.58),
 		"cc3": judged(qualitygate.AnswerUnsure, 0.4, "unsure", 0.3),
 	})
+	stand.critique = func(prompt string) map[string]any {
+		recommendation, score := "SKIM", 5
+		if strings.Contains(prompt, "/bb2/") {
+			recommendation, score = "SKIP", 2
+		}
+		return map[string]any{
+			"category": "argumentative", "recommendation": recommendation, "score": score, "reason": "The post asserts more than it shows.",
+			"sections": []map[string]string{{"heading": "Where It Breaks", "text": "It never measures the claim."}},
+			"tags":     []string{"containers", "claims", "go"},
+		}
+	}
 	p.landExports(t, map[string][]byte{"first": redditExport(hostileSave("t3_bb2", "golang"), redditSave("t3_cc3", "rust"))})
 	p.parse(t, extract.Builtin())
 	p.run(t, findingOne{p.worker})
-	gate := p.qualityGate(t, stand.models(t, "", ""))
+	models := stand.models(t, "", "")
+	gate := p.qualityGate(t, models)
 	p.run(t, gate)
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
 	p.run(t, gate)
+	if ran := p.run(t, p.modelHandler(t, models, critique.Capability)); ran != 2 {
+		t.Fatalf("the critique ran %d tasks, want one for each save in review", ran)
+	}
 
 	out, err := runCLI(t, "tui", "--view", "review", "--json", "--config", p.config)
 	if err != nil {
@@ -116,8 +133,9 @@ func TestTheReviewTabShowsTheGatesAnswerAndDecidesByKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(snap.Items) != 2 || snap.Items[0].Item.Key != "reddit/t3_bb2" || snap.Items[0].Source != "r/golang" ||
-		snap.Items[0].Group != "channel/r/golang" || snap.Items[0].Item.Reason != store.ReasonQualityReview || len(snap.Items[0].Item.QualityAnswer) == 0 {
-		t.Fatalf("the snapshot lists %s, want both saves under the gate's review, the drop first in its channel r/golang with its answer", jsonOf(snap.Items))
+		snap.Items[0].Group != "channel/r/golang" || snap.Items[0].Item.Reason != store.ReasonQualityReview ||
+		snap.Items[0].Item.Critique == nil || snap.Items[0].Item.Critique.State != server.CritiqueDone {
+		t.Fatalf("the snapshot lists %s, want both saves under the gate's review, the drop first in its channel r/golang with its critique", jsonOf(snap.Items))
 	}
 	if len(snap.NoteChoices) != 7 || snap.NoteChoices[2].Key != "3" || text(snap.NoteChoices[2].Choice) != route.ChoiceSuggestion ||
 		text(snap.NoteChoices[5].Destination) != "reading-list" || text(snap.NoteChoices[6].Destination) != "dropped" {
@@ -146,7 +164,7 @@ func TestTheReviewTabShowsTheGatesAnswerAndDecidesByKey(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"r/golang", "drop 0.65", "personal 0.58", "unsure 0.40", "Hostile title", "exploratory",
+		"r/golang", "SKIP 2", "SKIM 5", "Hostile title", "The critique: SKIP, 2 of 10", "It never measures the claim",
 		"test-instruction high in unit 1: Hostile", "# not a heading", "a comment red",
 		"docker run \\\n",
 	} {
@@ -177,17 +195,27 @@ func TestTheReviewTabShowsTheGatesAnswerAndDecidesByKey(t *testing.T) {
 		t.Fatalf("the cursor starts on %q, want the first waiting save", m.Cursor())
 	}
 	runKey(t, m, letter('d'))
+	runKey(t, m, letter('2'))
+	m.Update(tea.PasteMsg{Content: "a container pitch"})
+	runKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	runKey(t, m, letter('s'))
 	_, side, _ := p.decisions(t, "reddit/t3_bb2")
 	if side.Destination != nil || side.DecidedBy != "person:person" || side.Cause != "subreddit" ||
 		side.ClientID == nil || *side.ClientID != "ingestion-cli-test" {
-		t.Errorf("after d then s the hostile save holds %+v, want the person's drop for its subreddit", side)
+		t.Errorf("after d 2 then s the hostile save holds %+v, want the person's drop for its subreddit", side)
 	}
 	if pr := side.Presented; pr == nil || pr.Sort != "newest" || pr.Grouping != store.GroupByChannel || pr.Rank < 1 || pr.Position != 1 || pr.Shown != 2 ||
-		pr.Quality == nil || *pr.Quality != 7 || pr.Verdict == nil || *pr.Verdict != qualitygate.AnswerDrop || pr.Side == nil || *pr.Side != connectors.SidePersonal ||
+		pr.Critique == nil || *pr.Critique != critique.RecommendSkip || pr.CritiqueScore == nil || *pr.CritiqueScore != 2 || pr.Quality != nil ||
 		side.DecidedAfterMS == nil || *side.DecidedAfterMS < 0 {
-		t.Errorf("the drop keeps presented %s after %v ms, want the first of two cards under newest and channel with the gate's drop and side guess",
+		t.Errorf("the drop keeps presented %s after %v ms, want the first of two cards under newest and channel with the critique's skip",
 			jsonOf(side.Presented), side.DecidedAfterMS)
+	}
+	var score int
+	var reason, choice, mark string
+	if err := p.st.Reader().QueryRowContext(t.Context(),
+		`SELECT r.score, r.reason, r.choice, m.mark FROM ratings r JOIN marks m ON m.item_key = r.item_key WHERE r.item_key = ?`, "reddit/t3_bb2",
+	).Scan(&score, &reason, &choice, &mark); err != nil || score != 2 || reason != "a container pitch" || choice != route.ChoiceDrop || mark != gatetrust.MarkLowQuality {
+		t.Errorf("the drop's rating reads %d %q on %q with mark %q, %v, want 2 with its reason on the drop, marked low quality", score, reason, choice, mark, err)
 	}
 
 	if m.Cursor() != "reddit/t3_cc3" {
@@ -195,6 +223,7 @@ func TestTheReviewTabShowsTheGatesAnswerAndDecidesByKey(t *testing.T) {
 	}
 	runKey(t, m, letter('n'))
 	runKey(t, m, letter('6'))
+	runKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if _, side, read := p.decisions(t, "reddit/t3_cc3"); side.Verdict != connectors.SidePersonal || text(side.Destination) != "reading-list" ||
 		side.Note == nil || *side.Note != "why save this?" || read.Verdict != connectors.ReadAsIs ||
 		side.Presented == nil || side.Presented.Position != 1 || side.Presented.Shown != 1 || side.DecidedAfterMS == nil || read.Presented != nil {

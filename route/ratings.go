@@ -1,0 +1,61 @@
+package route
+
+import (
+	"context"
+	"strings"
+
+	"github.com/datapointchris/ingestion/gatetrust"
+	"github.com/datapointchris/ingestion/store"
+)
+
+// Rating is a person's score of an item from LowestScore, garbage, to
+// HighestScore, great, and why in their own words, sent with a choice.
+type Rating struct {
+	Score  int
+	Reason string
+}
+
+// The scores that a rating holds: 1 garbage, 2 weak, 3 okay, 4 good, 5 great.
+const (
+	LowestScore  = 1
+	HighestScore = 5
+)
+
+// ScoreWords names each score, ScoreWords[score-1].
+var ScoreWords = []string{"garbage", "weak", "okay", "good", "great"}
+
+// MarkOf is the mark that a rating's score teaches the quality gate:
+// low-quality for 1 and 2, read for 4 and 5, and none for 3, which neither
+// agrees nor disagrees with any answer.
+func MarkOf(score int) string {
+	switch {
+	case score <= 2:
+		return gatetrust.MarkLowQuality
+	case score >= 4:
+		return gatetrust.MarkRead
+	}
+	return ""
+}
+
+// rate appends the person's rating of the item under key, sent with choice,
+// in the write that appends the choice's decisions. It then writes the mark
+// that the score teaches, in place of the choice's own, unless the caller may
+// not write marks.
+func rate(ctx context.Context, tx *store.Tx, key string, r Rating, choice, decidedBy, clientID string, unmarked bool) error {
+	rating := store.Rating{ItemKey: key, Score: r.Score, Source: store.RatedInReview, Choice: &choice, RatedBy: decidedBy}
+	if clientID != "" {
+		rating.ClientID = &clientID
+	}
+	if reason := strings.TrimSpace(r.Reason); reason != "" {
+		rating.Reason = &reason
+	}
+	if _, err := tx.AddRating(ctx, rating); err != nil {
+		return err
+	}
+	mark := MarkOf(r.Score)
+	if mark == "" || unmarked {
+		return nil
+	}
+	_, _, err := gatetrust.Mark(ctx, tx, key, gatetrust.Marking{Mark: mark, DecidedBy: decidedBy, ClientID: clientID})
+	return err
+}

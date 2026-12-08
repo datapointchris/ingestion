@@ -41,6 +41,7 @@ func (b *Board) Actions() []gotermboard.Action {
 	}
 	return append(actions,
 		gotermboard.Action{Keys: []string{KeyComments}, Label: "read what the video's top comments say about it: one model call, once per item, whose answer the card shows once it lands. A second c shows how the read stands, and asks again where the read failed", Footer: KeyComments + " comments", Run: b.onItem(b.comments)},
+		gotermboard.Action{Keys: []string{KeyTranscript}, Label: "show or hide a video's or a recording's transcript, which the card hides so the critique leads", Footer: KeyTranscript + " transcript", Run: b.onItem(b.transcript)},
 		gotermboard.Action{Keys: []string{KeyNote}, Label: "write a note on the item in $VISUAL or $EDITOR: the questions and why it was saved. The decision keeps it with the item, no destination receives it, and the fleet choice's model read answers it. Then pick by its digit the choice that places it with the note", Footer: KeyNote + " note", Run: b.onItem(b.note)},
 		gotermboard.Action{Keys: []string{"o"}, Label: "open the item's URL in the browser", Footer: "o open", Run: b.onItem(func(m *gotermboard.Model, it item) tea.Cmd { return b.choiceKeys.OpenURL(m, it.Key, it.URL) })},
 		gotermboard.Action{Keys: []string{"s"}, Label: sortLabel(), Footer: "s sort", Run: func(m *gotermboard.Model) tea.Cmd {
@@ -61,12 +62,29 @@ func sortLabel() string {
 	return "next sort, in turn: " + strings.Join(words, ", then ")
 }
 
-// The keys of the drop, the comments' read and the note.
+// The keys of the drop, the comments' read, the transcript and the note.
 const (
-	KeyDrop     = "d"
-	KeyComments = "c"
-	KeyNote     = "n"
+	KeyDrop       = "d"
+	KeyComments   = "c"
+	KeyTranscript = "t"
+	KeyNote       = "n"
 )
+
+// transcript shows the transcript of it, or hides it again.
+func (b *Board) transcript(m *gotermboard.Model, it item) tea.Cmd {
+	if !transcribed(it) {
+		m.Say("the card shows the text of a " + it.MediaType + " already")
+		return nil
+	}
+	b.transcripts[it.Key] = !b.transcripts[it.Key]
+	if b.transcripts[it.Key] {
+		m.Say("showing the transcript of " + Outsider(it.Key))
+	} else {
+		m.Say("hid the transcript of " + Outsider(it.Key))
+	}
+	m.Rebuild()
+	return nil
+}
 
 // ChoiceBinding is the key that picks one choice, and the word the footer names it by.
 type ChoiceBinding struct{ Key, Footer string }
@@ -216,17 +234,17 @@ func (b *Board) onItem(act func(*gotermboard.Model, item) tea.Cmd) func(*gotermb
 	}
 }
 
-// archive asks what was liked, from a menu, then archives it under that like.
+// archive asks the rating and what was liked, then archives it under that like.
 func (b *Board) archive(m *gotermboard.Model, it item) tea.Cmd {
 	key := it.Key
-	return AskLike(m, key, channelOf(it), func(liked string) tea.Cmd {
-		body := server.ArchiveRequest{Liked: liked}
+	return AskLike(m, key, channelOf(it), func(liked string, rating *server.Rating) tea.Cmd {
+		body := server.ArchiveRequest{Liked: liked, Rating: rating}
 		body.Presented, body.DecidedAfterMS = b.presented(m, key, time.Now())
 		return b.writeRow(m, key, "archiving "+key, func() (string, error) { return b.service.Archive(b.ctx, key, body) })
 	})
 }
 
-// drop asks what decided the drop, from a menu, then drops it under that cause.
+// drop asks the rating and what decided the drop, from a menu, then drops it under that cause.
 func (b *Board) drop(m *gotermboard.Model, it item) tea.Cmd {
 	causes := causesOf(it)
 	choices := make([]gotermboard.Choice, len(causes))
@@ -234,16 +252,18 @@ func (b *Board) drop(m *gotermboard.Model, it item) tea.Cmd {
 		choices[i] = gotermboard.Choice{Key: c.key, Label: c.label}
 	}
 	key := it.Key
-	m.Ask(gotermboard.Question{
-		Text: "drop " + Outsider(key) + ": what decided it? The answer teaches the filter what to drop:", Choices: choices, Cancel: NothingWritten(m),
-		Answer: func(picked string) tea.Cmd {
-			i := slices.IndexFunc(causes, func(c cause) bool { return c.key == picked })
-			body := server.DropRequest{Cause: causes[i].cause}
-			body.Presented, body.DecidedAfterMS = b.presented(m, key, time.Now())
-			return b.writeRow(m, key, "dropping "+key, func() (string, error) { return b.service.Drop(b.ctx, key, body) })
-		},
+	return AskRating(m, key, shownName(route.ChoiceDrop), func(rating *server.Rating) tea.Cmd {
+		m.Ask(gotermboard.Question{
+			Text: "drop " + Outsider(key) + ": what decided it? The answer teaches the filter what to drop:", Choices: choices, Cancel: NothingWritten(m),
+			Answer: func(picked string) tea.Cmd {
+				i := slices.IndexFunc(causes, func(c cause) bool { return c.key == picked })
+				body := server.DropRequest{Cause: causes[i].cause, Rating: rating}
+				body.Presented, body.DecidedAfterMS = b.presented(m, key, time.Now())
+				return b.writeRow(m, key, "dropping "+key, func() (string, error) { return b.service.Drop(b.ctx, key, body) })
+			},
+		})
+		return nil
 	})
-	return nil
 }
 
 // cause is one answer to what decided a drop: the key that picks it, what the menu says, and the
@@ -342,7 +362,9 @@ func (b *Board) note(m *gotermboard.Model, it item) tea.Cmd {
 				e := placing[n-1]
 				switch {
 				case e.destination != nil:
-					return b.placeWrite(m, it, server.PlaceRequest{Destination: e.destination.Name, Note: &note}, path, nil)
+					return AskRating(m, it.Key, e.destination.Name, func(rating *server.Rating) tea.Cmd {
+						return b.placeWrite(m, it, server.PlaceRequest{Destination: e.destination.Name, Note: &note, Rating: rating}, path, nil)
+					})
 				case e.choice.Missing != nil:
 					m.Say(*e.choice.Missing + "; the note is kept at " + path)
 					return nil

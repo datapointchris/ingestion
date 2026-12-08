@@ -150,6 +150,11 @@ var itemsReplayCmd = &cobra.Command{
 		"agreement` prints each arm beside the gate's answers on the same items. Its\n" +
 		"estimate is the median of the arm's own stored runs, of any model.\n" +
 		"\n" +
+		"A critique replay runs on each item in review that takes a critique and holds\n" +
+		"none of the prompt in force over its reading parse, with none queued. An item\n" +
+		"that waited in review before the critique ran takes its first this way. Give\n" +
+		"one --key first, so its tokens are read before the rest are confirmed.\n" +
+		"\n" +
 		"A deliver replay queues the delivery that each item's placement sends it to,\n" +
 		"where it is not settled: one pending, or one never queued. A delivery that a\n" +
 		"destination holds or refused is never written again.\n" +
@@ -171,7 +176,10 @@ var itemsReplayCmd = &cobra.Command{
 		"\n" +
 		"  # ask the gate's prompt of another model on one labeled item\n" +
 		"  ingestion items replay --stage quality-arm --model sonnet \\\n" +
-		"    --key reddit/t3_aq7ggd",
+		"    --key reddit/t3_aq7ggd\n" +
+		"\n" +
+		"  # critique one item that waited in review before the critique ran\n" +
+		"  ingestion items replay --stage critique --key youtube/aqz-KE-bpKQ",
 	Args: cobra.NoArgs,
 	RunE: runItemsReplay,
 }

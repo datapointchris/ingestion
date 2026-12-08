@@ -22,23 +22,18 @@ var sorts = store.PresentedSorts
 // the s key's label.
 var sortWords = map[string]string{
 	store.SortNewest:       "newest made at its source first",
-	store.SortQuality:      "the gate's highest quality first",
+	store.SortCritique:     "the critique's highest score first",
 	store.SortLikesPerView: "the most likes per view first",
 	store.SortLength:       "the shortest first",
-	store.SortFit:          "the best fit to the current work first",
 }
 
 // sortValue is it's value under sort, where a larger one leads, and false
 // where it has none.
 func sortValue(it item, sort string) (float64, bool) {
 	switch sort {
-	case store.SortQuality:
-		if it.answer != nil {
-			return float64(it.answer.Quality), true
-		}
-	case store.SortFit:
-		if it.answer != nil && it.answer.Fit != nil {
-			return float64(*it.answer.Fit), true
+	case store.SortCritique:
+		if it.critique != nil {
+			return float64(it.critique.Score), true
 		}
 	case store.SortLikesPerView:
 		return likesPerView(it)
@@ -154,15 +149,35 @@ func (b *Board) presented(m *gotermboard.Model, key string, now time.Time) (*sto
 		Sort: sorts[b.sortAt], Grouping: b.grouping, Rank: rank, Position: position, Shown: len(shown),
 		DrawnTS: b.cursorAt.UTC().Format(time.RFC3339Nano),
 	}
-	if a := it.answer; a != nil {
-		quality, verdict, verdictSure, side, sideSure := a.Quality, a.Verdict, a.VerdictConfidence, a.Side, a.SideConfidence
-		p.Quality, p.Fit, p.Verdict, p.VerdictConfidence, p.Side, p.SideConfidence = &quality, a.Fit, &verdict, &verdictSure, &side, &sideSure
-	} else if g := it.Guess; g != nil {
-		side, sure := g.Side, g.Confidence
-		p.Side, p.SideConfidence = &side, &sure
+	if c := it.critique; c != nil {
+		recommendation, score := c.Recommendation, c.Score
+		p.Critique, p.CritiqueScore = &recommendation, &score
 	}
 	after := max(now.Sub(b.cursorAt).Milliseconds(), 0)
 	return p, &after
+}
+
+// critiqueWords is how the item's critique stands, as the card says it
+// before the critique lands.
+func critiqueWords(c *server.ReviewCritique, key string) string {
+	switch {
+	case c == nil:
+		return "none: the critique reads no owner's words and no whole book"
+	case c.State == server.CritiqueMissing:
+		return "none queued, since the item waited in review before the critique ran. `ingestion items replay --stage critique --key " + key + "` writes one"
+	case c.State == server.CritiqueUnclaimed:
+		return "waiting: no worker heard from lately writes critiques, so it starts once one runs with a model port"
+	case c.State == server.CritiqueFailed:
+		words := "the critique failed"
+		if c.Error != nil {
+			words += ": " + *c.Error
+		}
+		if c.TaskID != nil {
+			words += ". `ingestion tasks retry " + *c.TaskID + "` runs it again"
+		}
+		return words
+	}
+	return "writing; the card shows it once it lands"
 }
 
 // commentsWords is how the read of the item's comments stands, as the card

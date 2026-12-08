@@ -177,6 +177,7 @@ var modelStageQuotes = []struct {
 	{StageQualityArm, ParsePick{}},
 	{StageNote, ParsePick{}},
 	{StageModelRead, ParsePick{}},
+	{StageCritique, ParsePick{}},
 }
 
 // modelStages are the stages of modelStageQuotes, in its order.

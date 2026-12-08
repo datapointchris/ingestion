@@ -22,6 +22,8 @@ type ItemRecords struct {
 	Tasks      []Task
 	// Sections are the item's sections, each producer version's in order.
 	Sections []Section
+	// Ratings are each person's rating of the item, oldest first.
+	Ratings []Rating
 
 	unitCounts map[parseVersion]int
 }
@@ -253,6 +255,13 @@ func recordsOf(ctx context.Context, db querier, items []Item) ([]ItemRecords, er
 	}
 	for _, r := range sections {
 		out[at[r.ItemKey]].Sections = append(out[at[r.ItemKey]].Sections, r)
+	}
+	ratings, err := readInto[Rating](ctx, db, table("ratings"), in("item_key", len(keys))+` ORDER BY sequence`, keys...)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range ratings {
+		out[at[r.ItemKey]].Ratings = append(out[at[r.ItemKey]].Ratings, r)
 	}
 	counts, err := unitCounts(ctx, db, keys)
 	if err != nil {

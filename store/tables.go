@@ -102,6 +102,7 @@ var Tables = []Table{
 		JSON: []string{"answer"}, Writes: Appends,
 	},
 	{Name: "marks", Key: []string{"item_key", "sequence"}, Stamp: []string{"marked_ts"}, JSON: []string{"families"}, Writes: Appends},
+	{Name: "ratings", Key: []string{"item_key", "sequence"}, Stamp: []string{"rated_ts"}, Writes: Appends},
 	{
 		Name: "gate_trust", Key: []string{"family"}, Stamp: []string{"updated_ts"}, Bool: []string{"asks_promotion"},
 		Kept: []string{"created_ts"}, Writes: Upserts,

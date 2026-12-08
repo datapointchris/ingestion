@@ -12,7 +12,8 @@ import (
 // The review tab cycles store's sorts and groupings, and the server takes a
 // card that the record schema accepts. A sort or grouping that the tab names
 // and the schema does not would refuse every decision made under it. The
-// schema keeps each grouping that a card drawn by an older build names.
+// schema keeps each sort and grouping that a card drawn by an older build
+// names.
 func TestTheTabsSortsAndGroupingsAreTheOnesTheRecordSchemaAccepts(t *testing.T) {
 	raw, err := schemas.Files.ReadFile("ingestion-record.schema.json")
 	if err != nil {
@@ -30,8 +31,11 @@ func TestTheTabsSortsAndGroupingsAreTheOnesTheRecordSchemaAccepts(t *testing.T) 
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if got := doc.Defs.Presented.Properties.Sort.Enum; !slices.Equal(got, store.PresentedSorts) {
-		t.Errorf("the record schema enumerates the sorts %v, and store.PresentedSorts is %v", got, store.PresentedSorts)
+	sorts := doc.Defs.Presented.Properties.Sort.Enum
+	for _, sort := range store.PresentedSorts {
+		if !slices.Contains(sorts, sort) {
+			t.Errorf("the record schema enumerates the sorts %v, which leave out the tab's %q", sorts, sort)
+		}
 	}
 	got := doc.Defs.Presented.Properties.Grouping.Enum
 	for _, grouping := range store.PresentedGroupings {

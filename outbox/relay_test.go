@@ -179,6 +179,12 @@ func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testi
 		}); err != nil {
 			return err
 		}
+		reason, choice := "Nothing past the title.", "drop"
+		if _, err := tx.AddRating(ctx, store.Rating{
+			ItemKey: key, Score: 1, Reason: &reason, Source: store.RatedInReview, Choice: &choice, RatedBy: "person:person",
+		}); err != nil {
+			return err
+		}
 		if _, err := tx.AddGateTrustDecision(ctx, store.GateTrustDecision{
 			Family: family, Model: "claude-haiku", Effort: "medium", ItemKey: key, Kind: "mark", Agreement: "agreed", DecidedBy: "person:person",
 			GateDecidedBy: run,

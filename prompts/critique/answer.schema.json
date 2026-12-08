@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/datapointchris/ingestion/prompts/critique/answer.schema.json",
+  "title": "The critique's answer",
+  "description": "What the critique stage answers from an item in review read whole: the category it read the item as, its verdict, that category's sections in order, and a few keywords. The store keeps it whole as the output's answer, which ships as outsider text alone, because a model wrote it over outsider text. category, recommendation and each heading are enums that ingestion writes, never values taken from the text. The stage checks that each heading belongs to the category.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["category", "recommendation", "score", "reason", "sections", "tags"],
+  "properties": {
+    "category": {
+      "description": "What the item is about, which picks the sections that the critique writes.",
+      "enum": ["technical", "argumentative", "informational", "philosophical", "creative", "minimal"]
+    },
+    "recommendation": {
+      "description": "READ where the item is substantive throughout, SKIM where its value is uneven, SKIP where its signal is too low for the time.",
+      "enum": ["READ", "SKIM", "SKIP"]
+    },
+    "score": {
+      "description": "How well the item does what it tries to do, from 1 to 10.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "reason": {
+      "description": "One sentence giving the specific reason for the recommendation and the score.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    },
+    "sections": {
+      "description": "The category's sections in its order, each under its heading. A section that its own text says to skip is left out.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["heading", "text"],
+        "properties": {
+          "heading": {
+            "enum": [
+              "Summary", "Key Points", "The Architecture", "Tradeoffs", "What Holds Up", "What Doesn't", "Bullshit Detector",
+              "Counter-Positions", "The Actual Lesson", "Learning Connections", "Related", "The Argument", "Steelman",
+              "Where It Breaks", "Connections", "The Ideas", "The Source", "Steelman & Counter-Positions", "The Content",
+              "Assessment", "The Technique", "What Transfers", "Craft vs. Marketing", "Practice Connections"
+            ]
+          },
+          "text": {"description": "The section's markdown, without its heading.", "type": "string", "minLength": 1, "maxLength": 24000}
+        }
+      }
+    },
+    "tags": {
+      "description": "Three to five specific lowercase keywords.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 5,
+      "items": {"type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[^A-Z]+$"}
+    }
+  }
+}

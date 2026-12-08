@@ -65,13 +65,17 @@ type Request struct {
 	// each to the adapter's own default.
 	Model  string
 	Effort string
+	// Agent is the dispatch service's agent that runs the call, such as one
+	// that holds read-only commands. Empty leaves it to the adapter's own.
+	// The claude-cli adapter runs no agent and ignores it.
+	Agent string
 }
 
 // IdempotencyKey names r across every retry, by its subject, stage, prompt
-// version, the note it answers, the parse it quotes and the failed dispatch it
-// replaces. A dispatch service may match a key only while its dispatch runs,
-// so once a run ends, the dispatch id that the stage stored is what keeps it
-// from paying for a second.
+// version, the note it answers, the parse it quotes, the agent it names and
+// the failed dispatch it replaces. A dispatch service may match a key only
+// while its dispatch runs, so once a run ends, the dispatch id that the stage
+// stored is what keeps it from paying for a second.
 func (r Request) IdempotencyKey() string {
 	named := r.Subject + "\x00" + r.Stage + "\x00" + r.PromptVersion + "\x00" + r.Replaces
 	if r.NoteDigest != "" {
@@ -79,6 +83,9 @@ func (r Request) IdempotencyKey() string {
 	}
 	if r.Parse != "" {
 		named += "\x00parse\x00" + r.Parse
+	}
+	if r.Agent != "" {
+		named += "\x00agent\x00" + r.Agent
 	}
 	sum := sha256.Sum256([]byte(named))
 	return "ingestion-" + r.Stage + "-" + hex.EncodeToString(sum[:16])

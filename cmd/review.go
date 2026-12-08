@@ -113,7 +113,9 @@ var reviewPlaceCmd = &cobra.Command{
 		"or whose deliverer does not take the item, is refused and exits 2. A watch is\n" +
 		"refused the same way where the item's delivery holds another playlist.\n" +
 		"Placing an item again with the same choice, cause, note and playlist changes\n" +
-		"nothing.",
+		"nothing.\n" +
+		"\n" +
+		ratingHelp,
 	Example: "  ingestion review place reddit/t3_1h9xk2 articles --cause subreddit\n" +
 		"  ingestion review place reddit/t3_1h9xk2 suggestion \\\n" +
 		"    --note \"what would this change for retries?\"\n" +
@@ -149,7 +151,9 @@ var reviewArchiveCmd = &cobra.Command{
 		"Left out, the cause is unstated. A channel like also keeps the match on the\n" +
 		"channel's id, where the item's source gives its channel one, which a Reddit\n" +
 		"save's subreddit does not. Archiving an item again with the same like changes\n" +
-		"nothing.",
+		"nothing.\n" +
+		"\n" +
+		ratingHelp,
 	Example: "  ingestion review archive youtube/aqz-KE-bpKQ --liked channel\n" +
 		"  ingestion review archive reddit/t3_1h9xk2",
 	Args: cobra.ExactArgs(1),
@@ -167,11 +171,34 @@ var reviewDropCmd = &cobra.Command{
 		"teaches the quality gate as `ingestion items mark` does. --note keeps why you\n" +
 		"dropped it with the decision, and no model reads the item. Where the quality\n" +
 		"gate answered otherwise, the miss that `ingestion gates proposals` drafts from\n" +
-		"carries the note.",
+		"carries the note.\n" +
+		"\n" +
+		ratingHelp,
 	Example: "  ingestion review drop reddit/t3_1hb0qa --cause subreddit\n" +
 		"  ingestion review drop youtube/aqz-KE-bpKQ --cause " + route.CauseLowQuality,
 	Args: cobra.ExactArgs(1),
 	RunE: runReviewDrop,
+}
+
+// ratingHelp is what --rating and --reason do, for each review verb's help.
+const ratingHelp = "--rating scores the item from 1, garbage, to 5, great, and --reason says why\n" +
+	"in your words. 1 and 2 write your low-quality mark, and 4 and 5 your read\n" +
+	"mark, in place of the verb's own, so the quality gate learns from the rating."
+
+// ratingOf is the rating that --rating and --reason name, and nil where
+// --rating is left out.
+func ratingOf(cmd *cobra.Command) (*server.Rating, error) {
+	score, _ := cmd.Flags().GetInt("rating")
+	reason, _ := cmd.Flags().GetString("reason")
+	switch rated := cmd.Flags().Changed("rating"); {
+	case !rated && reason != "":
+		return nil, fmt.Errorf("%w: --reason says why a rating scores what it does, so it goes with --rating", goclikit.ErrUsage)
+	case !rated:
+		return nil, nil
+	case score < route.LowestScore || score > route.HighestScore:
+		return nil, fmt.Errorf("%w: --rating runs from %d to %d, not %d", goclikit.ErrUsage, route.LowestScore, route.HighestScore, score)
+	}
+	return &server.Rating{Score: score, Reason: reason}, nil
 }
 
 func init() {
@@ -186,6 +213,10 @@ func init() {
 	reviewPlaceCmd.Flags().String("playlist", "", "Name the playlist that a watch adds the video to")
 	reviewArchiveCmd.Flags().String("liked", "", "Name what you liked: "+strings.Join(route.Likes, ", "))
 	reviewArchiveCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
+	for _, c := range []*cobra.Command{reviewPlaceCmd, reviewArchiveCmd, reviewDropCmd} {
+		c.Flags().Int("rating", 0, "Score the item from 1, garbage, to 5, great")
+		c.Flags().String("reason", "", "Say why the rating scores what it does, in your words")
+	}
 	for _, c := range []*cobra.Command{reviewListCmd, reviewPlaceCmd, reviewArchiveCmd, reviewDropCmd} {
 		c.Flags().String("api", "", "Call this server rather than the config file's api")
 		addConfigFlag(c)
@@ -242,6 +273,10 @@ func runReviewPlace(cmd *cobra.Command, args []string) error {
 	if note, _ := cmd.Flags().GetString("note"); note != "" {
 		body.Note = &note
 	}
+	var err error
+	if body.Rating, err = ratingOf(cmd); err != nil {
+		return err
+	}
 	if !ok || !c.RunsHere {
 		return sendReview(cmd, server.RouteReviewPlace, args[0], "place", body)
 	}
@@ -275,6 +310,10 @@ func runReviewArchive(cmd *cobra.Command, args []string) error {
 	if body.Liked != "" && !slices.Contains(route.Likes, body.Liked) {
 		return fmt.Errorf("%w: --liked names %q, and an archive likes one of %s", goclikit.ErrUsage, body.Liked, strings.Join(route.Likes, ", "))
 	}
+	var err error
+	if body.Rating, err = ratingOf(cmd); err != nil {
+		return err
+	}
 	return sendReview(cmd, server.RouteReviewArchive, args[0], "archive", body)
 }
 
@@ -283,6 +322,10 @@ func runReviewDrop(cmd *cobra.Command, args []string) error {
 	body.Cause, _ = cmd.Flags().GetString("cause")
 	if note, _ := cmd.Flags().GetString("note"); note != "" {
 		body.Note = &note
+	}
+	var err error
+	if body.Rating, err = ratingOf(cmd); err != nil {
+		return err
 	}
 	return sendReview(cmd, server.RouteReviewDrop, args[0], "drop", body)
 }

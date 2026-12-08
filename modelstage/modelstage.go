@@ -51,10 +51,12 @@ const (
 // answer is kept without a second call. Where it keeps none, the output fails.
 var ErrKeepAgain = errors.New("the answer waits to be kept")
 
-// Settings are what a stage asks its run for.
+// Settings are what a stage asks its run for. Agent names the dispatch
+// service's agent where the stage runs on one other than the adapter's own.
 type Settings struct {
 	Model  string
 	Effort string
+	Agent  string
 }
 
 // Stage is one model stage as its handler runs it.
@@ -207,7 +209,7 @@ func (h handler) request(ctx context.Context, task worker.Task, prompt prompts.P
 	}
 	request := modelport.Request{
 		Subject: subject(task), Stage: h.stage.Name, PromptVersion: prompt.Version, NoteDigest: deref(store.NoteDigest(task.Answers())),
-		Prompt: text, Schema: prompt.Schema, Model: h.model(task), Effort: h.settings.Effort,
+		Prompt: text, Schema: prompt.Schema, Model: h.model(task), Effort: h.settings.Effort, Agent: h.settings.Agent,
 	}
 	if extractor, version := quoted(task); extractor != nil {
 		request.Parse = *extractor + "@" + *version

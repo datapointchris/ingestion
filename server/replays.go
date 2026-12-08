@@ -44,7 +44,7 @@ const (
 // stages that the service replays.
 var ReplayStages = []string{
 	store.StageParse, store.StageStructure, store.StageContents, store.StageScan, store.StageTopics, store.StageQuality,
-	store.StageQualityArm, store.StageModelRead, store.StageDeliver,
+	store.StageQualityArm, store.StageModelRead, store.StageCritique, store.StageDeliver,
 }
 
 // ReplayRequest asks to run Stage again over the items that Connector and Key

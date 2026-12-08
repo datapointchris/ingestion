@@ -90,9 +90,21 @@ func (s *Store) settleTouched(ctx context.Context, tx *Tx) error {
 	return err
 }
 
+// PhaseMove runs in the write that moves an item's phase, with the item's
+// records as the write left them and the phase it held before, nil where it
+// held none. Its rows land in that write.
+type PhaseMove func(ctx context.Context, tx *Tx, r ItemRecords, from *string) error
+
+// WithPhaseMove runs move in each write that moves an item's phase, such as
+// into review or out of it.
+func WithPhaseMove(move PhaseMove) Option {
+	return func(s *Store) { s.phaseMove = move }
+}
+
 // settlePhases writes the phase that Phase decides on each item under keys
 // whose row holds another, and answers how many it moved. The write stamps
-// the row, so the outbox ships the item again with its new phase.
+// the row, so the outbox ships the item again with its new phase. It runs the
+// store's PhaseMove on each item it moves.
 func (t *Tx) settlePhases(ctx context.Context, keys []string) (int, error) {
 	moved := 0
 	for start := 0; start < len(keys); start += phaseBatch {
@@ -117,6 +129,11 @@ func (t *Tx) settlePhases(ctx context.Context, keys []string) (int, error) {
 			if _, err := t.tx.ExecContext(ctx, `UPDATE items SET phase = ?, updated_ts = ? WHERE key = ?`,
 				phase, t.stamp(), r.Item.Key); err != nil {
 				return moved, fmt.Errorf("keep %s's phase: %w", r.Item.Key, err)
+			}
+			if t.phaseMove != nil {
+				if err := t.phaseMove(ctx, t, r, r.Item.Phase); err != nil {
+					return moved, fmt.Errorf("act on %s's move to %s: %w", r.Item.Key, phase, err)
+				}
 			}
 			moved++
 		}

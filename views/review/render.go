@@ -13,6 +13,7 @@ import (
 	"github.com/datapointchris/gotermboard"
 	"github.com/datapointchris/gotermboard/terminalcontrol"
 
+	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -20,18 +21,15 @@ import (
 
 const dim = "\033[2m"
 
-// columns are a row's first line: the channel, the title, why it waits, the gate's verdict,
-// quality, fit and side guess, the source's length, views and likes per view, and how long ago the
+// columns are a row's first line: the channel, the title, why it waits, the critique's
+// recommendation and score, the source's length, views and likes per view, and how long ago the
 // item was made at its source. The title is the cut column, so a narrow screen cuts it before the
-// numbers after it. The item's key and the gate's idea sit dim on the line under it.
+// numbers after it. The item's key and the critique's reason sit dim on the line under it.
 var columns = []gotermboard.Column{
 	{Title: "CHANNEL"},
 	{Title: "TITLE", Cut: true},
 	{Title: "WHY"},
-	{Title: "GATE"},
-	{Title: "Q", Right: true},
-	{Title: "FIT", Right: true},
-	{Title: "SIDE"},
+	{Title: "CRITIQUE"},
 	{Title: "LEN", Right: true},
 	{Title: "VIEWS", Right: true},
 	{Title: "L/V", Right: true},
@@ -245,17 +243,13 @@ func (b *Board) appendGroup(groups []gotermboard.Group, key, title string, items
 	return append(groups, g)
 }
 
-// row is one waiting item: its channel, its title, why it waits, the gate's verdict, quality, fit
-// and side guess with their confidences, the source's length, views and likes per view, and how
-// long ago it was made at its source. Dim under it are its key, its connectors and the gate's idea.
-// A failed write puts its error there in red instead.
+// row is one waiting item: its channel, its title, why it waits, the critique's recommendation and
+// score, the source's length, views and likes per view, and how long ago it was made at its
+// source. Dim under it are its key, its connectors and the critique's reason. A failed write puts
+// its error there in red instead.
 func (b *Board) row(it item, now time.Time) gotermboard.Row {
 	key := it.Key
-	verdict, quality, side := gateCells(it)
-	fit, lengthCell, views, likeRatio := dash(), dash(), dash(), dash()
-	if it.answer != nil && it.answer.Fit != nil {
-		fit = gotermboard.C(strconv.Itoa(*it.answer.Fit), "")
-	}
+	lengthCell, views, likeRatio := dash(), dash(), dash()
 	if it.LengthS != nil {
 		lengthCell = gotermboard.C(length(*it.LengthS), "")
 	}
@@ -278,7 +272,7 @@ func (b *Board) row(it item, now time.Time) gotermboard.Row {
 	return gotermboard.Row{
 		Key: key,
 		Cells: []gotermboard.Cell{
-			gotermboard.C(Outsider(sourceOf(it)), ""), gotermboard.C(it.Reason, ""), verdict, quality, fit, side,
+			gotermboard.C(Outsider(sourceOf(it)), ""), gotermboard.C(it.Reason, ""), critiqueCell(it),
 			lengthCell, views, likeRatio, age,
 		},
 		Cut:         title,
@@ -292,61 +286,57 @@ func (b *Board) row(it item, now time.Time) gotermboard.Row {
 // readingWidth caps the reading pane, so prose keeps a readable measure on a wide screen.
 const readingWidth = 110
 
-// gateCells are the gate's verdict and its confidence, the item's quality from 1 to 10, and the
-// side guess and its confidence. A drop is red, an unsure verdict yellow and a pass green. With no
-// answer, each is a dash, and the side falls back on the guess that the queue carries.
-func gateCells(it item) (verdict, quality, side gotermboard.Cell) {
-	verdict, quality, side = gotermboard.C("—", dim), gotermboard.C("—", dim), gotermboard.C("—", dim)
-	if a := it.answer; a != nil {
+// critiqueCell is the critique's recommendation and score, as `SKIM 6`: READ green, SKIM yellow
+// and SKIP red. Before the critique lands, it says how the critique stands, dim, and a dash where
+// the item takes none.
+func critiqueCell(it item) gotermboard.Cell {
+	if c := it.critique; c != nil {
 		code := gotermboard.Yellow
-		switch a.Verdict {
-		case "drop":
-			code = gotermboard.Red
-		case "pass":
+		switch c.Recommendation {
+		case critique.RecommendRead:
 			code = gotermboard.Green
+		case critique.RecommendSkip:
+			code = gotermboard.Red
 		}
-		verdict = gotermboard.C(a.Verdict+" "+confidence(a.VerdictConfidence), code)
-		quality = gotermboard.C(strconv.Itoa(a.Quality), "")
-		side = gotermboard.C(a.Side+" "+confidence(a.SideConfidence), "")
-		return verdict, quality, side
+		return gotermboard.C(c.Recommendation+" "+strconv.Itoa(c.Score), code)
 	}
-	if it.answerFault != "" {
-		verdict = gotermboard.C("unreadable", gotermboard.Red)
+	switch {
+	case it.critiqueFault != "":
+		return gotermboard.C("unreadable", gotermboard.Red)
+	case it.Critique == nil, it.Critique.State == server.CritiqueMissing:
+		return dash()
+	case it.Critique.State == server.CritiqueFailed:
+		return gotermboard.C("failed", gotermboard.Red)
+	case it.Critique.State == server.CritiqueUnclaimed:
+		return gotermboard.C("waiting", dim)
 	}
-	if g := it.Guess; g != nil {
-		side = gotermboard.C(g.Side+" "+confidence(g.Confidence), "")
-	}
-	return verdict, quality, side
+	return gotermboard.C("writing", dim)
 }
 
 func dash() gotermboard.Cell { return gotermboard.C("—", dim) }
 
-// confidence is a confidence as two decimals, as `review list` prints a guess's.
-func confidence(c float64) string { return fmt.Sprintf("%.2f", c) }
-
-// underLine is the item's key, its connectors and the gate's idea.
+// underLine is the item's key, its connectors and the critique's reason.
 func underLine(it item) string {
 	parts := []string{it.Key}
 	if len(it.Connectors) > 0 {
 		parts = append(parts, strings.Join(it.Connectors, ", "))
 	}
-	if it.answer != nil && it.answer.Idea != "" {
-		parts = append(parts, it.answer.Idea)
+	if it.critique != nil && it.critique.Reason != "" {
+		parts = append(parts, it.critique.Reason)
 	}
 	return Outsider(strings.Join(parts, " · "))
 }
 
-// filterText is what the filter matches beyond the row: the URL, the gate's idea, genre, domains
-// and themes, and the sightings' fields and tags.
+// filterText is what the filter matches beyond the row: the URL, the critique's category, reason
+// and tags, and the sightings' fields and tags.
 func filterText(it item) string {
 	var words []string
 	if it.URL != nil {
 		words = append(words, *it.URL)
 	}
-	if a := it.answer; a != nil {
-		words = append(words, a.Idea, a.Genre)
-		words = append(words, a.Domains...)
-		words = append(words, a.Themes...)
+	if c := it.critique; c != nil {
+		words = append(words, c.Category, c.Reason)
+		words = append(words, c.Tags...)
 	}
 	for _, s := range it.Sightings {
 		words = append(words, s.Tags...)
