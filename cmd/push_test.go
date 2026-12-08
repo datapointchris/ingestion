@@ -174,6 +174,7 @@ func TestAPushHandsPsycheTheScannedParseAndStartsNoStage(t *testing.T) {
 		t.Fatal("psyche ran on a parse that no scan has read, or on a link the service did not land")
 	}
 	p.run(t, suggestingScan{p.worker})
+	p.run(t, p.scanJudge(t, stand.models(t, "", "")))
 	p.run(t, p.qualityGate(t, stand.models(t, "", "")))
 	tasks, dispatches := p.count(t, `SELECT count(*) FROM tasks`), len(stand.starts())
 

@@ -81,6 +81,28 @@ func (s *Scanner) Version() string { return s.manifest.Version }
 // Manifest is what the rules' build decided.
 func (s *Scanner) Manifest() Manifest { return s.manifest }
 
+// RuleTitles is each kept rule's title by its id, as the manifest of the
+// rules that build-rules wrote into dir records them. It is empty where dir
+// holds no manifest that reads, and leaves out a rule built before the
+// manifest kept titles.
+func RuleTitles(dir string) map[string]string {
+	titles := map[string]string{}
+	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile))
+	if err != nil {
+		return titles
+	}
+	var m Manifest
+	if json.Unmarshal(raw, &m) != nil {
+		return titles
+	}
+	for _, d := range m.Decisions {
+		if d.Kept && d.Title != "" {
+			titles[d.ID] = d.Title
+		}
+	}
+	return titles
+}
+
 // Scan scans one text that belongs to no parse, and answers each finding and
 // its span in the order they sit in the text. No finding names a unit, and
 // each offset counts from the text's start.

@@ -358,8 +358,8 @@ type Condition struct {
 
 // line is every stage and gate, in the order that an item passes them.
 var line = []string{
-	StageLand, StageParse, StageStructure, StageContents, StageSections, StageScan, StageTopics, StageQuality, GateSide, GateRead, StageNote,
-	StageModelRead, StageDeliver,
+	StageLand, StageParse, StageStructure, StageContents, StageSections, StageScan, StageScanJudge, StageTopics, StageQuality, GateSide, GateRead,
+	StageNote, StageModelRead, StageDeliver,
 }
 
 // besideScan are the stages that run beside a PDF's scan, so one that failed
@@ -396,6 +396,7 @@ var reached = map[string]string{
 	StageContents:  PhaseStructured,
 	StageSections:  PhaseSectioned,
 	StageScan:      PhaseScanned,
+	StageScanJudge: PhaseScanned,
 	StageTopics:    PhaseScanned,
 	StageQuality:   PhaseGated,
 	GateSide:       PhasePlaced,
@@ -534,7 +535,7 @@ func (r ItemRecords) Phase() string {
 	}
 	for stage, t := range newest {
 		if t.State == TaskFailed && slices.Contains(line, stage) && stage != StageParse && !slices.Contains(besideScan, stage) &&
-			(stage != StageQuality || !r.SideSettled()) && (stage != StageNote || r.awaitsNote()) {
+			((stage != StageQuality && stage != StageScanJudge) || !r.SideSettled()) && (stage != StageNote || r.awaitsNote()) {
 			return PhaseFailed
 		}
 	}
@@ -622,6 +623,11 @@ func (r ItemRecords) condition(step string) (Condition, bool) {
 			return Condition{}, false
 		}
 		return r.outputCondition(step)
+	case StageScanJudge:
+		if c, ok := r.outputCondition(step); ok && (c.Status == ConditionTrue || !r.SideSettled()) {
+			return c, true
+		}
+		return Condition{}, false
 	case GateSide, GateRead:
 		if d, ok := r.NewestDecision(step); ok {
 			return Condition{Type: step, Status: ConditionTrue, Reason: d.Verdict}, true

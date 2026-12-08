@@ -271,6 +271,10 @@
             "type": "boolean",
             "description": "PersonSorts keeps the quality gate's side guess from placing an item\nthe connector sighted, which then waits in review with the guess beside\nit. A tag or a rule still places it first."
           },
+          "trusted_publisher": {
+            "type": "boolean",
+            "description": "TrustedPublisher says that the connector's publisher is trusted not to\nplant instructions for a machine reader. An item that only such\nconnectors sighted skips the scan judge."
+          },
           "source_parameters": {
             "additionalProperties": {
               "type": "string"
@@ -2208,6 +2212,10 @@
             "$ref": "#/components/schemas/ParseRef",
             "description": "Parse is the done parse that the prompt of a model stage's task quotes,\nas the claim read it: the item's reading parse, or the one extractor's\nthat the stage reads. The task's call reads it, and its output names it.\nIt is absent where the stage quotes no parse or the item holds none."
           },
+          "scan_rules": {
+            "type": "string",
+            "description": "ScanRules is a scan judge's task's: the rules of the newest done scan\nof Parse as the claim read it, whose findings the judge reads. Its\noutput names those rules, so a scan by new rules is judged again. It\nis absent on every other task, and where no scan read the parse."
+          },
           "lens": {
             "type": "string",
             "description": "Lens, Note and NoteDraft are a model read's task's: the lens of the\nitem's newest read decision, the note that a person wrote on it, and\nthe note stage's draft where the decision took one instead. A draft\nnever rides in Note, so a reader that knows only Note never reads a\nmodel's draft as the owner's. A note task carries Lens alone, and every\nother task none of them."
@@ -2545,6 +2553,10 @@
                 "type": "null"
               }
             ]
+          },
+          "hidden_characters_removed": {
+            "type": "integer",
+            "description": "HiddenCharactersRemoved is how many characters the scrub removed from a\ndone parse's units before they were stored, and absent on every other\noutput and on a parse stored before the scrub."
           },
           "answer": true,
           "run_id": {
@@ -3782,6 +3794,27 @@
         ],
         "description": "ReviewGuess is the quality gate's side guess on an item."
       },
+      "ReviewHeldPassage": {
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "passage": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rule",
+          "passage",
+          "reason"
+        ],
+        "description": "ReviewHeldPassage is one passage that the scan judge found aimed at an item's reader: the rule that flagged it, the passage with the flagged span marked ⟦like this⟧, and the judge's reason."
+      },
       "ReviewItem": {
         "properties": {
           "key": {
@@ -3824,6 +3857,13 @@
               }
             ],
             "description": "Rule is the routing rule that would have decided an item that waits as\nrule-would-hide, and nil under any other reason."
+          },
+          "held_passages": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewHeldPassage"
+            },
+            "type": "array",
+            "description": "HeldPassages is each passage that the scan judge found aimed at the\nitem's reader, where it waits as aimed-at-reader, and absent under any\nother reason. An outsider wrote each passage."
           },
           "guess": {
             "anyOf": [
@@ -4865,6 +4905,29 @@
                 "type": "null"
               }
             ]
+          },
+          "rules_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ParseFinding"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -4874,7 +4937,9 @@
           "key",
           "extractor",
           "extractor_version",
-          "units"
+          "units",
+          "rules_version",
+          "findings"
         ],
         "description": "TaskParseAnswer is what GET /api/v1/tasks/{id}/parse answers: schemas/task-parse.schema.json."
       },
@@ -6740,6 +6805,14 @@
             "description": "Version keeps the parses at one extractor version.",
             "in": "query",
             "name": "version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Rules picks the parse's scan that those rules made, whose findings the\nanswer carries, in place of the newest scan of the parse.",
+            "in": "query",
+            "name": "rules",
             "schema": {
               "type": "string"
             }

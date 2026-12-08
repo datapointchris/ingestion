@@ -113,11 +113,13 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 	p.parse(t, extract.Builtin())
 	p.run(t, findingOne{p.worker})
 	models := stand.models(t, "", "")
-	gate := p.qualityGate(t, models)
+	judge, gate := p.scanJudge(t, models), p.qualityGate(t, models)
+	p.run(t, judge)
 	p.run(t, gate)
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
+	p.run(t, judge)
 	p.run(t, gate)
 	if ran := p.run(t, p.modelHandler(t, models, critique.Capability)); ran != 2 {
 		t.Fatalf("the critique ran %d tasks, want one for each save in review", ran)

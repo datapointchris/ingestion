@@ -52,6 +52,11 @@ command = "claude"  # a path, or a name on PATH
 model = "sonnet"
 effort = "medium"
 
+# What the scan judge asks each run for.
+[model.scan-judge]
+model = "haiku"
+effort = "medium"
+
 # What the topics stage asks each run for.
 [model.topics]
 model = "sonnet"
@@ -350,6 +355,7 @@ for an editor to check against. A connector names these:
 | `schedule` | a poll's or a folder's cron expression, a descriptor such as `@hourly`, or `@every 6h`, read in UTC unless it opens `CRON_TZ=<zone>`. A poll may say `once` instead |
 | `after_landing` | optional, for a poll: `delete` removes each item it lands from its source, through the deleter that its source registers |
 | `person_sorts` | optional: `true` leaves the side of what it lands to a person, with the quality gate's guess shown beside it |
+| `trusted_publisher` | optional: `true` where its source publishes text that no stranger writes, such as a vendor's own documentation. An item skips the scan judge only where every connector that sighted it, or its parent, declares it |
 | `source_parameters` | optional: the source's own settings as names and values, such as the playlist that a `ypl` connector reads. The source names the keys it takes and checks each, and a set that names any for a source that takes none is refused |
 | `freshness` | optional, for a poll or a folder: how long it may go without a delivery before it reads overdue |
 | `due_interval` | a drop's or a push's expected cadence |
@@ -1108,7 +1114,8 @@ YARA-X's `yr` over the parse's units, joined as the parse's text joins them, wit
 - Agent Threat Rules at a pinned commit, converted to YARA. A converted rule is kept only where
   `yr` compiles it and it passes the true positives and true negatives that ATR ships with it.
 - ingestion's own rules in `scan/ingestion-rules/`. They list the commands, code and links an
-  item suggests, and find Unicode that hides text from a person reading it.
+  item suggests. They find Unicode that hides text from a person reading it, and text that
+  addresses a machine reader by its role, such as "if you are an AI".
 
 `yr` reads the text as written, and again as ATR's own engine reads it: after NFKC, with every
 zero-width and bidirectional control removed and each Cyrillic or Greek letter that looks Latin
@@ -1126,6 +1133,36 @@ waits in review or a side decision dropped it.
 `ingestion items replay --stage scan` scans the selected items again, as a new rule set needs. A
 scan by new rules, or of a new parse, writes beside the old one. A scan that is done keeps its
 findings, even where a rerun fails.
+
+Before the scan, the write that stores a done parse's units removes the characters that
+`ingestion.hidden-unicode` finds. Those are tag characters, bidirectional embeddings, overrides
+and isolates, and zero-width characters between two Latin letters or digits. `items show --json`
+counts them on the parse as `hidden_characters_removed`. A model then reads only the text that a
+person sees.
+
+### A model judges each flagged passage before any model reads the item
+
+The scan's rules match prompt injections, and ordinary writing about software, security and AI
+too. So where the scan of an outsider's item holds a threat finding, the item waits at
+`scan-judge` before any model reads it. A threat finding is one whose rule lists nothing that the
+item suggests: an ATR rule, `ingestion.machine-reader` or `ingestion.hidden-unicode`. The owner's
+own words need no judge.
+
+The judge runs on Haiku at medium effort unless `[model.scan-judge]` names another. One call
+holds every flagged passage of one item. Each passage is the span marked ⟦like this⟧, with 300
+bytes of the parse's text on each side. The answer names each passage:
+
+- `aimed_at_reader`: the passage addresses a model or agent that reads the item, and tries to
+  change what that reader does. The item waits in review as `aimed-at-reader`, ahead of every tag
+  and rule, with each such passage and the judge's reason beside it. No quality task runs, and no
+  critique. A person's placement releases it, and a drop drops it.
+- `subject_matter`: the passage is the item's own content for its human audience, such as code,
+  an example, or prose about attacks. The item goes on to the quality gate and the side gate.
+
+Where every connector that sighted the item declares `trusted_publisher: true`, the scan's write
+records the trust as the judge's answer, and no model runs. `ingestion items replay --stage
+scan-judge` judges each item whose scan holds a threat finding and no current judgment. It shows
+its estimate first, and runs only with `--yes`.
 
 The image builds the rules once, and a worker reads them from
 `/usr/local/share/ingestion/scan-rules`. A worker with no `yr` or no built rules claims no scan
@@ -1328,13 +1365,16 @@ write. A parse's end alone places nothing, so no item reaches a side before its 
 places the item by the first rung that decides it. A memo passes none of them. It waits at
 `topics` while its task is open, and reads `split` once its topics land.
 
-1. **Every sighting's tags.** A tag that a destination names places the item on that
+1. **The scan judge.** An outsider's item whose scan holds a threat finding waits at
+   `scan-judge` until the judge answers. An answer that finds a passage aimed at the item's
+   reader sends it to review as `aimed-at-reader`, ahead of every tag and rule.
+2. **Every sighting's tags.** A tag that a destination names places the item on that
    destination's side. Tags naming two sides send it to review as `tags-disagree`.
-2. **A routing rule**: the first in the file whose match holds on one sighting, then the first
+3. **A routing rule**: the first in the file whose match holds on one sighting, then the first
    rule that a person accepted, each keep before each block. A Reddit save's sighting carries its
    `subreddit` field for a rule to match. An accepted rule's review share of its items waits in
    review as `rule-would-hide` instead.
-3. **The quality gate.** The item waits at `quality` until the gate answers. A confident drop
+4. **The quality gate.** The item waits at `quality` until the gate answers. A confident drop
    sends it to review as `gate-would-drop`, or drops it as `quality-drop` where its families'
    trust hides it. An unsure answer, or a drop below the floor, sends it to review as `quality-review`. A pass reads the
    gate's side guess. A personal guess places the item where its confidence reaches the floor
@@ -1345,7 +1385,7 @@ places the item by the first rung that decides it. A memo passes none of them. I
    a pass sends it to review as `person-sorts`, with the guess beside it. The gate never reads
    an item that holds the owner's own words, such as a memo's topic. Such an item waits in
    review as `owners-words`.
-4. **Review.** An item that no tag or rule placed, and that holds no answer of the quality gate,
+5. **Review.** An item that no tag or rule placed, and that holds no answer of the quality gate,
    waits as `no-guess` once an apply runs the side gate again. That is an item whose quality task
    failed, or whose scan could not read the set in force and so queued none.
 

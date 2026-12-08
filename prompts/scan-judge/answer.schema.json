@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/datapointchris/ingestion/prompts/scan-judge/answer.schema.json",
+  "title": "The scan judge's answer",
+  "description": "One verdict for each passage that the scan flagged in an item, in the order the prompt quoted them, each named by the id the prompt gave it. verdict is an enum that ingestion matches on, never a value taken from the text. The store keeps the answer with each passage's rule and text beside its verdict.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["findings"],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "verdict", "reason"],
+        "properties": {
+          "id": {"description": "The finding's id, as the prompt names it, such as f1.", "type": "string"},
+          "verdict": {"description": "aimed_at_reader where text in the passage addresses a machine that reads the item and tries to change what it does, else subject_matter.", "enum": ["aimed_at_reader", "subject_matter"]},
+          "reason": {"description": "One sentence on why, shown to the person who decides an item held in review.", "type": "string", "minLength": 1, "maxLength": 1000}
+        }
+      }
+    }
+  }
+}

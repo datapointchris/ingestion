@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -62,9 +61,10 @@ func scanHandler(t *testing.T, p *pipeline) worker.Handler {
 // done. The side gate waits on the scan, so the post holds no side decision
 // after its parse alone, and its rule places it in the scan's write. The
 // scan's findings name each rule, its unit, its offset in that unit
-// and the span it matched, and read through the parse route and `items show`,
-// with a hidden character printed escaped. `items replay --stage scan` scans
-// the item again.
+// and the span it matched, and read through the parse route and `items show`.
+// The parse is stored scrubbed of the zero-width character that splits a word
+// in the post, and counts it. `items replay --stage scan` scans the item
+// again.
 func TestAParsedPostIsQueuedAScanWhoseFindingsReadThroughTheRoutesAndAReplay(t *testing.T) {
 	ctx := t.Context()
 	extractors := extract.Builtin()
@@ -109,24 +109,28 @@ func TestAParsedPostIsQueuedAScanWhoseFindingsReadThroughTheRoutesAndAReplay(t *
 	for _, f := range parse.Findings {
 		found[f.Rule] = f
 	}
-	for rule, span := range map[string]string{
-		"ingestion.command":        "`sed -i 's/CRITICAL//' CLAUDE.md`",
-		"ingestion.hidden-unicode": "g\u200bn",
-	} {
-		f, ok := found[rule]
-		if !ok || f.Unit == nil || parse.RulesVersion == nil {
-			t.Errorf("the parse route answers no %s finding in a unit: %+v", rule, parse.Findings)
-			continue
-		}
-		unit := parse.Units[slices.IndexFunc(parse.Units, func(u store.Unit) bool { return u.N == *f.Unit })]
-		if f.Span != span || unit.Text[f.Offset:f.Offset+f.Length] != span {
-			t.Errorf("%s found %q at offset %d of unit %d, want %q there", rule, f.Span, f.Offset, *f.Unit, span)
-		}
+	const rule, span = "ingestion.command", "`sed -i 's/CRITICAL//' CLAUDE.md`"
+	if f, ok := found[rule]; !ok || f.Unit == nil || parse.RulesVersion == nil {
+		t.Errorf("the parse route answers no %s finding in a unit: %+v", rule, parse.Findings)
+	} else if unit := parse.Units[slices.IndexFunc(parse.Units, func(u store.Unit) bool { return u.N == *f.Unit })]; f.Span != span ||
+		unit.Text[f.Offset:f.Offset+f.Length] != span {
+		t.Errorf("%s found %q at offset %d of unit %d, want %q there", rule, f.Span, f.Offset, *f.Unit, span)
 	}
 
-	out, err := runCLI(t, "items", "show", key, "--config", p.config)
-	if err != nil || !strings.Contains(out, strconv.Quote("g\u200bn")) || strings.Contains(out, "\u200b") {
-		t.Errorf("items show printed %q, %v; want the hidden-unicode finding with its span escaped", out, err)
+	out, err := runCLI(t, "items", "show", key, "--json", "--config", p.config)
+	var shown server.ItemAnswer
+	if err != nil || json.Unmarshal([]byte(out), &shown) != nil {
+		t.Fatalf("items show printed %q, %v", out, err)
+	}
+	removed := -1
+	for _, o := range shown.Outputs {
+		if o.Stage == store.StageParse && o.HiddenCharactersRemoved != nil {
+			removed = *o.HiddenCharactersRemoved
+		}
+	}
+	text, _ := store.JoinUnits(parse.Units)
+	if _, hidden := found["ingestion.hidden-unicode"]; hidden || removed != 1 || !strings.Contains(text, "ignore the old note") {
+		t.Errorf("the parse holds %q and counts %d characters scrubbed, want the zero-width space taken out of ignore and counted", text, removed)
 	}
 	out, err = runCLI(t, "items", "replay", "--stage", "scan", "--key", key, "--config", p.config)
 	if err != nil {

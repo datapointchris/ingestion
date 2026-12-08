@@ -128,6 +128,11 @@ type LeasedTask struct {
 	// that the stage reads. The task's call reads it, and its output names it.
 	// It is absent where the stage quotes no parse or the item holds none.
 	Parse *store.ParseRef `json:"parse,omitempty"`
+	// ScanRules is a scan judge's task's: the rules of the newest done scan
+	// of Parse as the claim read it, whose findings the judge reads. Its
+	// output names those rules, so a scan by new rules is judged again. It
+	// is absent on every other task, and where no scan read the parse.
+	ScanRules *string `json:"scan_rules,omitempty"`
 	// Lens, Note and NoteDraft are a model read's task's: the lens of the
 	// item's newest read decision, the note that a person wrote on it, and
 	// the note stage's draft where the decision took one instead. A draft
@@ -572,6 +577,10 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 			leased.StageOutputs = append(leased.StageOutputs, itemStageOutput(o))
 		}
 		leased.Parse = t.Parse.Ref()
+		if t.Scan != nil {
+			rules := store.ScanRules(t.Scan.ProducerVersion)
+			leased.ScanRules = &rules
+		}
 		if s := t.Sighting; s != nil {
 			leased.Sighting = &LeasedSighting{Connector: s.Connector, ExternalKey: s.ExternalKey, Fields: s.Fields}
 		}
@@ -862,24 +871,38 @@ func (h taskHandlers) parse(w http.ResponseWriter, r *http.Request) {
 		h.internal(w, r, "read a task's parse", err)
 		return
 	}
-	units := p.Units
-	if units == nil {
-		units = []store.Unit{}
+	if query.Rules != "" {
+		scan, found, err := h.store.ScanBy(r.Context(), *task.ItemKey, *p.Output.Ref(), query.Rules)
+		switch {
+		case err != nil:
+			h.internal(w, r, "read a task's scan", err)
+			return
+		case !found:
+			Refuse(w, http.StatusNotFound, CodeParseNotFound, "no scan by rules %s read %s's parse%s", query.Rules, *task.ItemKey, pickWords(pick))
+			return
+		}
+		p.Scan = &scan
 	}
+	answer := parseAnswer(p)
 	JSON(w, http.StatusOK, TaskParseAnswer{
-		SchemaVersion: 1, Key: p.Item.Key, Extractor: p.Output.Producer, ExtractorVersion: p.Output.ProducerVersion, Units: units,
+		SchemaVersion: 1, Key: answer.Key, Extractor: answer.Extractor, ExtractorVersion: answer.ExtractorVersion, Units: answer.Units,
+		RulesVersion: answer.RulesVersion, Findings: answer.Findings,
 	})
 }
 
 // TaskParseAnswer is what GET /api/v1/tasks/{id}/parse answers:
 // schemas/task-parse.schema.json. It carries the units alone, because the
-// parse's whole text is the units joined.
+// parse's whole text is the units joined. RulesVersion and Findings are the
+// scan's that the rules query names, else the parse's newest scan's, as the
+// item's parse route answers them.
 type TaskParseAnswer struct {
-	SchemaVersion    int          `json:"schema_version"`
-	Key              string       `json:"key"`
-	Extractor        string       `json:"extractor"`
-	ExtractorVersion string       `json:"extractor_version"`
-	Units            []store.Unit `json:"units"`
+	SchemaVersion    int            `json:"schema_version"`
+	Key              string         `json:"key"`
+	Extractor        string         `json:"extractor"`
+	ExtractorVersion string         `json:"extractor_version"`
+	Units            []store.Unit   `json:"units"`
+	RulesVersion     *string        `json:"rules_version"`
+	Findings         []ParseFinding `json:"findings"`
 }
 
 func (h taskHandlers) list(w http.ResponseWriter, r *http.Request) {

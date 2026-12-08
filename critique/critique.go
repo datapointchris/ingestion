@@ -158,11 +158,17 @@ func DecodeAnswer(raw json.RawMessage) (Answer, error) {
 }
 
 // Takes says whether the item takes a critique: someone else wrote it, its
-// reading parse is done, and it is no book. The owner's own words take none,
+// reading parse is done, the scan judge cleared that parse's scan or a person
+// placed it since, and it is no book. An item that the judge holds as aimed
+// at its reader takes none, so no model reads its text before a person does.
+// The owner's own words take none,
 // and neither does a PDF whose pdf-text parse holds sections.WholeFilePages
 // pages or more, one unit to a page.
 func Takes(r store.ItemRecords) bool {
 	if r.Item.Zone == store.Owner || store.QuotedParse(r.Outputs, store.StageCritique) == nil {
+		return false
+	}
+	if side, sided := r.NewestDecision(store.GateSide); !store.ScanCleared(r.Item, r.Outputs) && (!sided || !side.ByPerson()) {
 		return false
 	}
 	if pages := store.PickedParse(r.Outputs, store.ParsePick{Extractor: store.ExtractorPDFText}); pages != nil {

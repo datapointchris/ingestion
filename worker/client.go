@@ -76,6 +76,21 @@ func (c *Client) Report(ctx context.Context, id string, req server.ReportRequest
 // holds the lease, refusing with ErrStaleLease otherwise. A task whose item
 // holds no such parse answers a StatusError coded parse_not_found.
 func (c *Client) TaskParse(ctx context.Context, id string, token int64, pick store.ParsePick) (server.TaskParseAnswer, error) {
+	return c.taskParse(ctx, id, token, pick, "")
+}
+
+// ScannedParse reads the parse that task's claim named, with the findings of
+// its scan by the rules that the claim named, so a scan judge's call and the
+// keeping of its answer read the same findings. It fails where the claim
+// named no parse or no scan.
+func (c *Client) ScannedParse(ctx context.Context, task Task) (server.TaskParseAnswer, error) {
+	if task.Parse == nil || task.ScanRules == nil {
+		return server.TaskParseAnswer{}, fmt.Errorf("the claim of the %s task %s named no scanned parse", task.Stage, task.ID)
+	}
+	return c.taskParse(ctx, task.ID, task.LeaseToken, store.ParsePick{Extractor: task.Parse.Extractor, Version: task.Parse.Version}, *task.ScanRules)
+}
+
+func (c *Client) taskParse(ctx context.Context, id string, token int64, pick store.ParsePick, rules string) (server.TaskParseAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, blobTimeout)
 	defer cancel()
 	path := "/api/v1/tasks/" + url.PathEscape(id) + "/parse"
@@ -85,6 +100,9 @@ func (c *Client) TaskParse(ctx context.Context, id string, token int64, pick sto
 	}
 	if pick.Version != "" {
 		query.Set("version", pick.Version)
+	}
+	if rules != "" {
+		query.Set("rules", rules)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path+"?"+query.Encode(), http.NoBody)
 	if err != nil {

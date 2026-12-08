@@ -172,6 +172,7 @@ var modelStageQuotes = []struct {
 	quotes ParsePick
 }{
 	{StageContents, ParsePick{Extractor: ExtractorPDFText}},
+	{StageScanJudge, ParsePick{}},
 	{StageTopics, ParsePick{}},
 	{StageQuality, ParsePick{}},
 	{StageQualityArm, ParsePick{}},
@@ -479,6 +480,9 @@ type Leased struct {
 	Delivery *Delivery
 	Outputs  []Output
 	Parse    *Output
+	// Scan is the newest done scan of Parse, on a scan judge's task, whose
+	// findings the judge reads.
+	Scan     *Output
 	Read     *Decision
 	Draft    *Output
 	Cursor   *Cursor
@@ -614,6 +618,17 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 					return err
 				}
 				leased.Parse = PickedParse(parses, pick)
+			}
+			if task.Stage == StageScanJudge && leased.Parse != nil {
+				scans, err := readInto[Output](ctx, tx.tx, table("outputs"), `item_key = ? AND stage = ? AND state = ?
+					AND input_producer = ? AND input_version = ? ORDER BY created_ts, rowid`,
+					*task.ItemKey, StageScan, OutputDone, leased.Parse.Producer, leased.Parse.ProducerVersion)
+				if err != nil {
+					return err
+				}
+				if len(scans) > 0 {
+					leased.Scan = &scans[len(scans)-1]
+				}
 			}
 			if (task.Stage == StageModelRead || task.Stage == StageNote) && task.ItemKey != nil {
 				read, ok, err := tx.NewestDecision(ctx, *task.ItemKey, GateRead)

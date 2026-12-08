@@ -316,26 +316,30 @@ type SightingView struct {
 // OutputView is one stage's output, with a parse's units counted and each
 // finding beside its span.
 type OutputView struct {
-	Stage           string          `json:"stage"`
-	Producer        string          `json:"producer"`
-	ProducerVersion string          `json:"producer_version"`
-	Lens            *string         `json:"lens"`
-	LensVersion     *string         `json:"lens_version"`
-	NoteDigest      *string         `json:"note_digest"`
-	InputProducer   *string         `json:"input_producer"`
-	InputVersion    *string         `json:"input_version"`
-	State           string          `json:"state"`
-	Units           *int            `json:"units"`
-	Findings        []FindingView   `json:"findings"`
-	RulesVersion    *string         `json:"rules_version"`
-	Answer          json.RawMessage `json:"answer"`
-	RunID           *string         `json:"run_id"`
-	DispatchID      *string         `json:"dispatch_id"`
-	Model           *string         `json:"model"`
-	Effort          *string         `json:"effort"`
-	AnsweredModel   *string         `json:"answered_model"`
-	Tokens          *store.Tokens   `json:"tokens"`
-	Error           *string         `json:"error"`
+	Stage           string        `json:"stage"`
+	Producer        string        `json:"producer"`
+	ProducerVersion string        `json:"producer_version"`
+	Lens            *string       `json:"lens"`
+	LensVersion     *string       `json:"lens_version"`
+	NoteDigest      *string       `json:"note_digest"`
+	InputProducer   *string       `json:"input_producer"`
+	InputVersion    *string       `json:"input_version"`
+	State           string        `json:"state"`
+	Units           *int          `json:"units"`
+	Findings        []FindingView `json:"findings"`
+	RulesVersion    *string       `json:"rules_version"`
+	// HiddenCharactersRemoved is how many characters the scrub removed from a
+	// done parse's units before they were stored, and absent on every other
+	// output and on a parse stored before the scrub.
+	HiddenCharactersRemoved *int            `json:"hidden_characters_removed,omitempty"`
+	Answer                  json.RawMessage `json:"answer"`
+	RunID                   *string         `json:"run_id"`
+	DispatchID              *string         `json:"dispatch_id"`
+	Model                   *string         `json:"model"`
+	Effort                  *string         `json:"effort"`
+	AnsweredModel           *string         `json:"answered_model"`
+	Tokens                  *store.Tokens   `json:"tokens"`
+	Error                   *string         `json:"error"`
 }
 
 // FindingView is one scanner finding and the text it matched.
@@ -739,6 +743,7 @@ func outputView(rec store.ItemRecords, o store.Output) OutputView {
 		Stage: o.Stage, Producer: o.Producer, ProducerVersion: o.ProducerVersion, Lens: o.Lens, LensVersion: o.LensVersion,
 		NoteDigest: o.NoteDigest, InputProducer: o.InputProducer, InputVersion: o.InputVersion, State: o.State, Answer: o.Answer, RunID: o.RunID, DispatchID: o.DispatchID, Model: o.Model, Effort: o.Effort,
 		AnsweredModel: o.AnsweredModel, Tokens: o.Tokens, Error: o.Error, RulesVersion: o.RulesVersion,
+		HiddenCharactersRemoved: o.HiddenCharactersRemoved,
 	}
 	if n, ok := rec.UnitCount(o); ok {
 		view.Units = &n

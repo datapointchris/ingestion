@@ -116,8 +116,12 @@ type ReviewItem struct {
 	Reason string `json:"reason"`
 	// Rule is the routing rule that would have decided an item that waits as
 	// rule-would-hide, and nil under any other reason.
-	Rule  *ReviewRule  `json:"rule"`
-	Guess *ReviewGuess `json:"guess"`
+	Rule *ReviewRule `json:"rule"`
+	// HeldPassages is each passage that the scan judge found aimed at the
+	// item's reader, where it waits as aimed-at-reader, and absent under any
+	// other reason. An outsider wrote each passage.
+	HeldPassages []ReviewHeldPassage `json:"held_passages,omitempty"`
+	Guess        *ReviewGuess        `json:"guess"`
 	// QualityAnswer is the quality gate's newest done answer as the store
 	// keeps it, and null where the gate gave none.
 	QualityAnswer json.RawMessage `json:"quality_answer"`
@@ -151,6 +155,15 @@ type ReviewItem struct {
 	Connectors     []string         `json:"connectors"`
 	Sightings      []ReviewSighting `json:"sightings"`
 	WaitingSinceTS string           `json:"waiting_since_ts"`
+}
+
+// ReviewHeldPassage is one passage that the scan judge found aimed at an
+// item's reader: the rule that flagged it, the passage with the flagged span
+// marked ⟦like this⟧, and the judge's reason.
+type ReviewHeldPassage struct {
+	Rule    string `json:"rule"`
+	Passage string `json:"passage"`
+	Reason  string `json:"reason"`
 }
 
 // The states of a read of an item's comments. Unread is an item whose
@@ -419,6 +432,11 @@ func (h reviewHandlers) list(w http.ResponseWriter, r *http.Request) {
 		if side, ok := it.NewestDecision(store.GateSide); ok && it.Reason == route.CauseRuleWouldHide {
 			if name, ok := side.RuleName(); ok {
 				item.Rule = &ReviewRule{Name: name, Destination: side.Destination}
+			}
+		}
+		if it.Reason == route.CauseAimedAtReader {
+			for _, p := range it.HeldPassages() {
+				item.HeldPassages = append(item.HeldPassages, ReviewHeldPassage{Rule: p.Rule, Passage: p.Passage, Reason: p.Reason})
 			}
 		}
 		if guess := route.GuessOf(it.Outputs); guess != nil {

@@ -42,7 +42,7 @@
       "description": "The furthest stage the item's records reach, or waiting where a model stage holds it, review where it waits on a person, archived where a person archived it, its record kept with no destination, shelved on a record shipped while review offered a shelf, and failed where the newest task of a stage that holds back the line failed. A parse holds back no stage once the item is placed. A failed structure profile or contents reading holds back none, costs a PDF its sections only, and shows in its outputs. An item waits in review where no tag, rule or confident guess placed it, or where it holds no usable parse, the review list's no-parse reason.",
       "enum": ["landed", "parsed", "structured", "sectioned", "scanned", "gated", "placed", "read", "delivered", "dropped", "waiting", "review", "archived", "shelved", "split", "failed"]
     },
-    "waiting_at": {"description": "The model stage the item waits at.", "enum": ["contents", "topics", "quality", "note", "model-read", null]},
+    "waiting_at": {"description": "The model stage the item waits at.", "enum": ["contents", "scan-judge", "topics", "quality", "note", "model-read", null]},
     "outcome": {
       "description": "Where the item's decisions leave it: placed on a side at a destination, even where its delivery or model read failed, archived by a person with no destination, dropped with its cause by a gate, a rule or a person, split, a memo whose topics each carry on, or undecided, which no decision has settled yet, such as an item in review, one placed whose read waits in review, or one that the line has not brought to a side decision.",
       "enum": ["placed", "archived", "dropped", "undecided", "split"]

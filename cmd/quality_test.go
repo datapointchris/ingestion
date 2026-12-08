@@ -24,6 +24,7 @@ import (
 	"github.com/datapointchris/ingestion/modelport"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/route"
+	"github.com/datapointchris/ingestion/scanjudge"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/worker"
@@ -62,6 +63,7 @@ type standInDispatch struct {
 	note       func(prompt string) map[string]any
 	comments   func(prompt string) map[string]any
 	critique   func(prompt string) map[string]any
+	judge      func(prompt string) map[string]any
 	dispatches map[string]*standInRun
 	byKey      map[string]string
 	started    []dispatchStart
@@ -85,7 +87,7 @@ func newStandInDispatch(t *testing.T, provider *authtest.Provider) *standInDispa
 	t.Helper()
 	provider.Register(dispatchClient, dispatchSecret, modelport.QueueScopes...)
 	verifier := provider.Verifier(t, "dispatch-cli-", "dispatch-svc-")
-	d := &standInDispatch{dispatches: map[string]*standInRun{}, byKey: map[string]string{}}
+	d := &standInDispatch{dispatches: map[string]*standInRun{}, byKey: map[string]string{}, judge: judgeEach(nil)}
 	authorized := func(w http.ResponseWriter, r *http.Request) bool {
 		token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		caller, err := verifier.Verify(r.Context(), token)
@@ -190,6 +192,8 @@ func (d *standInDispatch) settle(run *standInRun) {
 		answer = d.comments
 	case strings.HasSuffix(run.schema, "/prompts/critique/answer.schema.json"):
 		answer = d.critique
+	case strings.HasSuffix(run.schema, "/prompts/scan-judge/answer.schema.json"):
+		answer = d.judge
 	}
 	run.answer["state"], run.answer["structured_output"] = modelport.Succeeded, answer(run.prompt)
 }
@@ -256,6 +260,34 @@ func (d *standInDispatch) models(t *testing.T, model, effort string) modelConfig
 func (p *pipeline) qualityGate(t *testing.T, models modelConfig) worker.Handler {
 	t.Helper()
 	return p.modelHandler(t, models, qualitygate.Capability)
+}
+
+// scanJudge is the scan judge's handler that a worker opens from models.
+func (p *pipeline) scanJudge(t *testing.T, models modelConfig) worker.Handler {
+	t.Helper()
+	return p.modelHandler(t, models, scanjudge.Capability)
+}
+
+// judgeEach answers each finding that a scan judge's prompt quotes as subject
+// matter, except one quoted in an item whose key holds a key of aimed, which
+// it answers as aimed at the reader.
+func judgeEach(aimed map[string]bool) func(prompt string) map[string]any {
+	return func(prompt string) map[string]any {
+		verdict := store.JudgedSubjectMatter
+		for key := range aimed {
+			if strings.Contains(prompt, " "+key+" · ") {
+				verdict = store.JudgedAimedAtReader
+			}
+		}
+		findings := []map[string]any{}
+		for _, line := range strings.Split(prompt, "\n") {
+			if id, ok := strings.CutPrefix(line, "finding "); ok {
+				id, _, _ = strings.Cut(id, " ")
+				findings = append(findings, map[string]any{"id": id, "verdict": verdict, "reason": "The stand-in judged it."})
+			}
+		}
+		return map[string]any{"findings": findings}
+	}
 }
 
 // modelHandler is the handler of capability that a worker opens from models,

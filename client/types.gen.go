@@ -154,6 +154,11 @@ type Connector struct {
 	SourceParameters *map[string]string `json:"source_parameters,omitempty"`
 	Tags             *[]string          `json:"tags"`
 
+	// TrustedPublisher TrustedPublisher says that the connector's publisher is trusted not to
+	// plant instructions for a machine reader. An item that only such
+	// connectors sighted skips the scan judge.
+	TrustedPublisher *bool `json:"trusted_publisher,omitempty"`
+
 	// Zone Zone is who writes what the connector carries, as its items' default.
 	// A push connector names none, because the route sets each item's zone by
 	// what the push carries: a link lands outside, and a memo as the owner's.
@@ -700,6 +705,12 @@ type LeasedTask struct {
 	// neither.
 	ProposalID *string `json:"proposal_id,omitempty"`
 
+	// ScanRules ScanRules is a scan judge's task's: the rules of the newest done scan
+	// of Parse as the claim read it, whose findings the judge reads. Its
+	// output names those rules, so a scan by new rules is judged again. It
+	// is absent on every other task, and where no scan read the parse.
+	ScanRules *string `json:"scan_rules,omitempty"`
+
 	// Sighting Sighting is a delete task's: the sighting whose source the task removes
 	// the item from. Every other task carries none.
 	Sighting *LeasedSighting `json:"sighting,omitempty"`
@@ -786,26 +797,31 @@ type Match struct {
 
 // OutputView OutputView is one stage's output, with a parse's units counted and each finding beside its span.
 type OutputView struct {
-	Answer          any            `json:"answer"`
-	AnsweredModel   *string        `json:"answered_model"`
-	DispatchID      *string        `json:"dispatch_id"`
-	Effort          *string        `json:"effort"`
-	Error           *string        `json:"error"`
-	Findings        *[]FindingView `json:"findings"`
-	InputProducer   *string        `json:"input_producer"`
-	InputVersion    *string        `json:"input_version"`
-	Lens            *string        `json:"lens"`
-	LensVersion     *string        `json:"lens_version"`
-	Model           *string        `json:"model"`
-	NoteDigest      *string        `json:"note_digest"`
-	Producer        string         `json:"producer"`
-	ProducerVersion string         `json:"producer_version"`
-	RulesVersion    *string        `json:"rules_version"`
-	RunID           *string        `json:"run_id"`
-	Stage           string         `json:"stage"`
-	State           string         `json:"state"`
-	Tokens          *Tokens        `json:"tokens"`
-	Units           *int           `json:"units"`
+	Answer        any            `json:"answer"`
+	AnsweredModel *string        `json:"answered_model"`
+	DispatchID    *string        `json:"dispatch_id"`
+	Effort        *string        `json:"effort"`
+	Error         *string        `json:"error"`
+	Findings      *[]FindingView `json:"findings"`
+
+	// HiddenCharactersRemoved HiddenCharactersRemoved is how many characters the scrub removed from a
+	// done parse's units before they were stored, and absent on every other
+	// output and on a parse stored before the scrub.
+	HiddenCharactersRemoved *int    `json:"hidden_characters_removed,omitempty"`
+	InputProducer           *string `json:"input_producer"`
+	InputVersion            *string `json:"input_version"`
+	Lens                    *string `json:"lens"`
+	LensVersion             *string `json:"lens_version"`
+	Model                   *string `json:"model"`
+	NoteDigest              *string `json:"note_digest"`
+	Producer                string  `json:"producer"`
+	ProducerVersion         string  `json:"producer_version"`
+	RulesVersion            *string `json:"rules_version"`
+	RunID                   *string `json:"run_id"`
+	Stage                   string  `json:"stage"`
+	State                   string  `json:"state"`
+	Tokens                  *Tokens `json:"tokens"`
+	Units                   *int    `json:"units"`
 }
 
 // ParseAnswer ParseAnswer is what GET /api/v1/items/{key}/parse answers: schemas/item-parse.schema.json.
@@ -1130,6 +1146,13 @@ type ReviewGuess struct {
 	Side       string  `json:"side"`
 }
 
+// ReviewHeldPassage ReviewHeldPassage is one passage that the scan judge found aimed at an item's reader: the rule that flagged it, the passage with the flagged span marked ⟦like this⟧, and the judge's reason.
+type ReviewHeldPassage struct {
+	Passage string `json:"passage"`
+	Reason  string `json:"reason"`
+	Rule    string `json:"rule"`
+}
+
 // ReviewItem ReviewItem is one item that waits on a person's placement, and why.
 type ReviewItem struct {
 	// Channel Channel is who published the item, as its sightings name it, such as a
@@ -1150,7 +1173,12 @@ type ReviewItem struct {
 	// takes none, such as the owner's own words or a whole book.
 	Critique *ReviewCritique `json:"critique"`
 	Guess    *ReviewGuess    `json:"guess"`
-	Key      string          `json:"key"`
+
+	// HeldPassages HeldPassages is each passage that the scan judge found aimed at the
+	// item's reader, where it waits as aimed-at-reader, and absent under any
+	// other reason. An outsider wrote each passage.
+	HeldPassages *[]ReviewHeldPassage `json:"held_passages,omitempty"`
+	Key          string               `json:"key"`
 
 	// LengthS LengthS is how long the item runs in seconds, and Views, Likes and
 	// CommentCount how it was received, each null where no sighting carries
@@ -1376,11 +1404,13 @@ type SuggestionView struct {
 
 // TaskParseAnswer TaskParseAnswer is what GET /api/v1/tasks/{id}/parse answers: schemas/task-parse.schema.json.
 type TaskParseAnswer struct {
-	Extractor        string  `json:"extractor"`
-	ExtractorVersion string  `json:"extractor_version"`
-	Key              string  `json:"key"`
-	SchemaVersion    int     `json:"schema_version"`
-	Units            *[]Unit `json:"units"`
+	Extractor        string          `json:"extractor"`
+	ExtractorVersion string          `json:"extractor_version"`
+	Findings         *[]ParseFinding `json:"findings"`
+	Key              string          `json:"key"`
+	RulesVersion     *string         `json:"rules_version"`
+	SchemaVersion    int             `json:"schema_version"`
+	Units            *[]Unit         `json:"units"`
 }
 
 // TaskRetryAnswer TaskRetryAnswer is what POST /api/v1/tasks/{id}/retries answers: schemas/task-retry.schema.json.
@@ -1596,6 +1626,10 @@ type ShowTaskParseParams struct {
 
 	// Version Version keeps the parses at one extractor version.
 	Version *string `form:"version,omitempty" json:"version,omitempty"`
+
+	// Rules Rules picks the parse's scan that those rules made, whose findings the
+	// answer carries, in place of the newest scan of the parse.
+	Rules *string `form:"rules,omitempty" json:"rules,omitempty"`
 }
 
 // ApplyDeclarationsJSONRequestBody defines body for ApplyDeclarations for application/json ContentType.

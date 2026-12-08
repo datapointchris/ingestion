@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/datapointchris/ingestion/store"
 )
 
 // ingestionRules are ingestion's own rules, embedded so that a CLI reads
@@ -37,4 +39,13 @@ var suggestionKinds = sync.OnceValue(func() map[string]string {
 func Suggests(rule string) (string, bool) {
 	kind, ok := suggestionKinds()[rule]
 	return kind, ok
+}
+
+// The store tells a threat finding from a listed suggestion by these rules,
+// so the scan judge reads only what flags an attack.
+func init() {
+	store.SuggestsRule = func(rule string) bool {
+		_, ok := Suggests(rule)
+		return ok
+	}
 }

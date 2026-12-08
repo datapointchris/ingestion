@@ -47,6 +47,11 @@ const (
 	// its structure or its contents, which queues no task.
 	StageSections = "sections"
 	StageScan     = "scan"
+	// StageScanJudge is a model's judgment of each passage that the scan
+	// flagged in an outsider's item: whether its text addresses the machine
+	// that reads the item and tries to change what that reader does. Every
+	// reader of the item's text waits on it.
+	StageScanJudge = "scan-judge"
 	// StageTopics is a model's split of a memo's transcript into one child
 	// item per topic. Only a memo reaches it, at the point on the line where
 	// an outsider's item reaches the quality gate.
@@ -331,8 +336,12 @@ type Output struct {
 	SideGuess      *string  `json:"side_guess"`
 	SideConfidence *float64 `json:"side_confidence"`
 	Spans          []Span   `json:"spans"`
-	CreatedTS      string   `json:"created_ts"`
-	UpdatedTS      string   `json:"updated_ts"`
+	// HiddenCharactersRemoved counts the characters that ScrubHidden removed
+	// from a parse's units before they were stored, and is nil on every other
+	// output and on a parse stored before the scrub.
+	HiddenCharactersRemoved *int   `json:"hidden_characters_removed"`
+	CreatedTS               string `json:"created_ts"`
+	UpdatedTS               string `json:"updated_ts"`
 }
 
 // NoteDigest is the hex SHA-256 of a read decision's note, trimmed, and nil

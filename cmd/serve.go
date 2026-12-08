@@ -37,6 +37,7 @@ import (
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/scan"
+	"github.com/datapointchris/ingestion/scanjudge"
 	"github.com/datapointchris/ingestion/sections"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -148,7 +149,8 @@ func afterStageUnder(lander *landing.Lander, log *slog.Logger, noteFloor float64
 		)},
 		store.StageStructure: {sections.AfterStructure, contents.AfterStructure(log), sections.QueueDoclingParse},
 		store.StageContents:  {contents.AfterAnswer(log)},
-		store.StageScan:      {qualitygate.QueueAfterScan, topics.QueueAfterScan},
+		store.StageScan:      {scanjudge.QueueAfterScan, qualitygate.QueueAfterScan, topics.QueueAfterScan},
+		store.StageScanJudge: {scanjudge.QueueAfterScan, qualitygate.QueueAfterScan, topics.QueueAfterScan},
 		store.StageTopics:    {topics.AfterAnswer(lander, log)},
 		store.StageQuality:   {qualitygate.DecideAfterAnswer, route.RedraftAfterAnswer},
 		store.StageNote:      {route.AfterDraft(noteFloor)},
@@ -175,6 +177,7 @@ func replayableStages(st *store.Store, extractors *extract.Registry) map[string]
 		store.StageContents:   contents.Replayable(st),
 		store.StageTopics:     topics.Replayable(st),
 		store.StageScan:       scan.Replayable(extractors),
+		store.StageScanJudge:  scanjudge.Replayable(st),
 		store.StageQuality:    qualitygate.Replayable(st),
 		store.StageQualityArm: qualitygate.ArmReplayable(st),
 		store.StageModelRead:  modelread.Replayable(st),
