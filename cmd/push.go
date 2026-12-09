@@ -61,14 +61,13 @@ var pushCmd = &cobra.Command{
 }
 
 func init() {
-	pushCmd.Flags().String("to", "", "Hand the item to this program: "+push.Program+" (required)")
+	pushCmd.Flags().String("to", "", "Hand the item to this program: "+push.Program+" (required, with --relate)")
 	pushCmd.Flags().Bool("relate", false, "Run "+push.Program+" relate, the verb that reads a pushed parse")
 	pushCmd.Flags().Bool("enriched", false, "Add the quality gate's and the model read's answers to the parse")
 	pushCmd.Flags().Bool("json", false, "Ask "+push.Program+" for its answer as JSON")
 	pushCmd.Flags().String("connector", push.Connector, "Land a new link through this push connector")
 	pushCmd.Flags().Duration("wait", push.Wait, "Wait this long for the item's parse and its scan")
 	pushCmd.Flags().String("api", "", "Call this server rather than the config file's api")
-	_ = pushCmd.MarkFlagRequired("to")
 	addConfigFlag(pushCmd)
 	rootCmd.AddCommand(pushCmd)
 }
@@ -81,11 +80,12 @@ func runPush(cmd *cobra.Command, args []string) error {
 	connector, _ := cmd.Flags().GetString("connector")
 	wait, _ := cmd.Flags().GetDuration("wait")
 	api, _ := cmd.Flags().GetString("api")
+	if to == "" || !relate {
+		return fmt.Errorf("%w: a push names its target as --to %s --relate, %s relate being the one verb that reads a pushed parse: "+
+			"`ingestion push <key or url> --to %s --relate`", goclikit.ErrUsage, push.Program, push.Program, push.Program)
+	}
 	if to != push.Program {
 		return fmt.Errorf("%w: --to names %q, and a push hands an item only to %s", goclikit.ErrUsage, to, push.Program)
-	}
-	if !relate {
-		return fmt.Errorf("%w: a push to %s takes --relate, the one %s verb that reads a pushed parse", goclikit.ErrUsage, push.Program, push.Program)
 	}
 	if wait < 0 {
 		return fmt.Errorf("%w: --wait is a duration from 0, not %s", goclikit.ErrUsage, wait)
