@@ -65,7 +65,10 @@ var authLogoutCmd = &cobra.Command{
 func init() {
 	goclikit.AsNamespace(authCmd)
 	authLoginCmd.Flags().String("client-id", "", "Log in as this client where the config file names none (default ingestion-cli-<short hostname>)")
-	for _, c := range []*cobra.Command{authLoginCmd, authStatusCmd, authLogoutCmd} {
+	// A login fills in the file and writes it, so its --config may name a file
+	// that does not exist yet.
+	authLoginCmd.Flags().String("config", "", "Fill in this config file, created where it does not exist (default $XDG_CONFIG_HOME/ingestion/config.toml)")
+	for _, c := range []*cobra.Command{authStatusCmd, authLogoutCmd} {
 		addConfigFlag(c)
 	}
 	authCmd.AddCommand(authLoginCmd, authStatusCmd, authLogoutCmd)

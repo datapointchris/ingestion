@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/datapointchris/goclikit"
 	"github.com/datapointchris/goclilogin"
 	"github.com/spf13/cobra"
 	"golang.org/x/oauth2"
@@ -224,9 +225,41 @@ func configPath(cmd *cobra.Command) string {
 	return goclilogin.ConfigPath(product)
 }
 
-// addConfigFlag declares --config on cmd.
+// addConfigFlag declares --config on cmd, and refuses a --config that names
+// no file before cmd runs. Every reader takes a missing file as one that sets
+// nothing, which is right for the default path on a new machine. A path the
+// user typed is a mistake when it is missing, and reading it as empty would
+// report the mistake as a machine that is not configured.
 func addConfigFlag(cmd *cobra.Command) {
 	cmd.Flags().String("config", "", "Read this config file (default $XDG_CONFIG_HOME/ingestion/config.toml)")
+	run := cmd.PreRunE
+	cmd.PreRunE = func(c *cobra.Command, args []string) error {
+		if err := refuseMissingConfig(c); err != nil {
+			return err
+		}
+		if run != nil {
+			return run(c, args)
+		}
+		return nil
+	}
+}
+
+// refuseMissingConfig is a usage error where cmd's --config was given and
+// names no file.
+func refuseMissingConfig(cmd *cobra.Command) error {
+	f := cmd.Flags().Lookup("config")
+	if f == nil || !f.Changed {
+		return nil
+	}
+	if _, err := os.Stat(f.Value.String()); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	defaultPath := goclilogin.ConfigPath(product)
+	if defaultPath == "" {
+		defaultPath = "$XDG_CONFIG_HOME/ingestion/config.toml"
+	}
+	return fmt.Errorf("%w: --config %s: no such file; give an existing file, or leave --config out to read %s",
+		goclikit.ErrUsage, f.Value.String(), defaultPath)
 }
 
 // readConfig reads the config file at path. A file that is missing reads as
