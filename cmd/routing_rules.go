@@ -100,13 +100,8 @@ func init() {
 	f.String("tag", "", "Match an item that a sighting tagged with this")
 	f.String("field", "", "Match an item whose sighting's field holds one of --value")
 	f.StringArray("value", nil, "A value of --field that the rule matches, once per value")
-	f.Float64("review-share", 0, "The share of matched items that wait in review as rule-would-hide, from 0 to 1")
+	f.Float64("review-share", 0, "The share of matched items that wait in review as rule-would-hide, from 0 to 1 (required)")
 	f.String("proposal", "", "The id of the proposal that you accepted, which the version keeps")
-	_ = gatesRoutingRulesPutCmd.MarkFlagRequired("review-share")
-	gatesRoutingRulesPutCmd.MarkFlagsMutuallyExclusive("block", "keep")
-	gatesRoutingRulesPutCmd.MarkFlagsOneRequired("block", "keep")
-	gatesRoutingRulesPutCmd.MarkFlagsOneRequired("connector", "tag", "field")
-	gatesRoutingRulesPutCmd.MarkFlagsRequiredTogether("field", "value")
 	gatesRoutingRulesCmd.AddCommand(gatesRoutingRulesListCmd, gatesRoutingRulesPutCmd, gatesRoutingRulesRetireCmd)
 	gatesCmd.AddCommand(gatesRoutingRulesCmd)
 }
@@ -144,6 +139,7 @@ func runGatesRoutingRulesPut(cmd *cobra.Command, args []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
 	f := cmd.Flags()
+	block, _ := f.GetBool("block")
 	keep, _ := f.GetString("keep")
 	share, _ := f.GetFloat64("review-share")
 	body := server.RoutingRuleRequest{Action: store.RuleBlock, Destination: keep, ReviewShare: &share}
@@ -155,6 +151,9 @@ func runGatesRoutingRulesPut(cmd *cobra.Command, args []string) error {
 	body.Match.Field, _ = f.GetString("field")
 	body.Match.Values, _ = f.GetStringArray("value")
 	body.Proposal, _ = f.GetString("proposal")
+	if err := routingRuleUsage(block, keep != "", body.Match, f.Changed("review-share")); err != nil {
+		return err
+	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -203,6 +202,34 @@ func runGatesRoutingRulesRetire(cmd *cobra.Command, args []string) error {
 	_, err = fmt.Fprintf(w, "Retired routing rule %s as version %d. The side gate decided again each item that it dropped or sent to review, "+
 		"and each item that it placed stays there.\n", answer.Rule.Name, answer.Rule.Sequence)
 	return err
+}
+
+// routingRuleUsage is a usage error naming each part that put's command line
+// lacks or doubles, all in one sentence, so one retry writes the rule.
+func routingRuleUsage(block, keep bool, m connectors.Match, shareGiven bool) error {
+	var wrong []string
+	switch {
+	case block && keep:
+		wrong = append(wrong, "a rule either drops what it matches (--block) or places it (--keep <destination>), not both")
+	case !block && !keep:
+		wrong = append(wrong, "a rule drops what it matches (--block) or places it (--keep <destination>), so give one of them")
+	}
+	switch {
+	case m.Connector == "" && m.Tag == "" && m.Field == "" && len(m.Values) == 0:
+		wrong = append(wrong, "it matches by --connector, --tag, or --field with each --value it holds for, so give at least one")
+	case m.Field == "" && len(m.Values) > 0:
+		wrong = append(wrong, "--value is a value of --field, so name the field with --field")
+	case m.Field != "" && len(m.Values) == 0:
+		wrong = append(wrong, "--field matches only the values that --value names, so give at least one --value")
+	}
+	if !shareGiven {
+		wrong = append(wrong, "give --review-share, the share of matched items that wait in review, from 0 to 1")
+	}
+	if len(wrong) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s; as in `ingestion gates routing-rules put quiet-feed --block --connector feed-reader --review-share 0.1`",
+		goclikit.ErrUsage, strings.Join(wrong, "; "))
 }
 
 func ruleTarget(name, verb string) string {
