@@ -494,6 +494,28 @@ func init() {
 	rootCmd.AddCommand(workerCmd)
 }
 
+// workerNotConfigured names what the config file at path lacks for a worker.
+// goclilogin's own error sends the reader to `auth login`, which writes a
+// person's client, and a worker authenticates as a service client instead.
+func workerNotConfigured(path string, d goclilogin.Deployment) error {
+	required := []struct {
+		name string
+		set  goclilogin.Setting
+	}{{"api", d.API}, {"issuer", d.Issuer}, {"client_id", d.ClientID}}
+	if d.HandsTokens() {
+		required = required[:1]
+	}
+	var missing []string
+	for _, key := range required {
+		if key.set.Value == "" {
+			missing = append(missing, key.name)
+		}
+	}
+	return fmt.Errorf("%s sets no %s. worker run calls the file's api as the service client that its client_id names, "+
+		"with the token its issuer grants for the secret in %s, or with the token that the file's token_command prints. "+
+		"`ingestion worker run --help` lists each setting", path, strings.Join(missing, " or "), clientSecretEnv)
+}
+
 func runWorker(cmd *cobra.Command, _ []string) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
@@ -503,6 +525,9 @@ func runWorker(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	d, err := loadDeployment(ctx, path, "")
+	if errors.Is(err, goclilogin.ErrNotConfigured) {
+		return workerNotConfigured(path, d)
+	}
 	if err != nil {
 		return err
 	}
