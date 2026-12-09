@@ -91,7 +91,7 @@
               "unevaluatedProperties": false
             }
           },
-          "rules_version": {"description": "The scanner rules' version that made the findings: a scan's over its parse, a model read's over its suggestion sentence, and a scan judge's of the scan whose findings it judged.", "type": ["string", "null"]},
+          "rules_version": {"description": "The scanner rules' version that made the findings: a scan's over its parse, and a scan judge's of the scan whose findings it judged.", "type": ["string", "null"]},
           "hidden_characters_removed": {"description": "How many characters the scrub removed from a done parse's units before they were stored: those that the scan rule ingestion.hidden-unicode finds. Absent on every other output, and on a parse stored before the scrub.", "type": "integer", "minimum": 0},
           "answer": {"description": "A model stage's structured answer, and the structure stage's profile of a PDF. A model read's holds its summary and its suggestion sentence.", "type": ["object", "null"]},
           "run_id": {"type": ["string", "null"]},
@@ -235,7 +235,7 @@
       "type": ["object", "null"]
     },
     "model_read": {
-      "description": "The item's newest done model read, with the scanner's findings over its suggestion sentence, and null where no model read is done. Its summary and sentence are a model's reading of the item, so they take the item's zone.",
+      "description": "The item's newest done model read, and null where no model read is done. Its summary and sentence are a model's reading of the item, so they take the item's zone.",
       "anyOf": [{"$ref": "#/properties/outputs/items"}, {"type": "null"}]
     }
   }

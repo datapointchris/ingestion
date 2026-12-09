@@ -185,11 +185,11 @@
         "answered_model": {"description": "The model that a model stage's run reports answering on, such as a model id where the stage asked for an alias. Null while the run has not answered, or where it names none.", "type": ["string", "null"]},
         "tokens": {"anyOf": [{"$ref": "#/$defs/tokens"}, {"type": "null"}]},
         "findings": {
-          "description": "The scan's findings, or a model read's over its suggestion sentence, in the order the matches sit in the text. A done scan that found nothing holds an empty list. Each matched span sits at its place in spans.",
+          "description": "The scan's findings, in the order the matches sit in the text. A done scan that found nothing holds an empty list. Each matched span sits at its place in spans.",
           "type": ["array", "null"],
           "items": {"$ref": "#/$defs/finding", "unevaluatedProperties": false}
         },
-        "rules_version": {"description": "The scanner rules' version that made the findings: a scan's over its parse, a model read's over its suggestion sentence, and a scan judge's of the scan whose findings it judged.", "type": ["string", "null"]},
+        "rules_version": {"description": "The scanner rules' version that made the findings: a scan's over its parse, and a scan judge's of the scan whose findings it judged.", "type": ["string", "null"]},
         "quality": {"description": "The quality gate's score.", "type": ["integer", "null"], "minimum": 0, "maximum": 10},
         "fit": {"description": "The quality gate's 0 to 10 of how well the item bears on the owner's current work, and null where the gate read no context of that work.", "type": ["integer", "null"], "minimum": 0, "maximum": 10},
         "side_guess": {"description": "The quality gate's guess at the side.", "enum": ["personal", "fleet", "unsure", null]},

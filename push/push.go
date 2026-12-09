@@ -163,11 +163,9 @@ const (
 )
 
 // Enrich is what the service's current answers on item add: the quality
-// gate's answer and the model read's summary and suggestion. The model read's
-// sentence goes only where no scan finding lies over it, because psyche's
-// document holds no place for a finding in it. The summary and the quality
-// gate's words go unscanned. Each restates the source text, which psyche
-// reads whole beside its findings.
+// gate's answer and the model read's summary and suggestion. No scanner reads
+// them. Each restates the source text, which psyche reads whole beside its
+// findings.
 func Enrich(item server.ItemAnswer) Enrichment {
 	var (
 		e   Enrichment
@@ -191,14 +189,7 @@ func Enrich(item server.ItemAnswer) Enrichment {
 	case why != "":
 		e.Left = append(e.Left, why)
 	default:
-		out.Summary = read.Summary
-		if read.Suggestion != nil {
-			if rules := findingRules(item.ModelRead.Findings); len(rules) > 0 {
-				e.Left = append(e.Left, fmt.Sprintf("%s's model read suggestion is left out, because the scan flagged it: %s", key, strings.Join(rules, ", ")))
-			} else {
-				out.Suggestion = read.Suggestion
-			}
-		}
+		out.Summary, out.Suggestion = read.Summary, read.Suggestion
 		e.From = append(e.From, FromModelRead)
 		e.Left = append(e.Left, newerWaits(item, store.StageModelRead, "model read")...)
 	}
@@ -261,26 +252,6 @@ func newerWaits(item server.ItemAnswer, stage, answer string) []string {
 		return nil
 	}
 	return []string{fmt.Sprintf("%s's newer %s waits (%s), so the push carries the one before it", item.Item.Key, answer, item.Waiting.Message)}
-}
-
-// findingRules are the rules of findings, each once, in order.
-func findingRules(findings []server.FindingView) []string {
-	var rules []string
-	for _, f := range findings {
-		if !contains(rules, f.Rule) {
-			rules = append(rules, f.Rule)
-		}
-	}
-	return rules
-}
-
-func contains(list []string, s string) bool {
-	for _, have := range list {
-		if have == s {
-			return true
-		}
-	}
-	return false
 }
 
 func nonEmpty(s string) *string {

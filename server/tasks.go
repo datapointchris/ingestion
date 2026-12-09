@@ -371,8 +371,7 @@ type ReportOutput struct {
 	// InputProducer and InputVersion name the parse that a later stage read.
 	InputProducer *string `json:"input_producer,omitempty"`
 	InputVersion  *string `json:"input_version,omitempty"`
-	// Findings and Spans are a scan's, and a model read's over its
-	// suggestion sentence. A scan that found nothing sends an empty list,
+	// Findings and Spans are a scan's. A scan that found nothing sends an empty list,
 	// which reads apart from a stage that sends none. RulesVersion is the
 	// version of the rules that made them.
 	Findings       []store.Finding `json:"findings"`

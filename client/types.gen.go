@@ -437,8 +437,7 @@ type ItemAnswer struct {
 	Item ItemView `json:"item"`
 
 	// ModelRead ModelRead is the newest done model read, as store.NewestDone picks it,
-	// with the scanner's findings over its sentence, and null where none is
-	// done.
+	// and null where none is done.
 	ModelRead *OutputView   `json:"model_read"`
 	Outputs   *[]OutputView `json:"outputs"`
 
@@ -1026,8 +1025,7 @@ type ReportOutput struct {
 	Effort        *string `json:"effort,omitempty"`
 	Error         *string `json:"error,omitempty"`
 
-	// Findings Findings and Spans are a scan's, and a model read's over its
-	// suggestion sentence. A scan that found nothing sends an empty list,
+	// Findings Findings and Spans are a scan's. A scan that found nothing sends an empty list,
 	// which reads apart from a stage that sends none. RulesVersion is the
 	// version of the rules that made them.
 	Findings *[]Finding `json:"findings"`
@@ -1378,7 +1376,7 @@ type StageProgress struct {
 	State string `json:"state"`
 }
 
-// SuggestionFindingView SuggestionFindingView is one scanner finding beside a suggestion, in its source or in its sentence.
+// SuggestionFindingView SuggestionFindingView is one scanner finding beside a suggestion, in its source.
 type SuggestionFindingView struct {
 	In       string  `json:"in"`
 	Rule     string  `json:"rule"`
@@ -1386,7 +1384,7 @@ type SuggestionFindingView struct {
 	Span     *string `json:"span"`
 }
 
-// SuggestionView SuggestionView is an item's latest suggestion, as schemas/suggestion.schema.json publishes it: its newest done model read whose answer holds a sentence, with the scanner's findings first.
+// SuggestionView SuggestionView is an item's latest suggestion, as schemas/suggestion.schema.json publishes it: its newest done model read whose answer holds a sentence, with the scanner's findings in its source first.
 type SuggestionView struct {
 	Findings *[]SuggestionFindingView `json:"findings"`
 	ItemKey  string                   `json:"item_key"`
@@ -1399,7 +1397,7 @@ type SuggestionView struct {
 	SuggestedTS   string  `json:"suggested_ts"`
 
 	// Summary Summary is the same read's summary, and nil where it answered a
-	// suggestion alone. The scanner reads only the sentence.
+	// suggestion alone.
 	Summary *string `json:"summary"`
 	Title   *string `json:"title"`
 	URL     *string `json:"url"`

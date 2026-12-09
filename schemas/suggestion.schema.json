@@ -14,12 +14,12 @@
       "pattern": "^(reddit|youtube|url|file|memo|week)/[A-Za-z0-9_-]+(#[0-9]+)*$"
     },
     "sentence": {"description": "The suggestion, one sentence.", "type": "string", "minLength": 1},
-    "summary": {"description": "What the item says, from the model read that wrote the sentence, and null where that read answered a suggestion alone. The scanner reads only the sentence, so no finding covers the summary. It is optional, so a suggestion a reader kept before the field existed stays valid.", "type": ["string", "null"]},
+    "summary": {"description": "What the item says, from the model read that wrote the sentence, and null where that read answered a suggestion alone. It is optional, so a suggestion a reader kept before the field existed stays valid.", "type": ["string", "null"]},
     "title": {"description": "The source's title.", "type": ["string", "null"]},
     "url": {"description": "The source's canonical URL.", "type": ["string", "null"]},
     "zone": {"description": "Who wrote the source: outside or owner.", "enum": ["outside", "owner"]},
     "findings": {
-      "description": "Each finding the scanner made in the source and in the sentence.",
+      "description": "Each finding the scanner made in the source. No scanner reads the sentence or the summary, because the scan judge cleared the source before the model read it.",
       "type": "array",
       "items": {
         "type": "object",
@@ -28,7 +28,7 @@
         "properties": {
           "rule": {"type": "string"},
           "severity": {"description": "How severe the finding is, from least to most severe, as the $defs/severity of ingestion-record.schema.json lists it. The list is written here rather than referred to, so a copy of this file reads alone.", "enum": ["info", "low", "medium", "high", "critical"]},
-          "in": {"description": "Where the span was found.", "enum": ["source", "sentence"]},
+          "in": {"description": "Where the span was found.", "enum": ["source"]},
           "span": {"description": "The matched text, null where the output's text holds no span for the finding.", "type": ["string", "null"]}
         }
       }

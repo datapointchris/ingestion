@@ -148,8 +148,8 @@ func (h suggestingScan) Run(ctx context.Context, task worker.Task) worker.Result
 // A push hands psyche the item's scanned parse in psyche's parse-input
 // schema. Each command and link that the scan flagged goes as a suggestion,
 // and every other finding stays a finding. --enriched adds the quality gate's
-// answer and the model read's summary, and leaves out a suggestion sentence
-// that the scan flagged. A push starts no task and no model call in the
+// answer and the model read's summary and suggestion. A push starts no task
+// and no model call in the
 // service. An item whose parse no scan has read never reaches psyche, and a URL
 // that the service never landed exits 2.
 func TestAPushHandsPsycheTheScannedParseAndStartsNoStage(t *testing.T) {
@@ -223,12 +223,12 @@ func TestAPushHandsPsycheTheScannedParseAndStartsNoStage(t *testing.T) {
 	if _, err := runCLI(t, "review", "place", key, "work-inbox", "--note", "what would this change?", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	if ran := p.run(t, p.modelRead(t, stand.models(t, "", ""), nil, sentenceScanner{})); ran != 1 {
+	if ran := p.run(t, p.modelRead(t, stand.models(t, "", ""), nil)); ran != 1 {
 		t.Fatalf("placing the post with a note ran %d tasks, want its model read", ran)
 	}
 	_, afterRead := read(t, "--enriched")
-	if got, _ := afterRead["enriched"].(map[string]any); got["summary"] != "A post about builds." || got["suggestion"] != nil || got["genre"] != "exploratory" {
-		t.Errorf("--enriched after a model read whose suggestion the scan flagged handed psyche %s, want the summary and the quality answer without the suggestion",
+	if got, _ := afterRead["enriched"].(map[string]any); got["summary"] != "A post about builds." || got["suggestion"] != "Run sudo make install first." || got["genre"] != "exploratory" {
+		t.Errorf("--enriched after a model read handed psyche %s, want the summary, the suggestion and the quality answer",
 			jsonOf(afterRead["enriched"]))
 	}
 }

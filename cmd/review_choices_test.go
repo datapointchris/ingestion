@@ -188,7 +188,7 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 		t.Fatal("suggestion queued no note's draft")
 	}
 	p.run(t, p.noteDrafter(t, models, nil))
-	p.run(t, p.modelRead(t, models, nil, sentenceScanner{}))
+	p.run(t, p.modelRead(t, models, nil))
 	read := slices.IndexFunc(p.item(t, "youtube/suggestvid1").Outputs, func(o server.OutputView) bool {
 		return o.Stage == store.StageModelRead && o.State == store.OutputDone
 	})

@@ -137,20 +137,20 @@ type ItemAnswer struct {
 	// the gate gave none.
 	QualityAnswer json.RawMessage `json:"quality_answer"`
 	// ModelRead is the newest done model read, as store.NewestDone picks it,
-	// with the scanner's findings over its sentence, and null where none is
-	// done.
+	// and null where none is done.
 	ModelRead *OutputView `json:"model_read"`
 }
 
 // SuggestionView is an item's latest suggestion, as
 // schemas/suggestion.schema.json publishes it: its newest done model read
-// whose answer holds a sentence, with the scanner's findings first.
+// whose answer holds a sentence, with the scanner's findings in its source
+// first.
 type SuggestionView struct {
 	SchemaVersion int    `json:"schema_version"`
 	ItemKey       string `json:"item_key"`
 	Sentence      string `json:"sentence"`
 	// Summary is the same read's summary, and nil where it answered a
-	// suggestion alone. The scanner reads only the sentence.
+	// suggestion alone.
 	Summary       *string                 `json:"summary"`
 	Title         *string                 `json:"title"`
 	URL           *string                 `json:"url"`
@@ -163,7 +163,7 @@ type SuggestionView struct {
 }
 
 // SuggestionFindingView is one scanner finding beside a suggestion, in its
-// source or in its sentence.
+// source.
 type SuggestionFindingView struct {
 	Rule     string  `json:"rule"`
 	Severity string  `json:"severity"`
@@ -171,15 +171,12 @@ type SuggestionFindingView struct {
 	Span     *string `json:"span"`
 }
 
-// Where a suggestion's finding was found.
-const (
-	FoundInSource   = "source"
-	FoundInSentence = "sentence"
-)
+// FoundInSource is where each of a suggestion's findings was found.
+const FoundInSource = "source"
 
 // suggestion is rec's latest suggestion. Its findings are the newest done
-// scan's, in the source, then the read's own, in the sentence. It is nil where
-// no done model read holds a sentence.
+// scan's, in the source. It is nil where no done model read holds a
+// sentence.
 func suggestion(rec store.ItemRecords) *SuggestionView {
 	var read *store.Output
 	sentence := ""
@@ -209,18 +206,17 @@ func suggestion(rec store.ItemRecords) *SuggestionView {
 		s.Lens = &lens
 	}
 	if scan := store.NewestDone(rec.Outputs, store.StageScan); scan != nil {
-		s.Findings = append(s.Findings, suggestionFindings(*scan, FoundInSource)...)
+		s.Findings = append(s.Findings, suggestionFindings(*scan)...)
 	}
-	s.Findings = append(s.Findings, suggestionFindings(*read, FoundInSentence)...)
 	return s
 }
 
-// suggestionFindings are o's findings found in in, each with the span at its
-// own position where that span names its rule.
-func suggestionFindings(o store.Output, in string) []SuggestionFindingView {
+// suggestionFindings are the source scan o's findings, each with the span at
+// its own position where that span names its rule.
+func suggestionFindings(o store.Output) []SuggestionFindingView {
 	views := make([]SuggestionFindingView, 0, len(o.Findings))
 	for i, f := range o.Findings {
-		view := SuggestionFindingView{Rule: f.Rule, Severity: f.Severity, In: in}
+		view := SuggestionFindingView{Rule: f.Rule, Severity: f.Severity, In: FoundInSource}
 		if i < len(o.Spans) && o.Spans[i].Rule == f.Rule {
 			view.Span = &o.Spans[i].Span
 		}

@@ -1966,9 +1966,9 @@ It puts them to the model through `prompts/model-read/prompt.tmpl` and the lens'
   and its answer replaces the old one on the item. Placing it again with no note reads the note's
   draft where the item holds one that no read answered, and queues nothing otherwise.
 - **`items show --json` carries the item's latest suggestion** under `suggestion`, as
-  `schemas/suggestion.schema.json` publishes it. The scanner's findings come first, each found in
-  the source or in the sentence, then the sentence, the same read's summary, and its source. The
-  scanner reads only the sentence, so no finding covers the summary.
+  `schemas/suggestion.schema.json` publishes it. The scanner's findings in the source come first,
+  then the sentence, the same read's summary, and its source. No scanner reads the sentence or the
+  summary, because the scan judge cleared the text that the read quoted.
 - **Each call is dispatched once**, through the protocol that `modelstage` holds for every model
   stage.
 
@@ -2047,9 +2047,8 @@ pushing youtube/<video id> to psyche relate: 7 units, 0 findings, 0 suggestions
   `GET /api/v1/items/{key}` serves them as `quality_answer` and `model_read`. The push names each
   part it left out, and why. A stage may never have answered, may still wait, or may have failed.
   An answer may also not read in this release.
-- **A suggestion sentence that the scan flagged stays out.** psyche's document holds no place for
-  a finding in the sentence. The summary and the quality gate's words go unscanned. Each restates
-  the text, which psyche reads whole beside its findings.
+- **No scanner reads the model read's answer or the quality gate's words.** Each restates the
+  text, which psyche reads whole beside its findings.
 - **A link that the service has not landed lands through `POST /api/v1/items`.** The push names
   the push connector that `--connector` names, whose default `ingestion push --help` prints, and
   the destination `psyche`. So the set in force declares both, and `examples/declarations/` holds

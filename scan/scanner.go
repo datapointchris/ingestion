@@ -103,13 +103,6 @@ func RuleTitles(dir string) map[string]string {
 	return titles
 }
 
-// Scan scans one text that belongs to no parse, and answers each finding and
-// its span in the order they sit in the text. No finding names a unit, and
-// each offset counts from the text's start.
-func (s *Scanner) Scan(ctx context.Context, text string) ([]store.Finding, []store.Span, error) {
-	return s.scan(ctx, text, nil, nil)
-}
-
 // ScanUnits scans a parse's units as the one text that store.JoinUnits makes
 // of them, so a rule reads across them as it would read a page. Each finding
 // names the unit it starts in, and its offset counts from that unit's start.

@@ -1501,7 +1501,7 @@
                 "type": "null"
               }
             ],
-            "description": "ModelRead is the newest done model read, as store.NewestDone picks it,\nwith the scanner's findings over its sentence, and null where none is\ndone."
+            "description": "ModelRead is the newest done model read, as store.NewestDone picks it,\nand null where none is done."
           }
         },
         "additionalProperties": false,
@@ -3421,7 +3421,7 @@
                 "type": "null"
               }
             ],
-            "description": "Findings and Spans are a scan's, and a model read's over its\nsuggestion sentence. A scan that found nothing sends an empty list,\nwhich reads apart from a stage that sends none. RulesVersion is the\nversion of the rules that made them."
+            "description": "Findings and Spans are a scan's. A scan that found nothing sends an empty list,\nwhich reads apart from a stage that sends none. RulesVersion is the\nversion of the rules that made them."
           },
           "rules_version": {
             "type": "string"
@@ -4785,7 +4785,7 @@
           "in",
           "span"
         ],
-        "description": "SuggestionFindingView is one scanner finding beside a suggestion, in its source or in its sentence."
+        "description": "SuggestionFindingView is one scanner finding beside a suggestion, in its source."
       },
       "SuggestionView": {
         "properties": {
@@ -4807,7 +4807,7 @@
                 "type": "null"
               }
             ],
-            "description": "Summary is the same read's summary, and nil where it answered a\nsuggestion alone. The scanner reads only the sentence."
+            "description": "Summary is the same read's summary, and nil where it answered a\nsuggestion alone."
           },
           "title": {
             "anyOf": [
@@ -4878,7 +4878,7 @@
           "lens",
           "suggested_ts"
         ],
-        "description": "SuggestionView is an item's latest suggestion, as schemas/suggestion.schema.json publishes it: its newest done model read whose answer holds a sentence, with the scanner's findings first."
+        "description": "SuggestionView is an item's latest suggestion, as schemas/suggestion.schema.json publishes it: its newest done model read whose answer holds a sentence, with the scanner's findings in its source first."
       },
       "TaskParseAnswer": {
         "properties": {

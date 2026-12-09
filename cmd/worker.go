@@ -56,8 +56,8 @@ const (
 // workerHandlers lists the stage handlers for a worker to run: each
 // extractor's, the structure's where pdf-structure is installed, the scan's
 // where scanner is installed, the contents stage's, the topics stage's, the scan judge's, the
-// quality gate's, its arm's, the note's and the prompt proposal's draft where port is open, the
-// model read's where both are, each of deliverers by its name, each handler
+// quality gate's, its arm's, the note's, the model read's and the prompt proposal's draft where
+// port is open, each of deliverers by its name, each handler
 // of opened, which openSources answers, and the comments stage's where port is
 // open and opened reads a source's comments, and the critique's where port is
 // open. The quality gate, the note, the model read and the critique quote
@@ -82,13 +82,10 @@ func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliver
 				modelstage.Settings{Model: models.ScanJudge.Model, Effort: models.ScanJudge.Effort}, log),
 			qualitygate.NewHandler(port, client, contexts, quality, log), qualitygate.NewArmHandler(port, client, contexts, quality, log),
 			note.NewHandler(port, client, contexts, modelstage.Settings{Model: models.Note.Model, Effort: models.Note.Effort}, log),
+			modelread.NewHandler(port, client, contexts, modelstage.Settings{Model: models.ModelRead.Model, Effort: models.ModelRead.Effort}, log),
 			critique.NewHandler(port, client, contexts,
 				modelstage.Settings{Model: models.Critique.Model, Effort: models.Critique.Effort, Agent: models.Critique.Agent}, log),
 			promptproposal.NewHandler(port, modelstage.Settings{Model: models.PromptProposal.Model, Effort: models.PromptProposal.Effort}, log))
-	}
-	if port != nil && scanner != nil {
-		handlers = append(handlers, modelread.NewHandler(port, client, contexts, scanner,
-			modelstage.Settings{Model: models.ModelRead.Model, Effort: models.ModelRead.Effort}, log))
 	}
 	if port != nil && len(opened.comments) > 0 {
 		handlers = append(handlers, comments.NewHandler(port, opened.comments,

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -19,32 +18,15 @@ import (
 	"github.com/datapointchris/ingestion/worker"
 )
 
-// sentenceScanner stands in for the scanner over a suggestion. It finds
-// ingestion's own command rule wherever the sentence names sudo.
-type sentenceScanner struct{}
-
-const commandRule = "ingestion.command"
-
-func (sentenceScanner) Version() string { return "rules-test" }
-
-func (sentenceScanner) Scan(_ context.Context, text string) ([]store.Finding, []store.Span, error) {
-	at := strings.Index(text, "sudo")
-	if at < 0 {
-		return []store.Finding{}, []store.Span{}, nil
-	}
-	return []store.Finding{{Rule: commandRule, Severity: "info", Offset: at, Length: len("sudo")}},
-		[]store.Span{{Rule: commandRule, Span: "sudo"}}, nil
-}
-
 // modelRead is the model read's handler that a worker opens from models, with
-// contexts as its lenses' context readers and scanner over each suggestion.
-func (p *pipeline) modelRead(t *testing.T, models modelConfig, contexts lens.Readers, scanner modelread.Scanner) worker.Handler {
+// contexts as its lenses' context readers.
+func (p *pipeline) modelRead(t *testing.T, models modelConfig, contexts lens.Readers) worker.Handler {
 	t.Helper()
 	port := openModelPort(t.Context(), models, p.provider.URL, quiet)
 	if port == nil {
 		t.Fatal("the [model] table opened no port")
 	}
-	return modelread.NewHandler(port, p.worker, contexts, scanner, modelstage.Settings{Model: models.ModelRead.Model, Effort: models.ModelRead.Effort}, quiet)
+	return modelread.NewHandler(port, p.worker, contexts, modelstage.Settings{Model: models.ModelRead.Model, Effort: models.ModelRead.Effort}, quiet)
 }
 
 // readAnswered is an answer holding to prompts/model-read/answer.schema.json.
@@ -94,7 +76,7 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 
 	models := stand.models(t, "", "")
 	models.ModelRead = stageModel{Model: "sonnet", Effort: "high"}
-	if ran := p.run(t, p.modelRead(t, models, nil, sentenceScanner{}), p.lifeDeliverer(t, life)); ran != 2 {
+	if ran := p.run(t, p.modelRead(t, models, nil), p.lifeDeliverer(t, life)); ran != 2 {
 		t.Fatalf("the worker ran %d tasks, want the fleet save's model read and the other's delivery", ran)
 	}
 	starts := stand.starts()
@@ -121,18 +103,12 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 		t.Errorf("the model read is %s at %s under lens %s %s, and the save is %s; want done at %s under fleet %s, and read",
 			read.State, read.ProducerVersion, text(read.Lens), text(read.LensVersion), shown.Item.Phase, fleet.Version, fleet.Lens.Version)
 	}
-	if len(read.Findings) != 1 || read.Findings[0].Rule != commandRule || text(read.Findings[0].Span) != "sudo" ||
-		read.Findings[0].Unit != nil || text(read.RulesVersion) != "rules-test" {
-		t.Errorf("the model read holds findings %s under rules %s, want the scanner's one finding on the suggestion under rules-test",
-			jsonOf(read.Findings), text(read.RulesVersion))
-	}
 	out, err := runCLI(t, "items", "show", "reddit/t3_bb2", "--config", p.config)
 	if err != nil || !strings.Contains(out, "lens fleet v"+fleet.Lens.Version) || !strings.Contains(out, "suggestion "+strconv.Quote(sentence)) {
 		t.Errorf("items show printed %q, %v, want the lens and the suggestion quoted", out, err)
 	}
-	if s := shown.Suggestion; s == nil || s.Sentence != sentence || text(s.Summary) != "A post about setup scripts." || text(s.Lens) != "fleet "+fleet.Lens.Version ||
-		len(s.Findings) != 1 || s.Findings[0].Rule != commandRule || s.Findings[0].In != server.FoundInSentence || text(s.Findings[0].Span) != "sudo" {
-		t.Errorf("the save's suggestion is %s, want the sentence and its summary under the fleet lens with its one finding in the sentence", jsonOf(s))
+	if s := shown.Suggestion; s == nil || s.Sentence != sentence || text(s.Summary) != "A post about setup scripts." || text(s.Lens) != "fleet "+fleet.Lens.Version {
+		t.Errorf("the save's suggestion is %s, want the sentence and its summary under the fleet lens", jsonOf(s))
 	}
 	raw, err := runCLI(t, "items", "show", "reddit/t3_bb2", "--json", "--config", p.config)
 	if err != nil {
@@ -143,7 +119,7 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 	if slices.ContainsFunc(p.tasks(t), func(v server.TaskView) bool { return v.Stage == store.StageModelRead }) {
 		t.Errorf("a model read's task is still open: %s", jsonOf(p.tasks(t)))
 	}
-	reader := p.modelRead(t, models, nil, sentenceScanner{})
+	reader := p.modelRead(t, models, nil)
 	stand.set(func(d *standInDispatch) { d.hold = "queued behind other runs" })
 	if _, err := runCLI(t, "review", "place", "reddit/t3_bb2", "work-inbox", "--note", again, "--config", p.config); err != nil {
 		t.Fatal(err)

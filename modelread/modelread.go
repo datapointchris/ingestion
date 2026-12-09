@@ -7,12 +7,10 @@
 // decision whose verdict is model, unless the item holds a read that answers
 // the decision's note. It withdraws a queued one where a later decision reads
 // the item otherwise. The task carries that
-// decision's lens and note. A worker holding a model port and the scanner
-// runs it through modelstage's dispatch-once protocol. Before the answer is
-// kept, the scanner reads its suggestion sentence. The output holds the
-// findings and their spans beside the answer, so the sentence never travels
-// without them. The summary is kept on the output, and no delivery carries
-// it.
+// decision's lens and note. A worker holding a model port runs it through
+// modelstage's dispatch-once protocol. No scanner reads the answer, because
+// the scan judge cleared the text that the read quotes. The summary is kept
+// on the output, and no delivery carries it.
 package modelread
 
 import (
@@ -30,7 +28,6 @@ import (
 	"github.com/datapointchris/ingestion/modelstage"
 	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/route"
-	"github.com/datapointchris/ingestion/scan"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/worker"
@@ -78,22 +75,10 @@ func ReadAnswer(p prompts.Prompt, raw json.RawMessage) (Answer, error) {
 	return a, nil
 }
 
-// Scanner reads a suggestion sentence before it is kept. *scan.Scanner is
-// one.
-type Scanner interface {
-	// Version is the rules' version, which the output records beside the
-	// findings.
-	Version() string
-	Scan(ctx context.Context, text string) ([]store.Finding, []store.Span, error)
-}
-
 // NewHandler is the worker handler that runs the model read through port
 // under modelstage's dispatch-once protocol. It reads each task's parse
-// through client and its lens's context through contexts, and scans each
-// suggestion with scanner.
-func NewHandler(port modelport.Port, client *worker.Client, contexts lens.Readers, scanner Scanner, settings modelstage.Settings,
-	log *slog.Logger,
-) worker.Handler {
+// through client and its lens's context through contexts.
+func NewHandler(port modelport.Port, client *worker.Client, contexts lens.Readers, settings modelstage.Settings, log *slog.Logger) worker.Handler {
 	settings.Model, settings.Effort = cmp.Or(settings.Model, DefaultModel), cmp.Or(settings.Effort, DefaultEffort)
 	return modelstage.NewHandler(port, modelstage.Stage{
 		Name: Capability, Producer: Producer,
@@ -101,8 +86,8 @@ func NewHandler(port modelport.Port, client *worker.Client, contexts lens.Reader
 		Data: func(ctx context.Context, task worker.Task) (any, error) {
 			return read(ctx, client, contexts, task, log)
 		},
-		Keep: func(ctx context.Context, _ worker.Task, p prompts.Prompt, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
-			return keep(ctx, scanner, p, raw, out)
+		Keep: func(_ context.Context, _ worker.Task, p prompts.Prompt, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
+			return keep(p, raw)
 		},
 	}, settings, log)
 }
@@ -148,29 +133,14 @@ func read(ctx context.Context, client *worker.Client, contexts lens.Readers, tas
 	return data, nil
 }
 
-// keep scans the answer's suggestion and keeps its findings and their spans
-// on the output, under the rules' version. A scan runs under the scan stage's
-// bound, and one that fails keeps nothing yet, so no sentence is kept
-// unscanned and the task reads the same run again. It logs each field's
-// length alone, because a model wrote both from outsider text.
-func keep(ctx context.Context, scanner Scanner, p prompts.Prompt, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
+// keep checks the answer against p's schema, and logs each field's length
+// alone, because a model wrote both from outsider text.
+func keep(p prompts.Prompt, raw json.RawMessage) ([]any, error) {
 	a, err := ReadAnswer(p, raw)
 	if err != nil {
 		return nil, err
 	}
-	logged := []any{"summary_runes", runeCount(a.Summary), "suggestion_runes", runeCount(a.Suggestion)}
-	if a.Suggestion == nil {
-		return logged, nil
-	}
-	scanCtx, cancel := context.WithTimeout(ctx, scan.Timeout)
-	defer cancel()
-	findings, spans, err := scanner.Scan(scanCtx, *a.Suggestion)
-	if err != nil {
-		return nil, fmt.Errorf("%w: scan the suggestion: %w", modelstage.ErrKeepAgain, err)
-	}
-	rules := scanner.Version()
-	out.Findings, out.Spans, out.RulesVersion = findings, spans, &rules
-	return logged, nil
+	return []any{"summary_runes", runeCount(a.Summary), "suggestion_runes", runeCount(a.Suggestion)}, nil
 }
 
 // runeCount is the length of a field that may be null, which counts as 0.

@@ -69,7 +69,7 @@ func TestTheStoredRedditExportsDropThroughTheirConnectorAndPassEveryStage(t *tes
 	life := newStandInLife(t, p.provider)
 	models := stand.models(t, "", "")
 	workers := []worker.Handler{
-		p.qualityGate(t, models), p.noteDrafter(t, models, nil), p.modelRead(t, models, nil, sentenceScanner{}), p.lifeDeliverer(t, life),
+		p.qualityGate(t, models), p.noteDrafter(t, models, nil), p.modelRead(t, models, nil), p.lifeDeliverer(t, life),
 	}
 
 	created := p.dropEach(t, files)
