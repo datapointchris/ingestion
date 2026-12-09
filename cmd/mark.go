@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
+	"github.com/datapointchris/goclikit"
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/gatetrust"
@@ -44,6 +46,9 @@ func init() {
 func runItemsMark(cmd *cobra.Command, args []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
+	if !slices.Contains(gatetrust.Marks, args[1]) {
+		return fmt.Errorf("%w: a mark is %s, not %q", goclikit.ErrUsage, strings.Join(gatetrust.Marks, " or "), args[1])
+	}
 	encoded, err := json.Marshal(server.MarkRequest{Mark: args[1]})
 	if err != nil {
 		return err
