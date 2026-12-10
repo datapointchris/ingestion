@@ -4809,6 +4809,17 @@
             ],
             "description": "Summary is the same read's summary, and nil where it answered a\nsuggestion alone."
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Note is the owner's note that the read answered, from the newest read\ndecision, and nil where it answered a model's draft or no note."
+          },
           "title": {
             "anyOf": [
               {
@@ -4870,6 +4881,7 @@
           "item_key",
           "sentence",
           "summary",
+          "note",
           "title",
           "url",
           "zone",

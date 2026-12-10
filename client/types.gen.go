@@ -1390,7 +1390,11 @@ type SuggestionView struct {
 	ItemKey  string                   `json:"item_key"`
 
 	// Lens Lens names the read's lens and its version, as "fleet 1-9dcd3940".
-	Lens          *string `json:"lens"`
+	Lens *string `json:"lens"`
+
+	// Note Note is the owner's note that the read answered, from the newest read
+	// decision, and nil where it answered a model's draft or no note.
+	Note          *string `json:"note"`
 	PromptVersion string  `json:"prompt_version"`
 	SchemaVersion int     `json:"schema_version"`
 	Sentence      string  `json:"sentence"`

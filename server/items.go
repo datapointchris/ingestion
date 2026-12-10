@@ -151,7 +151,10 @@ type SuggestionView struct {
 	Sentence      string `json:"sentence"`
 	// Summary is the same read's summary, and nil where it answered a
 	// suggestion alone.
-	Summary       *string                 `json:"summary"`
+	Summary *string `json:"summary"`
+	// Note is the owner's note that the read answered, from the newest read
+	// decision, and nil where it answered a model's draft or no note.
+	Note          *string                 `json:"note"`
 	Title         *string                 `json:"title"`
 	URL           *string                 `json:"url"`
 	Zone          store.Zone              `json:"zone"`
@@ -205,10 +208,24 @@ func suggestion(rec store.ItemRecords) *SuggestionView {
 		lens := strings.TrimSpace(*read.Lens + " " + text(read.LensVersion))
 		s.Lens = &lens
 	}
+	s.Note = answeredNote(rec, read.NoteDigest)
 	if scan := store.NewestDone(rec.Outputs, store.StageScan); scan != nil {
 		s.Findings = append(s.Findings, suggestionFindings(*scan)...)
 	}
 	return s
+}
+
+// answeredNote is the note of the newest read decision whose digest is digest, the note that a
+// model read answered, and nil where no decision holds it, as where the read answered a draft.
+func answeredNote(rec store.ItemRecords, digest *string) *string {
+	var note *string
+	newest := -1
+	for _, d := range rec.Decisions {
+		if got := store.NoteDigest(d.Note); d.Gate == store.GateRead && got != nil && digest != nil && *got == *digest && d.Sequence > newest {
+			note, newest = d.Note, d.Sequence
+		}
+	}
+	return note
 }
 
 // suggestionFindings are the source scan o's findings, each with the span at
