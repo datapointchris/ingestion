@@ -1950,12 +1950,6 @@ It puts them to the model through `prompts/model-read/prompt.tmpl` and the lens'
   sentence, or both, with the other null. An answer holding neither fails the task.
 - **A suggestion states a change in words, never a command to run.** The prompt forbids commands,
   code, paths and links in it.
-- **The scanner reads the suggestion before the answer is kept.** Its findings and their spans
-  are the output's own, under the rules' version in `rules_version`. A finding never drops the
-  answer. A scan runs under the scan stage's time bound. One that fails keeps nothing, and the
-  task reads the same run again after its backoff, so no suggestion is kept unscanned and its
-  answer is paid for once. Under the `claude-cli` adapter, which keeps no run to read again, the
-  task fails instead, and `tasks retry` runs a new call.
 - **The summary is kept on the item, and no delivery carries it.** `items show` prints it, and
   `ingestion push --enriched` hands it to psyche.
 - **The output's version is the prompt's, under its lens.** It digests `prompt.tmpl`,
@@ -1983,7 +1977,7 @@ reddit/t3_bb2   outside   read
   finding     ingestion.command  info  "sudo"
 ```
 
-The outbox ships the answer, each span and the findings in the output's `ingestion.record`. `ingestion items replay --stage model-read` runs the prompt in force over each
+The outbox ships the answer in the output's `ingestion.record`. `ingestion items replay --stage model-read` runs the prompt in force over each
 item whose newest decisions read it by a model, and that holds no answer of that prompt. Like the
 quality gate's replay, it first prints its estimate, and queues only with `--yes`.
 
@@ -2174,7 +2168,8 @@ land → parse → structure → contents → sections → scan → quality gate
   shrinking share of its new drops shows, and a disagreement shows every drop that the gate
   answers after it.
 - **A model reads an item whole only on the fleet side.** It answers the item's note with a
-  summary and a suggested change, and the scanner reads the suggestion before it is kept. Where
+  summary and a suggested change. No scan reads the answer, because the scan judge already cleared
+  the text that it quotes. Where
   no person wrote the note, a model drafts it, and an unclear draft waits on a person.
 - **A drop is soft.** A dropped item keeps its row and its one-line idea, so a person can still
   send it on.
