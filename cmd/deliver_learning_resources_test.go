@@ -20,6 +20,7 @@ import (
 
 	"github.com/datapointchris/goapiauth/authtest"
 
+	"github.com/datapointchris/ingestion/chapterdescriptions"
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/deliver"
 	"github.com/datapointchris/ingestion/extract"
@@ -49,7 +50,9 @@ const (
 // video or an article is created from its url, with no file. A path that one live resource
 // holds exactly under no key is adopted. A path
 // held under another key, inside a held directory, by two resources, or by
-// deleted ones alone answers 409 file_path naming its holders.
+// deleted ones alone answers 409 file_path naming its holders. GET and PUT
+// /api/v1/resources/{id} read a live resource and set its description, and
+// answer 404 for one missing or deleted.
 type standInLearning struct {
 	*httptest.Server
 	mu        sync.Mutex
@@ -58,6 +61,8 @@ type standInLearning struct {
 	creates []standInCreate
 	// failing counts the creates of each source_key that answer 500 first.
 	failing map[string]int
+	// updates counts the PUTs that each resource took.
+	updates map[int64]int
 }
 
 type standInCreate struct {
@@ -80,20 +85,66 @@ type standInResource struct {
 	sourceKey *string
 	deleted   bool
 	// made is the body that made the resource under its key or adopted it.
-	made *standInCreate
+	made        *standInCreate
+	description *string
 }
 
 func newStandInLearning(t *testing.T, provider *authtest.Provider) *standInLearning {
 	t.Helper()
 	provider.Register(learningClient, learningSecret, deliver.LearningResourcesScopes...)
 	verifier := provider.Verifier(t, "learning-cli-", "learning-svc-")
-	l := &standInLearning{failing: map[string]int{}}
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/v1/resources", func(w http.ResponseWriter, r *http.Request) {
+	l := &standInLearning{failing: map[string]int{}, updates: map[int64]int{}}
+	admitted := func(w http.ResponseWriter, r *http.Request) bool {
 		token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		caller, err := verifier.Verify(r.Context(), token)
 		if !bearer || err != nil || !caller.Service || !slices.Contains(caller.Scopes, "learning.resources.write") {
-			writeLearning(w, http.StatusForbidden, map[string]any{"error": "Forbidden", "message": "this token reaches no resource create"})
+			writeLearning(w, http.StatusForbidden, map[string]any{"error": "Forbidden", "message": "this token reaches no resource write"})
+			return false
+		}
+		return true
+	}
+	live := func(w http.ResponseWriter, r *http.Request) *standInResource {
+		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if i := slices.IndexFunc(l.resources, func(res *standInResource) bool { return res.id == id && !res.deleted }); i >= 0 {
+			return l.resources[i]
+		}
+		writeLearning(w, http.StatusNotFound, map[string]any{"error": "Not Found", "message": "resource not found"})
+		return nil
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/resources/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !admitted(w, r) {
+			return
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if res := live(w, r); res != nil {
+			writeLearning(w, http.StatusOK, map[string]any{"id": res.id, "title": "a title", "description": res.description})
+		}
+	})
+	mux.HandleFunc("PUT /api/v1/resources/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !admitted(w, r) {
+			return
+		}
+		var body struct {
+			Description *string `json:"description"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			writeLearning(w, http.StatusBadRequest, map[string]any{"error": "Bad Request", "message": "the body is no resource update"})
+			return
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if res := live(w, r); res != nil {
+			l.updates[res.id]++
+			if body.Description != nil {
+				res.description = body.Description
+			}
+			writeLearning(w, http.StatusOK, map[string]any{"id": res.id, "title": "a title", "description": res.description})
+		}
+	})
+	mux.HandleFunc("POST /api/v1/resources", func(w http.ResponseWriter, r *http.Request) {
+		if !admitted(w, r) {
 			return
 		}
 		var body standInCreate
@@ -192,6 +243,31 @@ func (l *standInLearning) hold(filePath string, deleted bool) string {
 	res := &standInResource{id: int64(len(l.resources) + 1), filePath: filePath, deleted: deleted}
 	l.resources = append(l.resources, res)
 	return fmt.Sprint(res.id)
+}
+
+// describe sets the description of resource id by hand, as a person writes
+// one in learning.
+func (l *standInLearning) describe(id int64, text string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, res := range l.resources {
+		if res.id == id {
+			res.description = &text
+		}
+	}
+}
+
+// described is the description of the resource made under key, and how many
+// PUTs it took.
+func (l *standInLearning) described(key string) (string, int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, res := range l.resources {
+		if text(res.sourceKey) == key {
+			return text(res.description), l.updates[res.id]
+		}
+	}
+	return "", 0
 }
 
 // sent is each create's body for key, in the order they came.
@@ -535,6 +611,203 @@ func TestEachChapterEntersLearningPartOfItsBookOnceTheBookIsThere(t *testing.T) 
 	}
 	if queued := p.replayDeliveries(t); queued != 0 {
 		t.Errorf("a replay of every delivery queued %d, want none, as each is settled or waits on a refused book", queued)
+	}
+}
+
+// A book placed at learning has its chapters described in one model call once
+// its delivery settles. The prompt quotes each chapter's title, the headings
+// inside it and its opening pages. Each description is written onto its
+// chapter's resource where that resource holds none, so a description that a
+// person wrote stays. A chapter whose create learning fails first takes its
+// description once its retry delivers it. An answer that leaves a chapter out
+// leaves the book due, and a replay's answer replaces the text that ingestion
+// wrote, never the person's. A replay of the stage then finds no book due.
+func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *testing.T) {
+	ctx := t.Context()
+	dir, books := t.TempDir(), t.TempDir()
+	script := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\ncat >/dev/null\n"+body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// Chapter n is PDF pages 2n and 2n+1, and a section opens on its second.
+	const chapters = 3
+	units := []string{`'{"label":"i","text":"Contents"}'`}
+	outline := []string{`{"level":1,"title":"Contents","page":1}`}
+	for n := 1; n <= chapters; n++ {
+		units = append(units, fmt.Sprintf(`'{"label":"%d","text":"Chapter %d opens"}'`, 2*n-1, n), fmt.Sprintf(`'{"label":"%d","text":"Chapter %d goes on"}'`, 2*n, n))
+		outline = append(outline, fmt.Sprintf(`{"level":1,"title":"Chapter %d","page":%d}`, n, 2*n), fmt.Sprintf(`{"level":2,"title":"Section %d.1","page":%d}`, n, 2*n+1))
+	}
+	pdfText := extract.Program(extract.PDFText.Name, extract.PDFText.Version, extract.MediaTypePDF,
+		script("pdf-text", `printf '%s\n' `+strings.Join(units, " ")+"\n"))
+	pdfText.Positional = true
+	extractors, err := extract.NewRegistry(pdfText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdfStructure := script("pdf-structure", fmt.Sprintf(`printf '%%s\n' '{"pages":%d,"outline":[%s],"page_labels":[],`+
+		`"font_shares":{"sampled_pages":2,"monospace":0,"tex_or_math":0}}'`+"\n", 2*chapters+1, strings.Join(outline, ",")))
+	const content = "a book to describe"
+	if err := os.WriteFile(filepath.Join(books, "described.pdf"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(content))
+	book, err := itemkey.FromFileSHA256(hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chapter := func(n int) string { return fmt.Sprintf("%s#%d", book, n) }
+	described := func(n, reading int) string {
+		return fmt.Sprintf("Topic %d, as the model's reading %d put it.", n, reading)
+	}
+
+	p := newPipelineOver(t, extractors, afterStage(quiet), map[string]string{"books": books})
+	declarations := lifeSet(t, withLife+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
+	p.apply(t, declarations)
+	learning := newStandInLearning(t, p.provider)
+	learning.failing[chapter(2)] = 1
+	cfg := fileConfig{Deliver: map[string]deliverTable{deliver.LearningResources: {
+		serviceClient: serviceClient{API: learning.URL, ClientID: learningClient}, Root: "books",
+	}}}
+	cfg.Serve.Homes = map[string]string{"books": books}
+	if err := setDelivererRoots(cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
+	// The first reading leaves chapter 1 out, and every later one describes
+	// each chapter that the prompt quotes.
+	dispatch := newStandInDispatch(t, p.provider)
+	reading := 0
+	dispatch.set(func(d *standInDispatch) {
+		d.answer = func(prompt string) map[string]any {
+			reading++
+			each := []map[string]any{}
+			for _, line := range strings.Split(prompt, "\n") {
+				if rest, ok := strings.CutPrefix(line, "[chapter "); ok {
+					number, _, _ := strings.Cut(rest, "]")
+					if n, _ := strconv.Atoi(number); n != 1 || reading > 1 {
+						each = append(each, map[string]any{"chapter": n, "description": "  " + described(n, reading) + "\n"})
+					}
+				}
+			}
+			return map[string]any{"chapters": each}
+		}
+	})
+	models := dispatch.models(t, "", "")
+	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{},
+		openModelPort(ctx, models, p.provider.URL, quiet), nil, nil, models, quiet)
+	handler := func(capability string) worker.Handler {
+		i := slices.IndexFunc(handlers, func(h worker.Handler) bool { return h.Capability() == capability })
+		if i < 0 {
+			t.Fatalf("the worker opens no %s handler", capability)
+		}
+		return handlers[i]
+	}
+	creates, describer := handler(store.DeliverCapability(deliver.LearningResources)), handler(chapterdescriptions.Capability)
+	writes := handler(store.DeliverDescriptionCapability(deliver.LearningResources))
+	set, err := connectors.Read(declarations, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, _ := set.Connector("books-folder")
+	if _, err := connectors.ScanFolder(ctx, p.lander, folder, time.Now().Add(time.Minute), time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p.parse(t, extractors)
+	if n := p.run(t, sections.NewHandler(pdfStructure, p.worker, quiet)); n != 1 {
+		t.Fatalf("ran %d structure tasks, want the book's", n)
+	}
+	p.scanFindingNothing(t)
+
+	if ran := p.run(t, creates); ran != 1+chapters {
+		t.Fatalf("the worker ran %d deliveries, want the book's and its %d chapters'", ran, chapters)
+	}
+	held, err := strconv.ParseInt(text(p.shown(t, chapter(3)).Deliveries[0].DestinationID), 10, 64)
+	if err != nil {
+		t.Fatalf("chapter 3's delivery names learning's resource %v", err)
+	}
+	learning.describe(held, "A person's own words.")
+	if ran := p.run(t, describer); ran != 1 {
+		t.Fatalf("the worker ran %d chapter descriptions, want the book's one", ran)
+	}
+	starts := dispatch.starts()
+	if len(starts) != 1 || starts[0].Model != chapterdescriptions.DefaultModel {
+		t.Fatalf("the stage started %+v, want one run on %s", starts, chapterdescriptions.DefaultModel)
+	}
+	prompt := dispatch.prompt(starts[0].Key)
+	for _, quoted := range []string{"[chapter 2] Chapter 2\n", "- Section 2.1\n", "[PDF page 4]\nChapter 2 opens\n", "[PDF page 5]\nChapter 2 goes on\n"} {
+		if !strings.Contains(prompt, quoted) {
+			t.Errorf("the prompt does not quote %q:\n%s", quoted, prompt)
+		}
+	}
+	if ran := p.run(t, writes); ran != 0 {
+		t.Fatalf("the worker ran %d description writes, want none, as the answer left chapter 1 out and failed", ran)
+	}
+	replay := func(args ...string) server.ReplayAnswer {
+		t.Helper()
+		out, err := runCLI(t, append([]string{"items", "replay", "--stage", store.StageChapterDescriptions, "--json", "--config", p.config}, args...)...)
+		var answer server.ReplayAnswer
+		if err != nil || json.Unmarshal([]byte(out), &answer) != nil {
+			t.Fatalf("items replay --stage chapter-descriptions %v printed %q, %v", args, out, err)
+		}
+		return answer
+	}
+	if a := replay(); a.Items != 1 || a.Queued {
+		t.Fatalf("the replay found %d books due and queued %t, want the book whose answer failed, unqueued", a.Items, a.Queued)
+	}
+	replay("--key", book, "--yes")
+	if ran := p.run(t, describer); ran != 1 {
+		t.Fatalf("the worker ran %d chapter descriptions on the replay, want the book's one", ran)
+	}
+	if starts := dispatch.starts(); len(starts) != 2 || starts[0].Key == starts[1].Key {
+		t.Fatalf("the stage started %+v, want the replay's call as a dispatch of its own", starts)
+	}
+	if ran := p.run(t, writes); ran != 2 {
+		t.Fatalf("the worker ran %d description writes, want chapters 1 and 3, as chapter 2 waits undelivered", ran)
+	}
+	p.advance(time.Hour)
+	if ran := p.run(t, creates); ran != 1 {
+		t.Fatalf("after its backoff, the worker ran %d deliveries, want chapter 2's retry", ran)
+	}
+	if ran := p.run(t, writes); ran != 1 {
+		t.Fatalf("the worker ran %d description writes, want chapter 2's once it is delivered", ran)
+	}
+	for n := 1; n <= chapters; n++ {
+		want, puts, written := described(n, 2), 1, described(n, 2)
+		if n == 3 {
+			want, puts, written = "A person's own words.", 0, ""
+		}
+		if got, put := learning.described(chapter(n)); got != want || put != puts {
+			t.Errorf("learning holds %q for chapter %d after %d writes, want %q after %d", got, n, put, want, puts)
+		}
+		d := p.shown(t, chapter(n)).Deliveries
+		if len(d) != 1 || text(d[0].Description) != described(n, 2) || text(d[0].DescriptionWritten) != written || d[0].DescriptionDeliveredTS == nil {
+			t.Errorf("chapter %d holds deliveries %s, want the second reading, written as %q", n, jsonOf(d), written)
+		}
+	}
+	if a := replay(); a.Items != 0 {
+		t.Errorf("the replay found %d books due, want none once every chapter is described", a.Items)
+	}
+
+	// A later prompt's text replaces the text that ingestion last wrote, and
+	// leaves a person's.
+	describer2, ok := openDeliverers(ctx, cfg, p.provider.URL, quiet)[deliver.LearningResources].(deliver.Describer)
+	if !ok {
+		t.Fatal("learning-resources writes no description")
+	}
+	for n, wants := range map[int]struct{ outcome, holds string }{
+		2: {store.DeliveryDelivered, "A later prompt's words."},
+		3: {store.DeliveryRefused, "A person's own words."},
+	} {
+		d := p.shown(t, chapter(n)).Deliveries[0]
+		o := describer2.Describe(ctx, deliver.Description{
+			Key: chapter(n), DestinationID: text(d.DestinationID), Text: "A later prompt's words.", Written: d.DescriptionWritten,
+		})
+		if got, _ := learning.described(chapter(n)); o.Outcome != wants.outcome || got != wants.holds {
+			t.Errorf("a later prompt's write on chapter %d ended %s, leaving %q, want %s leaving %q", n, o.Outcome, got, wants.outcome, wants.holds)
+		}
 	}
 }
 

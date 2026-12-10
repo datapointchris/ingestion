@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/datapointchris/ingestion/prompts/chapter-descriptions/answer.schema.json",
+  "title": "The chapter descriptions stage's answer",
+  "description": "One sentence for each chapter of a book that the prompt quoted, naming what the chapter teaches. The store keeps it whole as the book's output's answer, and serve sets each description on the chapter's deliveries, which write it onto the destination's record.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["chapters"],
+  "properties": {
+    "chapters": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["chapter", "description"],
+        "properties": {
+          "chapter": {"description": "The number in the chapter's brackets, which its item's key ends in.", "type": "integer", "minimum": 1},
+          "description": {"description": "One sentence that names what the chapter teaches.", "type": "string", "minLength": 1, "maxLength": 400}
+        }
+      }
+    }
+  }
+}

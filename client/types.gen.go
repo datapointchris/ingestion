@@ -75,6 +75,16 @@ type ChapterInBook struct {
 	PrintedPageStart  *string `json:"printed_page_start"`
 }
 
+// ChapterOutline ChapterOutline is one chapter of a book as the book's newest sections hold it: the number that its item's key ends in, its title, its PDF pages, and the title of each section that it holds, in order.
+type ChapterOutline struct {
+	Headings     *[]string `json:"headings"`
+	Key          string    `json:"key"`
+	Number       int       `json:"number"`
+	PdfPageEnd   int       `json:"pdf_page_end"`
+	PdfPageStart int       `json:"pdf_page_start"`
+	Title        string    `json:"title"`
+}
+
 // ClaimAnswer ClaimAnswer is every task that the claim leased, and none where nothing waits.
 type ClaimAnswer struct {
 	Tasks *[]LeasedTask `json:"tasks"`
@@ -282,12 +292,21 @@ type DeclarationsRequest struct {
 
 // DeliveryView DeliveryView is one delivery to one destination.
 type DeliveryView struct {
-	Attempts      int     `json:"attempts"`
-	Destination   string  `json:"destination"`
-	DestinationID *string `json:"destination_id"`
-	LastError     *string `json:"last_error"`
-	Outcome       string  `json:"outcome"`
-	Playlist      *string `json:"playlist"`
+	Attempts int `json:"attempts"`
+
+	// Description Description is a book's chapter's, from its book's newest
+	// chapter-descriptions answer. DescriptionDeliveredTS is when its write
+	// ended. DescriptionWritten is the text that the destination's record
+	// took, and null where the record kept a description that someone else
+	// wrote. Each is null until then, and for every other item.
+	Description            *string `json:"description"`
+	DescriptionDeliveredTS *string `json:"description_delivered_ts"`
+	DescriptionWritten     *string `json:"description_written"`
+	Destination            string  `json:"destination"`
+	DestinationID          *string `json:"destination_id"`
+	LastError              *string `json:"last_error"`
+	Outcome                string  `json:"outcome"`
+	Playlist               *string `json:"playlist"`
 
 	// UnclaimedCapability UnclaimedCapability is the capability of the delivery's queued task
 	// where no worker heard from lately holds it, and null otherwise.
@@ -634,8 +653,13 @@ type LeasedTask struct {
 	// Chapter Chapter is a deliver task's of a book's chapter, kept the same way:
 	// the destination's id for its book's record, and where the chapter
 	// sits in the book. Every other task carries none.
-	Chapter   *ChapterInBook `json:"chapter,omitempty"`
-	Connector *string        `json:"connector"`
+	Chapter *ChapterInBook `json:"chapter,omitempty"`
+
+	// Chapters Chapters is a chapter-descriptions task's: each chapter of the book as
+	// its newest sections held it when claimed, which the prompt quotes and
+	// the answer names by number. Every other task carries none.
+	Chapters  *[]ChapterOutline `json:"chapters,omitempty"`
+	Connector *string           `json:"connector"`
 
 	// Cursor Cursor and Declaration are a poll's: its connector's position, where an
 	// earlier poll moved it, and the connector's declaration as the set in
@@ -645,9 +669,19 @@ type LeasedTask struct {
 	Cursor      *string `json:"cursor,omitempty"`
 	Declaration any     `json:"declaration,omitempty"`
 
+	// Description Description, DescriptionWritten and DestinationID are a
+	// deliver-description task's. Description is the text that its delivery
+	// keeps. DescriptionWritten is the text that the record last took from
+	// ingestion, which the write may replace. DestinationID is the
+	// destination's id for the record that the delivery settled on. Every
+	// other task carries none of them.
+	Description        *string `json:"description,omitempty"`
+	DescriptionWritten *string `json:"description_written,omitempty"`
+
 	// Destination Destination names where a deliver task writes its item, and is null
 	// for every other task.
-	Destination *string `json:"destination"`
+	Destination   *string `json:"destination"`
+	DestinationID *string `json:"destination_id,omitempty"`
 
 	// FlowID FlowID is the flow of the task's item, a W3C trace id, which each call
 	// that the task makes for the item carries in its traceparent. A task

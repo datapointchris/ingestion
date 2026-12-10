@@ -113,6 +113,13 @@ func PollCapability(source string) string { return StagePoll + ":" + source }
 // so a worker claims only the tasks of the deliverers it holds.
 func DeliverCapability(deliverer string) string { return StageDeliver + ":" + deliverer }
 
+// DeliverDescriptionCapability is the capability of a write of a chapter's
+// description that deliverer runs, so a worker claims only the writes of the
+// deliverers it holds that write descriptions.
+func DeliverDescriptionCapability(deliverer string) string {
+	return StageDeliverDescription + ":" + deliverer
+}
+
 // DeleteCapability is the capability of a delete from source, so a worker
 // claims only the deletes of the sources whose deleter it opened.
 func DeleteCapability(source string) string { return StageDelete + ":" + source }
@@ -177,7 +184,8 @@ type modelStage struct {
 // modelStageQuotes is each stage that reads an item with a model, where a
 // connector's first fill holds every item after the first to reach one. The
 // note and the model read follow a side decision, which waited on the judge
-// already. The contents stage runs beside the scan.
+// already. The contents stage runs beside the scan. The chapter descriptions
+// follow a book's delivery, which followed its side decision.
 var modelStageQuotes = []modelStage{
 	{StageContents, ParsePick{Extractor: ExtractorPDFText}, false},
 	{StageScanJudge, ParsePick{}, false},
@@ -187,6 +195,7 @@ var modelStageQuotes = []modelStage{
 	{StageNote, ParsePick{}, false},
 	{StageModelRead, ParsePick{}, false},
 	{StageCritique, ParsePick{}, true},
+	{StageChapterDescriptions, ParsePick{Extractor: ExtractorPDFText}, false},
 }
 
 // WaitsOnScanJudge says whether a claim leases a task at stage only once the
@@ -497,6 +506,8 @@ func (c Claim) slotPartitions() (partition string, args []any, bounds map[string
 // its connector's cursor, whose position it reads on from. A delete task
 // carries the sighting whose source it removes the item from. A prompt-proposal task
 // carries the prompt proposal that it drafts, which holds its run's dispatch.
+// A chapter-descriptions task carries its book's chapters, and a
+// deliver-description task the delivery whose description it writes.
 type Leased struct {
 	Task
 	Item     Item
@@ -511,6 +522,7 @@ type Leased struct {
 	Cursor   *Cursor
 	Sighting *Sighting
 	Proposal *PromptProposal
+	Chapters []ChapterOutline
 }
 
 // Claim records the worker's heartbeat and leases it up to c.Max tasks whose
@@ -676,7 +688,12 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 				}
 				leased.Draft = NewestDone(drafts, StageNote)
 			}
-			if task.Stage == StageDeliver && task.ItemKey != nil && task.Destination != nil {
+			if task.Stage == StageChapterDescriptions && task.ItemKey != nil {
+				if leased.Chapters, err = tx.ChapterOutlines(ctx, *task.ItemKey); err != nil {
+					return err
+				}
+			}
+			if (task.Stage == StageDeliver || task.Stage == StageDeliverDescription) && task.ItemKey != nil && task.Destination != nil {
 				d, ok, err := tx.Delivery(ctx, *task.ItemKey, *task.Destination)
 				if err != nil {
 					return err

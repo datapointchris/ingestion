@@ -150,6 +150,83 @@ ORDER BY coalesce(i.parent_key, i.key), length(i.key), i.key`, GateRead, verdict
 	return keys, rows.Err()
 }
 
+// DescribeChapter sets description on each delivery of the chapter under key.
+// A delivery that held other text is written again, so its stamp clears. It
+// answers each delivery that can take its description now: one that settled
+// on a record of its own and whose write has not ended. A refused delivery
+// names another's record, so it takes none.
+func (t *Tx) DescribeChapter(ctx context.Context, key, description string) ([]Delivery, error) {
+	held, err := t.Deliveries(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	var ready []Delivery
+	for _, d := range held {
+		if d.Description == nil || *d.Description != description {
+			d.Description, d.DescriptionDeliveredTS = &description, nil
+			if err := t.PutDelivery(ctx, d); err != nil {
+				return nil, err
+			}
+		}
+		if d.TakesDescription() {
+			ready = append(ready, d)
+		}
+	}
+	return ready, nil
+}
+
+// TakesDescription says whether the delivery's record can take its
+// description now: it holds one that no record took, and it settled on a
+// record of its own.
+func (d Delivery) TakesDescription() bool {
+	return d.Description != nil && d.DescriptionDeliveredTS == nil && d.DestinationID != nil &&
+		(d.Outcome == DeliveryDelivered || d.Outcome == DeliveryDeliveredToExisting)
+}
+
+// QueueDescriptionDelivery queues the task that writes the description of the
+// item's delivery to destination onto the destination's record, through
+// deliverer. It queues none where the delivery cannot take it now, as
+// TakesDescription answers, or where such a task is queued or leased. It
+// answers whether it queued.
+func (t *Tx) QueueDescriptionDelivery(ctx context.Context, key, destination, deliverer string) (bool, error) {
+	d, ok, err := t.Delivery(ctx, key, destination)
+	if err != nil || !ok || !d.TakesDescription() {
+		return false, err
+	}
+	open, err := readInto[Task](ctx, t.tx, table("tasks"), `item_key = ? AND stage = ? AND destination = ? AND state IN ('queued', 'leased')`,
+		key, StageDeliverDescription, destination)
+	if err != nil || len(open) > 0 {
+		return false, err
+	}
+	_, err = t.Enqueue(ctx, Task{ItemKey: &key, Destination: &destination, Stage: StageDeliverDescription, Capability: DeliverDescriptionCapability(deliverer)})
+	return err == nil, err
+}
+
+// RecordDescription writes how the deliver-description task's write ended
+// into its delivery. Under DeliveryDelivered the record took the delivery's
+// description, which becomes DescriptionWritten. Under DeliveryRefused the
+// record kept a description that someone else wrote, so DescriptionWritten
+// clears and no later write replaces that text. Either way the write is
+// stamped as ended.
+func (t *Tx) RecordDescription(ctx context.Context, task Task, outcome string) error {
+	if task.ItemKey == nil || task.Destination == nil || task.Stage != StageDeliverDescription {
+		return fmt.Errorf("task %s is no deliver-description task, so it records no description", task.ID)
+	}
+	if outcome != DeliveryDelivered && outcome != DeliveryRefused {
+		return fmt.Errorf("a description's write ends delivered or refused, not %q", outcome)
+	}
+	d, ok, err := t.Delivery(ctx, *task.ItemKey, *task.Destination)
+	if err != nil || !ok {
+		return err
+	}
+	stamp := t.stamp()
+	d.DescriptionDeliveredTS, d.DescriptionWritten = &stamp, nil
+	if outcome == DeliveryDelivered {
+		d.DescriptionWritten = d.Description
+	}
+	return t.PutDelivery(ctx, d)
+}
+
 // UndeliveredChapterKeys reads the key of each book's chapter that holds no
 // delivery while its book holds one delivered or delivered to existing, each
 // book's chapters in their order.

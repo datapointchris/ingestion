@@ -161,6 +161,14 @@ var itemsReplayCmd = &cobra.Command{
 		"that waited in review before the critique ran takes its first this way. Give\n" +
 		"one --key first, so its tokens are read before the rest are confirmed.\n" +
 		"\n" +
+		"A chapter-descriptions replay runs on each book whose delivery settled at a\n" +
+		"deliverer that writes descriptions. It skips a book that holds a done answer\n" +
+		"of the prompt in force over its pdf-text parse, and runs again on one whose\n" +
+		"answer failed. Each book takes one call for all its chapters. Each\n" +
+		"description is then written onto its chapter's record, unless the record\n" +
+		"holds a description that ingestion did not write. Give one --key first, so\n" +
+		"its descriptions are read before the rest are confirmed.\n" +
+		"\n" +
 		"A deliver replay queues the delivery that each item's placement sends it to,\n" +
 		"where it is not settled: one pending, or one never queued. A delivery that a\n" +
 		"destination holds or refused is never written again.\n" +

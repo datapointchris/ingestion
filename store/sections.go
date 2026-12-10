@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // Producers of an item's sections.
@@ -101,6 +103,68 @@ func (t *Tx) Chapters(ctx context.Context, key string) ([]Item, error) {
 // key, and false where none does.
 func (t *Tx) ChapterSection(ctx context.Context, key string) (Section, bool, error) {
 	return first[Section](ctx, t.tx, table("sections"), `child_key = ? AND kind = ? ORDER BY created_ts DESC, rowid DESC`, key, SectionChapter)
+}
+
+// ChapterOutline is one chapter of a book as the book's newest sections hold
+// it: the number that its item's key ends in, its title, its PDF pages, and
+// the title of each section that it holds, in order.
+type ChapterOutline struct {
+	Number       int      `json:"number"`
+	Key          string   `json:"key"`
+	Title        string   `json:"title"`
+	PDFPageStart int      `json:"pdf_page_start"`
+	PDFPageEnd   int      `json:"pdf_page_end"`
+	Headings     []string `json:"headings"`
+}
+
+// ChapterOutlines reads ChapterOutlinesOf the book under key.
+func (t *Tx) ChapterOutlines(ctx context.Context, key string) ([]ChapterOutline, error) {
+	all, err := t.Sections(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return ChapterOutlinesOf(key, all), nil
+}
+
+// ChapterOutlinesOf is each chapter of the book under key that its newest
+// sections name with an item, in their order, with the sections that each
+// holds. all is every sections row of the book, in the order Tx.Sections reads
+// them. A chapter that only an older version of the sections names is left
+// out, as is an outline entry that the newest version kinds as anything else.
+func ChapterOutlinesOf(key string, all []Section) []ChapterOutline {
+	if len(all) == 0 {
+		return nil
+	}
+	newest := all[len(all)-1]
+	rows := slices.DeleteFunc(slices.Clone(all), func(s Section) bool {
+		return s.Producer != newest.Producer || s.ProducerVersion != newest.ProducerVersion
+	})
+	slices.SortFunc(rows, func(a, b Section) int { return a.N - b.N })
+	var out []ChapterOutline
+	for i, s := range rows {
+		if s.Kind != SectionChapter || s.ChildKey == nil {
+			continue
+		}
+		parent, n, ok := strings.Cut(*s.ChildKey, "#")
+		number, err := strconv.Atoi(n)
+		if !ok || parent != key || err != nil {
+			continue
+		}
+		c := ChapterOutline{Number: number, Key: *s.ChildKey, PDFPageStart: s.PDFPageStart, PDFPageEnd: s.PDFPageEnd, Headings: []string{}}
+		if s.Title != nil {
+			c.Title = *s.Title
+		}
+		for _, h := range rows[i+1:] {
+			if h.Kind != SectionSection {
+				break
+			}
+			if h.Title != nil && strings.TrimSpace(*h.Title) != "" {
+				c.Headings = append(c.Headings, strings.TrimSpace(*h.Title))
+			}
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // Parse reads the done parse of the item under key that pick names, with its

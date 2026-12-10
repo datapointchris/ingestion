@@ -33,7 +33,7 @@ const (
 )
 
 var (
-	errDeliveryOutsideDeliver  = errors.New("only a deliver task reports a delivery")
+	errDeliveryOutsideDeliver  = errors.New("only a deliver or deliver-description task reports a delivery")
 	errBadDelivery             = errors.New("the delivery is not one the store records")
 	errArrivalsOutsideDonePoll = errors.New("only a poll that ends done reports arrivals or a cursor")
 	errMetricsOutsideRefresh   = errors.New("only a refresh of a source's metrics reports metrics")
@@ -116,6 +116,19 @@ type LeasedTask struct {
 	// the destination's id for its book's record, and where the chapter
 	// sits in the book. Every other task carries none.
 	Chapter *store.ChapterInBook `json:"chapter,omitempty"`
+	// Chapters is a chapter-descriptions task's: each chapter of the book as
+	// its newest sections held it when claimed, which the prompt quotes and
+	// the answer names by number. Every other task carries none.
+	Chapters []store.ChapterOutline `json:"chapters,omitempty"`
+	// Description, DescriptionWritten and DestinationID are a
+	// deliver-description task's. Description is the text that its delivery
+	// keeps. DescriptionWritten is the text that the record last took from
+	// ingestion, which the write may replace. DestinationID is the
+	// destination's id for the record that the delivery settled on. Every
+	// other task carries none of them.
+	Description        *string `json:"description,omitempty"`
+	DescriptionWritten *string `json:"description_written,omitempty"`
+	DestinationID      *string `json:"destination_id,omitempty"`
 	// Destination names where a deliver task writes its item, and is null
 	// for every other task.
 	Destination *string `json:"destination"`
@@ -342,7 +355,10 @@ func (a ReportArrival) arrival() (landing.Arrival, error) {
 
 // ReportDelivery is how one write of a deliver task's item ended: its outcome,
 // the destination's id for the record that holds the item, and the
-// destination's answer where the delivery is pending or refused.
+// destination's answer where the delivery is pending or refused. A
+// deliver-description task that ends done reports one too. Its outcome is
+// delivered where the record took the description, and refused where the
+// record kept a description that someone else wrote.
 type ReportDelivery struct {
 	Outcome       string  `json:"outcome"`
 	DestinationID *string `json:"destination_id,omitempty"`
@@ -570,7 +586,11 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 		if d := t.Delivery; d != nil {
 			leased.Title, leased.URL, leased.SourceTS, leased.Path, leased.Chapter = d.Title, d.URL, d.SourceTS, d.Path, d.Chapter()
 			leased.Playlist = d.Playlist
+			if t.Stage == store.StageDeliverDescription {
+				leased.Description, leased.DescriptionWritten, leased.DestinationID = d.Description, d.DescriptionWritten, d.DestinationID
+			}
 		}
+		leased.Chapters = t.Chapters
 		if t.Read != nil {
 			leased.Lens = t.Read.Lens
 			if t.Stage == store.StageModelRead {
@@ -760,12 +780,18 @@ func (h taskHandlers) report(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if d := body.Delivery; d != nil {
-			if task.Stage != store.StageDeliver || task.Destination == nil {
+			var err error
+			switch {
+			case task.Destination == nil:
+				return errDeliveryOutsideDeliver
+			case task.Stage == store.StageDeliver:
+				err = tx.RecordDelivery(r.Context(), task, store.DeliveryAttempt{Outcome: d.Outcome, DestinationID: d.DestinationID, Error: d.Error})
+			case task.Stage == store.StageDeliverDescription && outcome.State == store.TaskDone:
+				err = tx.RecordDescription(r.Context(), task, d.Outcome)
+			case task.Stage != store.StageDeliverDescription:
 				return errDeliveryOutsideDeliver
 			}
-			if err := tx.RecordDelivery(r.Context(), task, store.DeliveryAttempt{
-				Outcome: d.Outcome, DestinationID: d.DestinationID, Error: d.Error,
-			}); err != nil {
+			if err != nil {
 				return fmt.Errorf("%w: %w", errBadDelivery, err)
 			}
 		}

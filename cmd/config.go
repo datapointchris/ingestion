@@ -151,7 +151,9 @@ type modelConfig struct {
 	ModelRead      stageModel `toml:"model-read"`
 	PromptProposal stageModel `toml:"prompt-proposal"`
 	Comments       stageModel `toml:"comments"`
-	Critique       struct {
+	// ChapterDescriptions is the chapter descriptions stage's model.
+	ChapterDescriptions stageModel `toml:"chapter-descriptions"`
+	Critique            struct {
 		stageModel
 		// Agent is the dispatch service's agent that runs the critique, one
 		// that holds the read-only commands its prompt names.

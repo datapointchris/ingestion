@@ -91,6 +91,18 @@ const StageComments = "comments"
 // line, so its tasks and outputs move no item's phase, decision or delivery.
 const StageCritique = "critique"
 
+// StageChapterDescriptions is a model's one-sentence description of each
+// chapter of a book, from its headings and opening pages, queued once the
+// book's chapters are queued for delivery. Its task's subject is the book. It
+// sits on no item's line, so its tasks and outputs move no item's phase,
+// decision or delivery.
+const StageChapterDescriptions = "chapter-descriptions"
+
+// StageDeliverDescription writes a chapter's description onto the record that
+// its settled delivery made, where that record holds none. It sits on no
+// item's line, and its task ending moves no delivery's outcome.
+const StageDeliverDescription = "deliver-description"
+
 // Gates, each deciding by an appended decision.
 const (
 	GateQuality = "quality"
@@ -680,8 +692,20 @@ type Delivery struct {
 	// Playlist is the playlist that a watch adds the video to, from the side
 	// decision when the delivery was first queued, which every attempt sends,
 	// and nil for every other deliverer.
-	Playlist  *string `json:"playlist"`
-	UpdatedTS string  `json:"updated_ts"`
+	Playlist *string `json:"playlist"`
+	// Description is a book's chapter's, from the newest answer of its book's
+	// chapter-descriptions stage, and nil until one names the chapter. A newer
+	// answer replaces it and clears DescriptionDeliveredTS, so the newer text
+	// is written again.
+	Description *string `json:"description"`
+	// DescriptionDeliveredTS is when the write of Description ended, and nil
+	// until then. DescriptionWritten is the text that the destination's record
+	// took from ingestion, as a last-applied value. A later write replaces the
+	// record's description only where the record still holds that text. It is
+	// nil where the record kept a description that someone else wrote.
+	DescriptionDeliveredTS *string `json:"description_delivered_ts"`
+	DescriptionWritten     *string `json:"description_written"`
+	UpdatedTS              string  `json:"updated_ts"`
 }
 
 // ChapterInBook is where a book's chapter sits in its destination: the
