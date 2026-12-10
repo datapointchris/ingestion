@@ -81,3 +81,53 @@ func TestAnEntryBesideTheBooksPartsIsAChapterAndSoIsOneTitledLikeMatter(t *testi
 		t.Errorf("the conclusion's title is %q, want it without its NULs", got)
 	}
 }
+
+// What a Preface or an Index holds is matter, and what a chapter holds is its
+// sections, so a Chapter 1 before Part I is a chapter and its sections are not.
+// An entry placed last that opens on the book's first page is front matter. A
+// flat outline that lists 1.1 beside 1. nests it, so 1. spans its sections.
+func TestNoChapterSitsInsideMatterOrInsideAnotherChapter(t *testing.T) {
+	page := func(n int) *int { return &n }
+	kinds := func(sections []store.Section) string {
+		var out []string
+		for _, s := range sections {
+			out = append(out, s.Kind)
+		}
+		return strings.Join(out, " ")
+	}
+	parted := Profile{Pages: 300, Outline: []OutlineEntry{
+		{Level: 1, Title: "Preface", Page: page(5)},
+		{Level: 2, Title: "How to Contact Us", Page: page(6)},
+		{Level: 1, Title: "Chapter 1. Why Widgets", Page: page(10)},
+		{Level: 2, Title: "Widgets Today", Page: page(11)},
+		{Level: 1, Title: "Part I", Page: page(20)},
+		{Level: 2, Title: "2. Gears", Page: page(21)},
+		{Level: 1, Title: "Part II", Page: page(100)},
+		{Level: 2, Title: "3. Springs", Page: page(101)},
+		{Level: 1, Title: "Part III", Page: page(200)},
+		{Level: 2, Title: "4. Levers", Page: page(201)},
+		{Level: 1, Title: "Index", Page: page(290)},
+		{Level: 2, Title: "A", Page: page(290)},
+		{Level: 1, Title: "www.example.com", Page: page(1)},
+	}}
+	want := "front-matter front-matter chapter section part chapter part chapter part chapter back-matter back-matter front-matter"
+	if got := kinds(Outline(parted, nil, "", "v")); got != want {
+		t.Errorf("the parted book's sections are %s, want %s", got, want)
+	}
+
+	flat := Profile{Pages: 100, Outline: []OutlineEntry{
+		{Level: 1, Title: "1. Basics", Page: page(5)},
+		{Level: 1, Title: "1.1 Terms", Page: page(6)},
+		{Level: 1, Title: "1.2 Tools", Page: page(8)},
+		{Level: 1, Title: "2. Practice", Page: page(30)},
+		{Level: 1, Title: "2.1 Drills", Page: page(31)},
+		{Level: 1, Title: "3. Mastery", Page: page(60)},
+	}}
+	sections := Outline(flat, nil, "", "v")
+	if got, want := kinds(sections), "chapter section section chapter section chapter"; got != want {
+		t.Errorf("the flat book's sections are %s, want %s", got, want)
+	}
+	if got := sections[0].PDFPageEnd; got != 29 {
+		t.Errorf("1. Basics ends on page %d, want 29, where 2. Practice begins", got)
+	}
+}

@@ -1003,15 +1003,23 @@ The service writes the book's sections in the write that reports the profile, on
 
 - **An outline is usable** with 3 or more entries on 3 or more pages, spanning at least half the
   book.
+- **A flat outline is nested by its numbering.** Where the outline lists `1.1` at the level of
+  `1.`, the rule moves `1.1` one level below it, so `1.` spans its sections.
 - **The chapter level is the shallowest usable one.** A level whose entries are mostly `Part N`
-  is skipped. Above the chapter level, an entry is a part where its title names one or it holds
-  chapters, and otherwise a chapter, such as an Introduction before Part I. A deeper entry is a
-  section of its chapter.
-- **Front and back matter keep their kind and are no chapter.** Contents, a preface, an appendix,
-  an index or a bibliography is found by its title. A matter word that opens a longer title
-  marks matter only before a tail such as `of` or a colon, so `Index of Notation` is back matter
-  and `Index Structures` is a chapter. An entry on PDF page 1 whose title names the book, as its
-  file's name or its PDF's title spells it, is front matter too, as a title page is.
+  is skipped. Above the chapter level, an entry is a part where its title names one, or where it
+  holds chapters and opens on a roman numeral or spans half the book. Any other entry there is a
+  chapter, such as a Chapter 1 or an Introduction before Part I. Whatever a chapter holds is its
+  sections, so no chapter sits inside another.
+- **Front and back matter keep their kind and are no chapter, and neither does what they hold.**
+  Contents, a preface, an appendix, an index or a bibliography is found by its title. A matter
+  word that opens a longer title marks matter only before a tail such as `of` or a colon, so
+  `Index of Notation` is back matter and `Index Structures` is a chapter. An entry on PDF page 1
+  whose title names the book, as its file's name or its PDF's title spells it, is front matter
+  too, as a title page is. The rule reads an entry naming the book as front matter wherever most
+  of what it holds is matter. It also reads a watermark's entry as front matter: placed after the
+  outline's others, it opens before all of them. An entry inside matter takes its kind, such as a
+  preface's `How to Contact Us` or an index's letters, unless the matter spans half the book and
+  so wraps it.
 - **A section ends where the next entry at its level or above begins.** A printed page comes from
   the page's label, else from the book's offset, else stays empty. A book whose labels nearly all
   restate their PDF pages, at `identityShare` in `sections/outline.go`, reads none of its labels,

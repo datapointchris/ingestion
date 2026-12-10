@@ -1,6 +1,7 @@
 package sections
 
 import (
+	"html"
 	"regexp"
 	"slices"
 	"strconv"
@@ -14,7 +15,7 @@ import (
 const (
 	// RuleVersion names the outline rule and the offset, so a changed rule
 	// writes its sections beside the old.
-	RuleVersion = "2"
+	RuleVersion = "3"
 	// WholeFilePages is the page count under which a PDF with no usable
 	// outline takes one section over the whole file. A longer one gets no
 	// sections from the outline rule.
@@ -50,15 +51,18 @@ const (
 var (
 	// partTitle is a title such as Part I, Part 2 or Part One.
 	partTitle = regexp.MustCompile(`^part\s+([ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten|[a-z])\b`)
+	// romanTitle is a lowercased title that opens on a roman numeral, as II
+	// Statistical Inference does.
+	romanTitle = regexp.MustCompile(`^[ivxlcdm]+[.:)]?\s+\S`)
 	// frontMatter and backMatter are the titles of the entries that are no
 	// chapter, as a book's front and back matter name them.
 	frontMatter = matterTitle(
 		`front cover|title page|half[- ]title|copyright page|cover page|(?:brief|detailed|short) contents|table of contents|`+
 			`contents at a glance|list of (?:figures|tables|illustrations|listings|examples|abbreviations|symbols)|`+
-			`about (?:this|the) book|about the (?:authors?|editors?|cover|technical reviewers?)|front ?matter|`+
+			`about (?:this|the) book|about the (?:authors?|editors?|cover|code|technical reviewers?)|front ?matter|content list|`+
 			`how to (?:use|read) this book|who should read this book|conventions used|dear reader|also by|other books`,
 		`cover|copyright|dedication|epigraph|contents|foreword|preface|prologue|acknowledge?ments?|praise|endorsements|conventions|welcome`,
-		`title`)
+		`title|about`)
 	backMatter = matterTitle(
 		`subject index|author index|appendix(?:es)?|appendices|further reading|back cover|back ?matter|about the (?:authors?|editors?)`,
 		`index|bibliography|references|glossary|afterword|epilogue|colophon|(?:end)?notes|credits|permissions|answers|solutions`,
@@ -67,6 +71,9 @@ var (
 	pageNumber = regexp.MustCompile(`^\d{1,4}$`)
 	// leadingNumber is the numbering before a title, such as 1. or A.
 	leadingNumber = regexp.MustCompile(`^([0-9]+|[ivxlc]+|[a-z])[.:)]\s+`)
+	// dottedNumber is the number that opens a lowercased title after any
+	// chapter word, such as 2 in 2. Joins and 2.3 in 2.3 Hash Joins.
+	dottedNumber = regexp.MustCompile(`^(?:chapter\s+)?(\d+(?:\.\d+)*)(?:[.:)]|\s|$)`)
 )
 
 // matterTail is what may follow a matter word in a matter title: nothing,
@@ -139,14 +146,31 @@ type Book struct {
 // version: one row per entry, each with its kind as kindOf decides it, and
 // nil where no level of them makes a usable outline of book. An entry on PDF
 // page 1 whose title names the book is front matter, as a cover or title page
-// is.
+// is, and so is one naming the book that holds mostly matter. So is an entry
+// that opens before every entry above it in the outline, as a watermark's or
+// a blank page's entry placed last does.
 func FromEntries(entries []Entry, book Book, producer, version string) []store.Section {
 	es := make([]entry, len(entries))
+	earliest := 0
 	for i, e := range entries {
-		// A PDF writer may pad an outline title with NULs, which hide a matter word and which no text column holds.
-		e.Title = strings.ReplaceAll(e.Title, "\x00", "")
+		// A PDF writer may pad an outline title with NULs, which hide a matter word and which no text column holds,
+		// or write an entity such as &#160; for a space.
+		e.Title = html.UnescapeString(strings.ReplaceAll(e.Title, "\x00", ""))
 		es[i] = entry{level: e.Level, title: e.Title, page: e.Page, placedBy: e.PlacedBy, matter: matterOf(e, book.Titles)}
+		if i > 0 && e.Page < earliest && es[i].matter == "" {
+			es[i].matter = store.SectionFrontMatter
+		}
+		if i == 0 || e.Page < earliest {
+			earliest = e.Page
+		}
 	}
+	nestByNumber(es)
+	for i := range es {
+		if es[i].matter == "" && holdsMostlyMatter(es, i) && slices.ContainsFunc(book.Titles, func(t string) bool { return namesBook(es[i].title, t) }) {
+			es[i].matter = store.SectionFrontMatter
+		}
+	}
+	inheritMatter(es, book.Pages)
 	level, usable := chapterLevel(es, book.Pages)
 	if !usable {
 		return nil
@@ -159,8 +183,14 @@ func FromEntries(entries []Entry, book Book, producer, version string) []store.S
 			parents = parents[:len(parents)-1]
 		}
 		s := store.Section{
-			Producer: producer, ProducerVersion: version, N: i + 1, Level: e.level, Kind: kindOf(es, i, level),
+			Producer: producer, ProducerVersion: version, N: i + 1, Level: e.level, Kind: kindOf(es, i, level, book.Pages),
 			PDFPageStart: e.page, PDFPageEnd: endOf(es, i, book.Pages), StartPlacedBy: e.placedBy,
+		}
+		// Whatever a chapter holds is its sections, so no chapter sits inside another.
+		if len(parents) > 0 {
+			if above := out[parents[len(parents)-1]].Kind; above == store.SectionChapter || above == store.SectionSection {
+				s.Kind = store.SectionSection
+			}
 		}
 		if title := strings.TrimSpace(e.title); title != "" {
 			s.Title = &title
@@ -251,6 +281,67 @@ func normalized(title string) string {
 	return leadingNumber.ReplaceAllString(t, "")
 }
 
+// nestByNumber puts each entry whose number extends an earlier entry's, at
+// its level or above, one level below that entry, as a flat outline lists 1.1
+// beside 1. An outline that already nests it keeps its own level.
+func nestByNumber(es []entry) {
+	levels := map[string]int{}
+	for i := range es {
+		m := dottedNumber.FindStringSubmatch(strings.ToLower(strings.TrimSpace(es[i].title)))
+		if m == nil {
+			continue
+		}
+		for cut := strings.LastIndexByte(m[1], '.'); cut > 0; cut = strings.LastIndexByte(m[1][:cut], '.') {
+			if above, ok := levels[m[1][:cut]]; ok {
+				if es[i].level <= above {
+					es[i].level = above + 1
+				}
+				break
+			}
+		}
+		levels[m[1]] = es[i].level
+	}
+}
+
+// inheritMatter gives each entry with no matter of its own its parent's front
+// or back matter, so an Index's letters and a Preface's How to Contact Us are
+// no chapters. Matter spanning minSpan of the book or more wraps the book, as
+// an entry naming the book does, and passes on nothing.
+func inheritMatter(es []entry, pages int) {
+	var parents []int
+	for i := range es {
+		for len(parents) > 0 && es[parents[len(parents)-1]].level >= es[i].level {
+			parents = parents[:len(parents)-1]
+		}
+		if len(parents) > 0 && es[i].matter == "" {
+			p := parents[len(parents)-1]
+			if es[p].matter != "" && float64(endOf(es, p, pages)-es[p].page+1) < minSpan*float64(pages) {
+				es[i].matter = es[p].matter
+			}
+		}
+		parents = append(parents, i)
+	}
+}
+
+// holdsMostlyMatter says whether most of the entries one level below
+// entries[i] are front or back matter, as an entry naming the book that
+// groups its copyright and contents holds.
+func holdsMostlyMatter(entries []entry, i int) bool {
+	held, matter := 0, 0
+	for _, next := range entries[i+1:] {
+		if next.level <= entries[i].level {
+			break
+		}
+		if next.level == entries[i].level+1 {
+			held++
+			if next.matter != "" {
+				matter++
+			}
+		}
+	}
+	return matter*2 > held
+}
+
 // chapterLevel is the shallowest level whose body entries make a usable
 // outline, skipping a level whose body entries are mostly parts. It is false
 // where no level does.
@@ -297,22 +388,28 @@ func usable(body []entry, pages int) bool {
 	return len(distinct) >= minPages && float64(last-first+1) >= minSpan*float64(pages)
 }
 
-// kindOf is entries[i]'s kind where the chapter level is level: a section
-// below it, front or back matter by title at or above it, and a chapter at
-// it. Above it, an entry is a part where its title names one or it holds an
-// entry at the chapter level, and otherwise a chapter, such as an
-// Introduction before Part I.
-func kindOf(entries []entry, i, level int) string {
+// kindOf is entries[i]'s kind where the chapter level is level in a book of
+// pages: a section below it, front or back matter by title at or above it,
+// and a chapter at it. Above it, an entry is a part where its title names
+// one, or where it holds an entry at the chapter level and opens on a roman
+// numeral or wraps minSpan of the book. Any other entry above it is a
+// chapter, such as a Chapter 1 or an Introduction before Part I.
+func kindOf(entries []entry, i, level, pages int) string {
 	e := entries[i]
 	switch {
 	case e.level > level:
 		return store.SectionSection
 	case e.matter != "":
 		return e.matter
-	case e.level == level || !partTitle.MatchString(normalized(e.title)) && !holds(entries, i, level):
+	case e.level == level:
 		return store.SectionChapter
-	default:
+	case partTitle.MatchString(normalized(e.title)):
 		return store.SectionPart
+	case holds(entries, i, level) && (romanTitle.MatchString(strings.ToLower(strings.TrimSpace(e.title))) ||
+		float64(endOf(entries, i, pages)-e.page+1) >= minSpan*float64(pages)):
+		return store.SectionPart
+	default:
+		return store.SectionChapter
 	}
 }
 
