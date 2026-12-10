@@ -107,8 +107,9 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 	if err != nil || !strings.Contains(out, "lens fleet v"+fleet.Lens.Version) || !strings.Contains(out, "suggestion "+strconv.Quote(sentence)) {
 		t.Errorf("items show printed %q, %v, want the lens and the suggestion quoted", out, err)
 	}
-	if s := shown.Suggestion; s == nil || s.Sentence != sentence || text(s.Summary) != "A post about setup scripts." || text(s.Lens) != "fleet "+fleet.Lens.Version {
-		t.Errorf("the save's suggestion is %s, want the sentence and its summary under the fleet lens", jsonOf(s))
+	if s := shown.Suggestion; s == nil || s.Sentence != sentence || text(s.Summary) != "A post about setup scripts." || text(s.Lens) != "fleet "+fleet.Lens.Version ||
+		text(s.Note) != note {
+		t.Errorf("the save's suggestion is %s, want the sentence and its summary under the fleet lens, beside the note it answered", jsonOf(s))
 	}
 	raw, err := runCLI(t, "items", "show", "reddit/t3_bb2", "--json", "--config", p.config)
 	if err != nil {

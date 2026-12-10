@@ -231,9 +231,10 @@ func TestTheCardsNumbersAreTheItemsOwn(t *testing.T) {
 	}
 }
 
-// A person filters the tab to one row, then rates it and decides on it. The decision keeps the
-// rating, and the card as the tab showed it: the sort and grouping in force, the item's rank under
-// the sort, its place among the rows that the filter left, and the critique's verdict beside it.
+// A person filters the tab to one row, then rates it and sends it to the fleet with a note. The
+// decision keeps the rating, the note for the fleet, and the card as the tab showed it: the sort
+// and grouping in force, the item's rank under the sort, its place among the rows that the filter
+// left, and the critique's verdict beside it.
 func TestAPlacementFromAFilteredTabKeepsTheCardAsTheTabShowedIt(t *testing.T) {
 	service := &fakeService{answer: deck()}
 	b := readBoard(t, service)
@@ -252,12 +253,17 @@ func TestAPlacementFromAFilteredTabKeepsTheCardAsTheTabShowedIt(t *testing.T) {
 	runKey(m, letter('4'))
 	m.Update(tea.PasteMsg{Content: "clear and worth the hour"})
 	runKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.Update(tea.PasteMsg{Content: "what would this change for retries?"})
+	runKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if len(service.placed) != 1 {
 		t.Fatalf("%s 4 sent %d placements, want one", suggestion, len(service.placed))
 	}
 	body := service.placed[0]
 	if r := body.Rating; r == nil || r.Score != 4 || r.Reason != "clear and worth the hour" {
 		t.Errorf("%s 4 sent the rating %+v, want 4 with the reason typed", suggestion, r)
+	}
+	if body.Note == nil || *body.Note != "what would this change for retries?" {
+		t.Errorf("%s 4 sent the note %v, want the note for the fleet typed after the rating", suggestion, body.Note)
 	}
 	p := body.Presented
 	if body.Choice != route.ChoiceSuggestion || body.Destination != "" || p == nil || p.Sort != store.SortCritique || p.Grouping != store.GroupByConnector || p.Rank != 1 || p.Position != 1 || p.Shown != 1 ||

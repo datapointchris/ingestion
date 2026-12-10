@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/datapointchris/gotermboard"
 
+	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 )
@@ -40,6 +41,8 @@ type ChoiceKeys struct {
 	playlists     *gotermboard.Source[[]Playlist]
 	wantPlaylists atomic.Bool
 	playlistsErr  atomic.Pointer[error]
+	// fleetNotes holds each fleet note that esc closed or whose placement failed.
+	fleetNotes noteDrafts
 }
 
 // NewChoiceKeys declares the playlists' read, reading nothing yet. Where outside.HandOver is nil,
@@ -96,15 +99,42 @@ func ChoiceIn(choices []server.ReviewChoice, name string) (server.ReviewChoice, 
 
 // Pick places the item under key by choice through place, which sends body with the choice named,
 // the rating that AskRating asks first, and a watch's playlist. A watch then asks which playlist,
-// offering watchDefault.
+// offering watchDefault. A choice on the fleet side then asks for a note for the fleet, which the
+// model read answers and the item's fleet inbox row carries.
 func (k *ChoiceKeys) Pick(m *gotermboard.Model, key string, choice server.ReviewChoice, watchDefault *string, body server.PlaceRequest,
 	place func(body server.PlaceRequest, landed chan<- bool) tea.Cmd,
 ) tea.Cmd {
 	return AskRating(m, key, shownName(choice.Choice), func(rating *server.Rating) tea.Cmd {
 		body.Rating = rating
-		return k.pick(m, key, choice, watchDefault, body, place)
+		if !onFleetSide(choice.Side) || body.Note != nil {
+			return k.pick(m, key, choice, watchDefault, body, place)
+		}
+		askNote(m, &k.fleetNotes, key, "note for the fleet on "+Outsider(key)+": the ideas and questions to follow up, or enter for none:",
+			ChoiceBindings[choice.Choice].Key, func(note string) tea.Cmd {
+				if note != "" {
+					body.Note = &note
+				}
+				return k.pick(m, key, choice, watchDefault, body, place)
+			})
+		return nil
 	})
 }
+
+// Placed drops the fleet note's draft on key once its placement lands, and says on a failure that
+// the fleet's key opens on the note typed.
+func (k *ChoiceKeys) Placed(key string, err error) error {
+	if err == nil {
+		k.fleetNotes.keep(key, "")
+		return nil
+	}
+	if k.fleetNotes.draft(key) != "" {
+		return fmt.Errorf("%w; %s opens on the fleet note you typed", err, ChoiceBindings[route.ChoiceSuggestion].Key)
+	}
+	return err
+}
+
+// onFleetSide says whether side names the fleet side, where a placement's note goes to the fleet.
+func onFleetSide(side *string) bool { return side != nil && *side == connectors.SideFleet }
 
 // pick places the rated item. A choice that runs here hands the terminal to psyche relate on this
 // machine once the placement lands, and relates nothing where it does not.

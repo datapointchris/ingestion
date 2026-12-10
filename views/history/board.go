@@ -162,6 +162,10 @@ func (b *Board) Groupings() []string {
 // TwoLines is gotermboard.TwoLineBoard's: each row's key and who decided sit dim under it.
 func (b *Board) TwoLines() bool { return true }
 
+// Look is gotermboard.LookBoard's: a question and what a key said draw in the bordered footer
+// panel, as they do on the review tab.
+func (*Board) Look(int) gotermboard.Look { return gotermboard.Look{FooterPanel: true} }
+
 // ReadAll reads the choices, then the items under the filter in force, for a frame printed once
 // or a snapshot. It answers why the items were not read, so a printed frame of items never read fails as `ingestion
 // items list` does.
