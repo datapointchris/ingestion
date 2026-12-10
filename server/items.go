@@ -152,8 +152,8 @@ type SuggestionView struct {
 	// Summary is the same read's summary, and nil where it answered a
 	// suggestion alone.
 	Summary *string `json:"summary"`
-	// Note is the owner's note that the read answered, from the newest read
-	// decision, and nil where it answered a model's draft or no note.
+	// Note is the owner's note that the read answered, matched by the read's
+	// note_digest, and nil where it answered a model's draft or no note.
 	Note          *string                 `json:"note"`
 	Title         *string                 `json:"title"`
 	URL           *string                 `json:"url"`

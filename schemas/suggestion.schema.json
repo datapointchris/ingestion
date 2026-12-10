@@ -15,7 +15,7 @@
     },
     "sentence": {"description": "The suggestion, one sentence.", "type": "string", "minLength": 1},
     "summary": {"description": "What the item says, from the model read that wrote the sentence, and null where that read answered a suggestion alone. It is optional, so a suggestion a reader kept before the field existed stays valid.", "type": ["string", "null"]},
-    "note": {"description": "The owner's note that the read answered: the ideas and questions for the fleet, from the newest read decision on the item. It is null where the read answered a model's draft or no note. It is optional, so a suggestion a reader kept before the field existed stays valid.", "type": ["string", "null"]},
+    "note": {"description": "The owner's note that the read answered: the ideas and questions for the fleet. It comes from the newest read decision whose note hashes to the read's note_digest. It is null where the read answered a model's draft or no note. It is optional, so a suggestion a reader kept before the field existed stays valid.", "type": ["string", "null"]},
     "title": {"description": "The source's title.", "type": ["string", "null"]},
     "url": {"description": "The source's canonical URL.", "type": ["string", "null"]},
     "zone": {"description": "Who wrote the source: outside or owner.", "enum": ["outside", "owner"]},

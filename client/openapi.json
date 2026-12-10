@@ -4818,7 +4818,7 @@
                 "type": "null"
               }
             ],
-            "description": "Note is the owner's note that the read answered, from the newest read\ndecision, and nil where it answered a model's draft or no note."
+            "description": "Note is the owner's note that the read answered, matched by the read's\nnote_digest, and nil where it answered a model's draft or no note."
           },
           "title": {
             "anyOf": [
