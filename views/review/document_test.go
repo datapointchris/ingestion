@@ -10,10 +10,31 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
 
+	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 )
+
+// A critique's section draws its own headings and code as markdown, nested under the section's
+// heading, where the prompt asks for code and tables.
+func TestACritiqueSectionDrawsItsMarkdown(t *testing.T) {
+	it := item{critique: &critique.Answer{Recommendation: "READ", Score: 8, Category: "technical", Sections: []critique.Section{{
+		Heading: "The Actual Lesson",
+		Text:    "### 1. A session is a log\n\nEach step records its intent.\n\n```ts\nconst key = `${id}/${seq}`;\n```",
+	}}}}
+
+	got := drawnFrom(t, critiqueSection(it))
+	if want := []string{"The critique: READ, 8 of 10", "The Actual Lesson", "1. A session is a log"}; !slices.Equal(got.headings, want) {
+		t.Errorf("the critique draws headings %q, want %q", got.headings, want)
+	}
+	if want := [][2]string{{"ts", "const key = `${id}/${seq}`;"}}; !slices.Equal(got.fences, want) {
+		t.Errorf("the critique draws fences %q, want %q", got.fences, want)
+	}
+	if section := critiqueSection(it); !strings.Contains(section, "\n#### 1. A session is a log\n") {
+		t.Errorf("the section's own heading is not nested at level 4 in:\n%s", section)
+	}
+}
 
 // drawnBlocks is what source draws as under GFM, as gotermboard parses it: each heading's words,
 // each fenced block's info and code, each list's item count, and each code span's words outside a

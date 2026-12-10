@@ -26,7 +26,8 @@ import (
 // then the parse's text, each unit opened by its number and drawn as its extractor labels it. A
 // video's or a recording's transcript shows only once t opens it. Every value that an item
 // carries is drawn literally, so markdown in a stranger's text reads as typed. A code block of a
-// web page is the one exception, held whole in a fence that it cannot close.
+// web page is held whole in a fence that it cannot close, and the critique's sections draw as
+// markdown.
 func (b *Board) document(key string) string {
 	it, ok := b.queue.Value().item(key)
 	if !ok {
@@ -108,9 +109,10 @@ func heldSection(it item) string {
 }
 
 // critiqueSection is the critique: its recommendation and score, its category, its reason and
-// tags, then each of its category's sections under its heading. A model wrote it over a
-// stranger's text, so every field is drawn literally. Until it lands, the section says how it
-// stands.
+// tags, then each of its category's sections under its heading. Each section's text draws as the
+// markdown that its prompt asks for, with its headings nested under the section's. The critique
+// reads only text that the scan judge cleared, and the board shows a link's destination beside
+// its label. Every other field is drawn literally. Until it lands, the section says how it stands.
 func critiqueSection(it item) string {
 	switch {
 	case it.critiqueFault != "":
@@ -129,9 +131,19 @@ func critiqueSection(it item) string {
 	fmt.Fprintf(&d, "- **reason** %s\n", literalLine(c.Reason))
 	fmt.Fprintf(&d, "- **tags** %s\n", literalLine(strings.Join(c.Tags, ", ")))
 	for _, s := range c.Sections {
-		fmt.Fprintf(&d, "\n### %s\n\n%s\n", literalLine(s.Heading), literalBlock(s.Text))
+		fmt.Fprintf(&d, "\n### %s\n\n%s\n", literalLine(s.Heading), critiqueText(s.Text))
 	}
 	return d.String()
+}
+
+// critiqueText is a critique section's markdown with every terminal control taken out and its
+// headings nested below the section's own.
+func critiqueText(text string) string {
+	text = strings.TrimSpace(terminalcontrol.Strip(text))
+	if text == "" {
+		return "(empty)"
+	}
+	return markdown.NestHeadings(text, 4)
 }
 
 // commentsSection is what a model read in the item's top comments, once the read is done. A model
