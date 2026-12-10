@@ -1,4 +1,4 @@
-# forge-toolchain: 62
+# forge-toolchain: 65
 name: CI
 
 on:
@@ -114,7 +114,9 @@ jobs:
           # working-directory, so this needs the component path.
           go-version-file: "./go.mod"
           cache: true
-          cache-dependency-path: "./go.sum"
+          cache-dependency-path: |
+            ./go.sum
+            client/go.sum
 
       # The go on PATH, which this job's tests or its Go hooks call. Each
       # job that needs Go installs it here.
@@ -124,7 +126,7 @@ jobs:
           # Action inputs resolve from the workspace root, not the job's
           # working-directory, so this needs the component path.
           go-version-file: "client/go.mod"
-          cache: true
+          cache: false
           cache-dependency-path: "client/go.sum"
 
       # The docker block's compose hooks call `docker compose`. The image a
@@ -506,12 +508,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-json5
-
-      - name: pre-commit run youtube-door
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash "$RUNNER_TEMP/run-hook" youtube-door
 
       - name: pre-commit run markdownlint
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
