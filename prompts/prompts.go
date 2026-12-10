@@ -34,6 +34,7 @@ import (
 //go:embed comments/prompt.tmpl comments/answer.schema.json
 //go:embed critique/prompt.tmpl critique/answer.schema.json
 //go:embed scan-judge/prompt.tmpl scan-judge/answer.schema.json
+//go:embed chapter-descriptions/prompt.tmpl chapter-descriptions/answer.schema.json
 var files embed.FS
 
 // Prompt is one stage's prompt and answer schema at one version.
@@ -63,6 +64,10 @@ var Quality = load("quality", "1", nil)
 
 // Contents is the contents stage's prompt.
 var Contents = load("contents", "1", nil)
+
+// ChapterDescriptions is the chapter descriptions stage's prompt, which
+// describes each chapter of a book in one sentence.
+var ChapterDescriptions = load("chapter-descriptions", "1", nil)
 
 // Topics is the topics stage's prompt, which splits a memo's transcript into
 // its topics.

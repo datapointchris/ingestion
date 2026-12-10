@@ -99,6 +99,49 @@
         ],
         "description": "ChapterInBook is where a book's chapter sits in its destination: the destination's id for its book's record, from the book's settled delivery, and the chapter's pages in the book, from the newest sections that name it."
       },
+      "ChapterOutline": {
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "pdf_page_start": {
+            "type": "integer"
+          },
+          "pdf_page_end": {
+            "type": "integer"
+          },
+          "headings": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "number",
+          "key",
+          "title",
+          "pdf_page_start",
+          "pdf_page_end",
+          "headings"
+        ],
+        "description": "ChapterOutline is one chapter of a book as the book's newest sections hold it: the number that its item's key ends in, its title, its PDF pages, and the title of each section that it holds, in order."
+      },
       "ClaimAnswer": {
         "properties": {
           "tasks": {
@@ -899,6 +942,27 @@
               }
             ]
           },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Description is a book's chapter's, from its book's chapter-descriptions\nanswer, and DescriptionDeliveredTS when the destination's record took\nit. Each is null until then, and for every other item."
+          },
+          "description_delivered_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unclaimed_capability": {
             "anyOf": [
               {
@@ -920,6 +984,8 @@
           "attempts",
           "last_error",
           "playlist",
+          "description",
+          "description_delivered_ts",
           "unclaimed_capability"
         ],
         "description": "DeliveryView is one delivery to one destination."
@@ -2189,6 +2255,20 @@
           "chapter": {
             "$ref": "#/components/schemas/ChapterInBook",
             "description": "Chapter is a deliver task's of a book's chapter, kept the same way:\nthe destination's id for its book's record, and where the chapter\nsits in the book. Every other task carries none."
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ChapterOutline"
+            },
+            "type": "array",
+            "description": "Chapters is a chapter-descriptions task's: each chapter of the book as\nits newest sections held it when claimed, which the prompt quotes and\nthe answer names by number. Every other task carries none."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description and DestinationID are a deliver-description task's: the\ndescription that its delivery keeps, and the destination's id for the\nrecord that the delivery settled on, which takes it. Every other task\ncarries neither."
+          },
+          "destination_id": {
+            "type": "string"
           },
           "destination": {
             "anyOf": [

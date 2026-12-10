@@ -54,6 +54,11 @@ type Registration struct {
 	// person's sort picked, which each attempt sends as the delivery first
 	// kept it. Only a sort places an item on its destination.
 	Playlist bool
+	// Describes says the deliverer writes a chapter's description onto the
+	// record that its delivery settled on, so its Open answers a Describer
+	// too. Each write runs as its own task once the description and the
+	// delivery are both settled.
+	Describes bool
 	// Open is the deliverer that writes to the app at api through client,
 	// which carries the service client's token.
 	Open func(api string, client *http.Client) Deliverer
@@ -71,7 +76,7 @@ func Register(r Registration) {
 
 // Writes is what r writes, as connectors.RegisterDeliverer records it.
 func (r Registration) Writes() connectors.Writes {
-	return connectors.Writes{Takes: r.Takes, FilePath: r.FilePath, Chapters: r.Chapters, Playlist: r.Playlist}
+	return connectors.Writes{Takes: r.Takes, FilePath: r.FilePath, Chapters: r.Chapters, Playlist: r.Playlist, Describes: r.Describes}
 }
 
 // Lookup is the deliverer registered as name, and false where none is.
@@ -148,6 +153,63 @@ type Deliverer interface {
 	// destination that fails, times out or answers in part leaves the
 	// delivery pending.
 	Deliver(ctx context.Context, item Item) Outcome
+}
+
+// Description is a chapter's description, written onto the destination's
+// record that the chapter's delivery settled on.
+type Description struct {
+	// Key is the chapter's key, which the destination keeps as its record's
+	// source key.
+	Key string
+	// DestinationID is the destination's id for that record.
+	DestinationID string
+	// Text is the description, as the delivery keeps it.
+	Text string
+}
+
+// Describer writes a chapter's description onto a record it delivered.
+type Describer interface {
+	// Describe sets the record's description where it holds none, and
+	// leaves one that it holds, which a person may have written. It answers
+	// delivered once the record holds a description, and pending or
+	// permanent as Deliver does otherwise.
+	Describe(ctx context.Context, d Description) Outcome
+}
+
+// DescriptionHandler is the worker handler that runs the deliver-description
+// tasks of the deliverer registered as name through d.
+func DescriptionHandler(name string, d Describer) worker.Handler {
+	return descriptionHandler{name: name, describer: d}
+}
+
+type descriptionHandler struct {
+	name      string
+	describer Describer
+}
+
+func (h descriptionHandler) Capability() string { return store.DeliverDescriptionCapability(h.name) }
+
+// Run writes the task's description and reports how the write ended. A
+// record that holds a description ends the task done, and serve stamps the
+// delivery in that write. A pending write tries again with backoff, or fails
+// the task where the destination refused the request itself.
+func (h descriptionHandler) Run(ctx context.Context, task worker.Task) worker.Result {
+	if task.ItemKey == nil || task.DestinationID == nil || task.Description == nil {
+		reason := "a deliver-description task names its item, the record its delivery settled on and the description"
+		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+	}
+	o := h.describer.Describe(itemflow.Join(ctx, task.FlowID, *task.ItemKey), Description{
+		Key: *task.ItemKey, DestinationID: *task.DestinationID, Text: *task.Description,
+	})
+	switch {
+	case o.Outcome == store.DeliveryDelivered:
+		return worker.Result{Outcome: server.OutcomeDone}
+	case o.Permanent:
+		return worker.Result{Outcome: server.OutcomeFailed, Error: o.Error}
+	case o.RetryAfter > 0:
+		return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: o.RetryAfter, Wait: true}
+	}
+	return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: backoff(task.Attempts)}
 }
 
 // A pending delivery's task tries again retryFirst after its first attempt,

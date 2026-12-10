@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/accuracy"
+	"github.com/datapointchris/ingestion/chapterdescriptions"
 	"github.com/datapointchris/ingestion/comments"
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/contents"
@@ -147,14 +148,16 @@ func afterStageUnder(lander *landing.Lander, log *slog.Logger, noteFloor float64
 		store.StageParse: {extract.AfterParse(
 			[]server.AfterStage{scan.QueueAfterParse, sections.QueueAfterParse}, []server.AfterStage{extract.QueueDeferredParse},
 		)},
-		store.StageStructure: {sections.AfterStructure, contents.AfterStructure(log), sections.QueueDoclingParse},
-		store.StageContents:  {contents.AfterAnswer(log)},
-		store.StageScan:      {scanjudge.QueueAfterScan, qualitygate.QueueAfterScan, topics.QueueAfterScan},
-		store.StageScanJudge: {scanjudge.QueueAfterScan, qualitygate.QueueAfterScan, topics.QueueAfterScan},
-		store.StageTopics:    {topics.AfterAnswer(lander, log)},
-		store.StageQuality:   {qualitygate.DecideAfterAnswer, route.RedraftAfterAnswer},
-		store.StageNote:      {route.AfterDraft(noteFloor)},
-		store.StageDeliver:   {route.AfterDelivery},
+		store.StageStructure:           {sections.AfterStructure, contents.AfterStructure(log), sections.QueueDoclingParse},
+		store.StageContents:            {contents.AfterAnswer(log)},
+		store.StageScan:                {scanjudge.QueueAfterScan, qualitygate.QueueAfterScan, topics.QueueAfterScan},
+		store.StageScanJudge:           {scanjudge.QueueAfterScan, qualitygate.QueueAfterScan, topics.QueueAfterScan},
+		store.StageTopics:              {topics.AfterAnswer(lander, log)},
+		store.StageQuality:             {qualitygate.DecideAfterAnswer, route.RedraftAfterAnswer},
+		store.StageNote:                {route.AfterDraft(noteFloor)},
+		store.StageDeliver:             {route.AfterDelivery, chapterdescriptions.AfterDelivery},
+		store.StageChapterDescriptions: {chapterdescriptions.AfterAnswer(log)},
+		store.StageDeliverDescription:  {chapterdescriptions.AfterDescriptionWritten},
 	}
 	gates := route.AfterStage(log)
 	return func(ctx context.Context, tx *store.Tx, task store.Task) error {
@@ -172,16 +175,17 @@ func afterStageUnder(lander *landing.Lander, log *slog.Logger, noteFloor float64
 // delivery is not settled.
 func replayableStages(st *store.Store, extractors *extract.Registry) map[string]server.Replayable {
 	return map[string]server.Replayable{
-		store.StageParse:      extractors.Replayable(),
-		store.StageStructure:  sections.Replayable(),
-		store.StageContents:   contents.Replayable(st),
-		store.StageTopics:     topics.Replayable(st),
-		store.StageScan:       scan.Replayable(extractors),
-		store.StageScanJudge:  scanjudge.Replayable(st),
-		store.StageQuality:    qualitygate.Replayable(st),
-		store.StageQualityArm: qualitygate.ArmReplayable(st),
-		store.StageModelRead:  modelread.Replayable(st),
-		store.StageCritique:   critique.Replayable(st),
+		store.StageParse:               extractors.Replayable(),
+		store.StageStructure:           sections.Replayable(),
+		store.StageContents:            contents.Replayable(st),
+		store.StageTopics:              topics.Replayable(st),
+		store.StageScan:                scan.Replayable(extractors),
+		store.StageScanJudge:           scanjudge.Replayable(st),
+		store.StageQuality:             qualitygate.Replayable(st),
+		store.StageQualityArm:          qualitygate.ArmReplayable(st),
+		store.StageModelRead:           modelread.Replayable(st),
+		store.StageCritique:            critique.Replayable(st),
+		store.StageChapterDescriptions: chapterdescriptions.Replayable(st),
 		store.StageDeliver: {Queue: func(ctx context.Context, tx *store.Tx, item store.Item) (bool, error) {
 			return route.QueueDelivery(ctx, tx, item.Key)
 		}},

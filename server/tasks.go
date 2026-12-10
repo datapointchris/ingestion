@@ -116,6 +116,16 @@ type LeasedTask struct {
 	// the destination's id for its book's record, and where the chapter
 	// sits in the book. Every other task carries none.
 	Chapter *store.ChapterInBook `json:"chapter,omitempty"`
+	// Chapters is a chapter-descriptions task's: each chapter of the book as
+	// its newest sections held it when claimed, which the prompt quotes and
+	// the answer names by number. Every other task carries none.
+	Chapters []store.ChapterOutline `json:"chapters,omitempty"`
+	// Description and DestinationID are a deliver-description task's: the
+	// description that its delivery keeps, and the destination's id for the
+	// record that the delivery settled on, which takes it. Every other task
+	// carries neither.
+	Description   *string `json:"description,omitempty"`
+	DestinationID *string `json:"destination_id,omitempty"`
 	// Destination names where a deliver task writes its item, and is null
 	// for every other task.
 	Destination *string `json:"destination"`
@@ -570,7 +580,11 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 		if d := t.Delivery; d != nil {
 			leased.Title, leased.URL, leased.SourceTS, leased.Path, leased.Chapter = d.Title, d.URL, d.SourceTS, d.Path, d.Chapter()
 			leased.Playlist = d.Playlist
+			if t.Stage == store.StageDeliverDescription {
+				leased.Description, leased.DestinationID = d.Description, d.DestinationID
+			}
 		}
+		leased.Chapters = t.Chapters
 		if t.Read != nil {
 			leased.Lens = t.Read.Lens
 			if t.Stage == store.StageModelRead {

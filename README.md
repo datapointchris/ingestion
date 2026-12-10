@@ -86,6 +86,11 @@ effort = "medium"
 [model.comments]
 model = "haiku"
 effort = "medium"
+
+# What the description of a delivered book's chapters asks each run for.
+[model.chapter-descriptions]
+model = "haiku"
+effort = "medium"
 ```
 
 With no adapter named, ingestion still lands, parses, scans and routes every item by its rules.
@@ -178,7 +183,9 @@ client_id = "life-svc-ingestion"
 # with a web link by that link: a video as a video, and a page as an article. It
 # calls learning as a client that holds the scope learning.resources.write. It
 # writes a book by its file, so serve reads root too: the [serve.homes] root
-# that each book's path is below.
+# that each book's path is below. Each chapter of a book is created as part of
+# the book. Once a model describes the chapters, each description is written
+# onto its chapter, unless the chapter already holds one.
 [deliver.learning-resources]
 api = "https://learning.example.com"
 client_id = "learning-svc-ingestion"

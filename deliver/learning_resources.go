@@ -28,13 +28,14 @@ import (
 const LearningResources = route.LearningDeliverer
 
 // LearningResourcesScopes is what the learning client asks its token for: the
-// one create that the deliverer writes through.
+// create that the deliverer writes through, and the read and update of one
+// resource that a chapter's description is written through.
 var LearningResourcesScopes = []string{"learning.resources.write"}
 
 func init() {
 	Register(Registration{
 		Name: LearningResources, Scopes: LearningResourcesScopes, Takes: learningTakes, FilePath: isPDF, Chapters: true,
-		Open: NewLearningResources,
+		Describes: true, Open: NewLearningResources,
 	})
 }
 
@@ -261,6 +262,73 @@ func (l learningResources) Deliver(ctx context.Context, item Item) Outcome {
 		return pending(fmt.Sprintf("learning answered %d: %s", resp.StatusCode, quoted(raw)))
 	}
 	return permanent(fmt.Sprintf("learning answered %d, which the same request cannot mend: %s", resp.StatusCode, quoted(raw)))
+}
+
+// learningDescribed is the part of learning's resource that a description's
+// write reads.
+type learningDescribed struct {
+	Description *string `json:"description"`
+}
+
+// Describe sets the description on learning's resource that d names, where
+// that resource holds none. It reads the resource first, so a description
+// that a person wrote stays. learning answers 404 for a resource it no longer
+// holds, such as one a person deleted, which the same request cannot mend. A
+// 5xx, 408 or 429 leaves the write pending to try again.
+func (l learningResources) Describe(ctx context.Context, d Description) Outcome {
+	if _, err := strconv.ParseInt(d.DestinationID, 10, 64); err != nil {
+		return permanent(fmt.Sprintf("learning names its resources by number, not %q", d.DestinationID))
+	}
+	ctx, cancel := context.WithTimeout(ctx, learningTimeout)
+	defer cancel()
+	resource := l.create + "/" + d.DestinationID
+	raw, o, ok := l.send(ctx, http.MethodGet, resource, nil)
+	if !ok {
+		return o
+	}
+	var held learningDescribed
+	if err := json.Unmarshal(raw, &held); err != nil {
+		return pending(fmt.Sprintf("learning's resource %s did not read as one: %s", d.DestinationID, quoted(raw)))
+	}
+	if held.Description == nil || strings.TrimSpace(*held.Description) == "" {
+		body, err := json.Marshal(map[string]string{"description": d.Text})
+		if err != nil {
+			return permanent(err.Error())
+		}
+		if _, o, ok := l.send(ctx, http.MethodPut, resource, body); !ok {
+			return o
+		}
+	}
+	return Outcome{Outcome: store.DeliveryDelivered, DestinationID: &d.DestinationID}
+}
+
+// send sends one request with body to url, and answers learning's 200 body
+// and true, or how a write of a description stands and false on any other
+// answer.
+func (l learningResources) send(ctx context.Context, method, url string, body []byte) ([]byte, Outcome, bool) {
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, permanent(err.Error()), false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := l.client.Do(req)
+	if err != nil {
+		return nil, pending(fmt.Sprintf("the %s could not reach learning: %v", method, err)), false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	switch {
+	case err != nil:
+		return nil, pending(fmt.Sprintf("learning's %d answer to the %s broke off: %v", resp.StatusCode, method, err)), false
+	case resp.StatusCode == http.StatusOK:
+		return raw, Outcome{}, true
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, permanent(fmt.Sprintf("learning holds no resource at %s: %s", url, quoted(raw))), false
+	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests:
+		return nil, pending(fmt.Sprintf("learning answered the %s %d: %s", method, resp.StatusCode, quoted(raw))), false
+	}
+	return nil, permanent(fmt.Sprintf("learning answered the %s %d, which the same request cannot mend: %s", method, resp.StatusCode, quoted(raw))), false
 }
 
 // learningRefusal says which of learning's resources refused a create of the

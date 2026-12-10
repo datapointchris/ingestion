@@ -24,7 +24,9 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/oauth2"
 
+	"github.com/datapointchris/ingestion/chapterdescriptions"
 	"github.com/datapointchris/ingestion/comments"
+	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/contents"
 	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/deliver"
@@ -53,16 +55,17 @@ const (
 	defaultPoll  = 5 * time.Second
 )
 
-// workerHandlers lists the stage handlers for a worker to run: each
-// extractor's, the structure's where pdf-structure is installed, the scan's
-// where scanner is installed, the contents stage's, the topics stage's, the scan judge's, the
-// quality gate's, its arm's, the note's, the model read's and the prompt proposal's draft where
-// port is open, each of deliverers by its name, each handler
-// of opened, which openSources answers, and the comments stage's where port is
-// open and opened reads a source's comments, and the critique's where port is
-// open. The quality gate, the note, the model read and the critique quote
-// each lens's context that contexts reads. A stage whose
-// work runs in a worker adds its handler here.
+// workerHandlers lists the stage handlers for a worker to run. It holds each
+// extractor's, the structure's where pdf-structure is installed, and the
+// scan's where scanner is installed. Where port is open, it holds each model
+// stage's: the contents, topics, scan judge, quality gate and its arm, note,
+// model read, critique, prompt proposal draft and chapter descriptions, plus
+// the comments stage's where opened reads a source's comments. It holds each
+// of deliverers by its name, with that deliverer's write of a chapter's
+// description where it writes descriptions, and each handler of opened, which
+// openSources answers. The quality gate, the note, the model read and the
+// critique quote each lens's context that contexts reads. A stage whose work
+// runs in a worker adds its handler here.
 func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliverer, opened openedSources,
 	port modelport.Port, scanner *scan.Scanner, contexts lens.Readers, models modelConfig, log *slog.Logger,
 ) []worker.Handler {
@@ -85,7 +88,9 @@ func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliver
 			modelread.NewHandler(port, client, contexts, modelstage.Settings{Model: models.ModelRead.Model, Effort: models.ModelRead.Effort}, log),
 			critique.NewHandler(port, client, contexts,
 				modelstage.Settings{Model: models.Critique.Model, Effort: models.Critique.Effort, Agent: models.Critique.Agent}, log),
-			promptproposal.NewHandler(port, modelstage.Settings{Model: models.PromptProposal.Model, Effort: models.PromptProposal.Effort}, log))
+			promptproposal.NewHandler(port, modelstage.Settings{Model: models.PromptProposal.Model, Effort: models.PromptProposal.Effort}, log),
+			chapterdescriptions.NewHandler(port, client,
+				modelstage.Settings{Model: models.ChapterDescriptions.Model, Effort: models.ChapterDescriptions.Effort}, log))
 	}
 	if port != nil && len(opened.comments) > 0 {
 		handlers = append(handlers, comments.NewHandler(port, opened.comments,
@@ -93,6 +98,9 @@ func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliver
 	}
 	for _, name := range slices.Sorted(maps.Keys(deliverers)) {
 		handlers = append(handlers, deliver.Handler(name, deliverers[name]))
+		if describer, ok := deliverers[name].(deliver.Describer); ok && connectors.Describes(name) {
+			handlers = append(handlers, deliver.DescriptionHandler(name, describer))
+		}
 	}
 	return append(handlers, opened.handlers...)
 }
