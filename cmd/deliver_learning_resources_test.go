@@ -395,13 +395,18 @@ func TestEachChapterEntersLearningPartOfItsBookOnceTheBookIsThere(t *testing.T) 
 	}
 	// Eleven one-page chapters, so their order as numbers differs from their
 	// keys' order as text. Chapter n is PDF page n+1, printed as page n. The
-	// index's outline title is padded with NULs, as some PDF writers pad one.
+	// index's outline title is padded with NULs, and chapter 3's breaks a line
+	// and ends on an entity, as some PDF writers write them.
 	const chapters = 11
 	units := []string{`'{"label":"i","text":"Contents"}'`}
 	outline := []string{`{"level":1,"title":"Contents","page":1}`}
 	for n := 1; n <= chapters; n++ {
+		title := fmt.Sprintf("Chapter %d", n)
+		if n == 3 {
+			title = "Chapter\r3&#160; "
+		}
 		units = append(units, fmt.Sprintf(`'{"label":"%d","text":"Page %d"}'`, n, n))
-		outline = append(outline, fmt.Sprintf(`{"level":1,"title":"Chapter %d","page":%d}`, n, n+1))
+		outline = append(outline, fmt.Sprintf(`{"level":1,"title":%q,"page":%d}`, title, n+1))
 	}
 	units = append(units, fmt.Sprintf(`'{"label":"%d","text":"Index"}'`, chapters+1))
 	outline = append(outline, fmt.Sprintf(`{"level":1,"title":"Index\u0000\u0000","page":%d}`, chapters+2))

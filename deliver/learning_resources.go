@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"path"
@@ -132,13 +133,14 @@ func linkResource(item Item) (learningResource, error) {
 	return learningResource{Title: cmp.Or(learningTitle(item.Title), link), ResourceType: kind, URL: link, SourceKey: item.Key}, nil
 }
 
-// learningTitle is title as the destination stores it, which holds no NUL,
-// and "" where it holds no other character.
+// learningTitle is title as the destination stores it: entities decoded, no
+// NUL, every run of whitespace one space, and "" where nothing else is left.
+// A PDF outline's titles carry line breaks and padding a list cannot show.
 func learningTitle(title *string) string {
 	if title == nil {
 		return ""
 	}
-	return strings.TrimSpace(strings.ReplaceAll(*title, "\x00", ""))
+	return strings.Join(strings.Fields(strings.ReplaceAll(html.UnescapeString(*title), "\x00", "")), " ")
 }
 
 // chapterResource is the create of the chapter part of its book's resource.
