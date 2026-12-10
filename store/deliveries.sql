@@ -12,9 +12,11 @@
 -- playlist that a watch adds the video to, from the side decision, kept the
 -- same way, and null for every other deliverer. last_error is the
 -- destination's answer, or why the delivery was withdrawn. description is a
--- chapter's, from its book's chapter-descriptions answer, written onto the
--- destination's record once the delivery settles, and
--- description_delivered_ts is when that record took it.
+-- chapter's, from its book's newest chapter-descriptions answer, written onto
+-- the destination's record once the delivery settles.
+-- description_delivered_ts is when that write ended. description_written is
+-- the text that the record took from ingestion, and null where the record kept
+-- a description that someone else wrote.
 
 CREATE TABLE IF NOT EXISTS deliveries (
     item_key            TEXT NOT NULL REFERENCES items (key),
@@ -35,6 +37,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     playlist            TEXT,
     description         TEXT,
     description_delivered_ts TEXT,
+    description_written TEXT,
     updated_ts          TEXT NOT NULL,
     PRIMARY KEY (item_key, destination)
 );

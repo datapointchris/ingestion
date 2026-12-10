@@ -387,11 +387,14 @@ type DeliveryView struct {
 	Attempts      int     `json:"attempts"`
 	LastError     *string `json:"last_error"`
 	Playlist      *string `json:"playlist"`
-	// Description is a book's chapter's, from its book's chapter-descriptions
-	// answer, and DescriptionDeliveredTS when the destination's record took
-	// it. Each is null until then, and for every other item.
+	// Description is a book's chapter's, from its book's newest
+	// chapter-descriptions answer. DescriptionDeliveredTS is when its write
+	// ended. DescriptionWritten is the text that the destination's record
+	// took, and null where the record kept a description that someone else
+	// wrote. Each is null until then, and for every other item.
 	Description            *string `json:"description"`
 	DescriptionDeliveredTS *string `json:"description_delivered_ts"`
+	DescriptionWritten     *string `json:"description_written"`
 	// UnclaimedCapability is the capability of the delivery's queued task
 	// where no worker heard from lately holds it, and null otherwise.
 	UnclaimedCapability *string `json:"unclaimed_capability"`
@@ -741,6 +744,7 @@ func itemAnswer(rec store.ItemRecords) ItemAnswer {
 		a.Deliveries = append(a.Deliveries, DeliveryView{
 			Destination: d.Destination, DestinationID: d.DestinationID, Outcome: d.Outcome, Attempts: d.Attempts, LastError: d.LastError,
 			Playlist: d.Playlist, Description: d.Description, DescriptionDeliveredTS: d.DescriptionDeliveredTS,
+			DescriptionWritten: d.DescriptionWritten,
 		})
 	}
 	for _, s := range rec.Sections {

@@ -117,17 +117,26 @@ type ChapterOutline struct {
 	Headings     []string `json:"headings"`
 }
 
-// ChapterOutlines reads each chapter of the book under key that its newest
-// sections name with an item, in their order, with the sections that each
-// holds. A chapter that only an older version of the sections names is left
-// out, as is an outline entry that the newest version kinds as anything else.
+// ChapterOutlines reads ChapterOutlinesOf the book under key.
 func (t *Tx) ChapterOutlines(ctx context.Context, key string) ([]ChapterOutline, error) {
 	all, err := t.Sections(ctx, key)
-	if err != nil || len(all) == 0 {
+	if err != nil {
 		return nil, err
 	}
+	return ChapterOutlinesOf(key, all), nil
+}
+
+// ChapterOutlinesOf is each chapter of the book under key that its newest
+// sections name with an item, in their order, with the sections that each
+// holds. all is every sections row of the book, in the order Tx.Sections reads
+// them. A chapter that only an older version of the sections names is left
+// out, as is an outline entry that the newest version kinds as anything else.
+func ChapterOutlinesOf(key string, all []Section) []ChapterOutline {
+	if len(all) == 0 {
+		return nil
+	}
 	newest := all[len(all)-1]
-	rows := slices.DeleteFunc(all, func(s Section) bool {
+	rows := slices.DeleteFunc(slices.Clone(all), func(s Section) bool {
 		return s.Producer != newest.Producer || s.ProducerVersion != newest.ProducerVersion
 	})
 	slices.SortFunc(rows, func(a, b Section) int { return a.N - b.N })
@@ -155,7 +164,7 @@ func (t *Tx) ChapterOutlines(ctx context.Context, key string) ([]ChapterOutline,
 		}
 		out = append(out, c)
 	}
-	return out, nil
+	return out
 }
 
 // Parse reads the done parse of the item under key that pick names, with its

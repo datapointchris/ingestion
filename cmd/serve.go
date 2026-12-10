@@ -157,7 +157,6 @@ func afterStageUnder(lander *landing.Lander, log *slog.Logger, noteFloor float64
 		store.StageNote:                {route.AfterDraft(noteFloor)},
 		store.StageDeliver:             {route.AfterDelivery, chapterdescriptions.AfterDelivery},
 		store.StageChapterDescriptions: {chapterdescriptions.AfterAnswer(log)},
-		store.StageDeliverDescription:  {chapterdescriptions.AfterDescriptionWritten},
 	}
 	gates := route.AfterStage(log)
 	return func(ctx context.Context, tx *store.Tx, task store.Task) error {

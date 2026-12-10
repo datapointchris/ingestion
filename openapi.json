@@ -951,9 +951,19 @@
                 "type": "null"
               }
             ],
-            "description": "Description is a book's chapter's, from its book's chapter-descriptions\nanswer, and DescriptionDeliveredTS when the destination's record took\nit. Each is null until then, and for every other item."
+            "description": "Description is a book's chapter's, from its book's newest\nchapter-descriptions answer. DescriptionDeliveredTS is when its write\nended. DescriptionWritten is the text that the destination's record\ntook, and null where the record kept a description that someone else\nwrote. Each is null until then, and for every other item."
           },
           "description_delivered_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description_written": {
             "anyOf": [
               {
                 "type": "string"
@@ -986,6 +996,7 @@
           "playlist",
           "description",
           "description_delivered_ts",
+          "description_written",
           "unclaimed_capability"
         ],
         "description": "DeliveryView is one delivery to one destination."
@@ -2265,7 +2276,10 @@
           },
           "description": {
             "type": "string",
-            "description": "Description and DestinationID are a deliver-description task's: the\ndescription that its delivery keeps, and the destination's id for the\nrecord that the delivery settled on, which takes it. Every other task\ncarries neither."
+            "description": "Description, DescriptionWritten and DestinationID are a\ndeliver-description task's. Description is the text that its delivery\nkeeps. DescriptionWritten is the text that the record last took from\ningestion, which the write may replace. DestinationID is the\ndestination's id for the record that the delivery settled on. Every\nother task carries none of them."
+          },
+          "description_written": {
+            "type": "string"
           },
           "destination_id": {
             "type": "string"

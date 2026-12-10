@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"unicode/utf8"
 
 	"github.com/datapointchris/ingestion/modelport"
 	"github.com/datapointchris/ingestion/modelstage"
@@ -17,22 +18,23 @@ import (
 
 const (
 	// DefaultModel and DefaultEffort are what the stage's run is asked for
-	// where config names neither. A dispatch service may refuse an effort
-	// below medium.
+	// where config names neither.
 	DefaultModel  = "haiku"
 	DefaultEffort = "medium"
 	// openingPages is how many of a chapter's first PDF pages the prompt
-	// quotes, where the book's chapters fit under quotedPagesMost.
+	// quotes at most.
 	openingPages = 3
-	// quotedPagesMost bounds the pages that one call quotes. A book with more
-	// chapters than it allows at openingPages each quotes fewer pages of each,
-	// and at least one.
-	quotedPagesMost = 150
 	// pageRunes bounds one quoted page, so a page of extracted noise cannot
 	// crowd out the rest.
 	pageRunes = 4000
-	// headingsMost bounds the headings quoted of one chapter.
-	headingsMost = 40
+	// quotedRunesMost bounds the page text of one call, about 80k tokens. Each
+	// chapter takes an even share of it, so a book of many chapters quotes
+	// less of each, and the call stays inside the model's window.
+	quotedRunesMost = 300_000
+	// headingsMost bounds the headings quoted of one chapter, and
+	// headingsAllMost those of one call, shared evenly in the same way.
+	headingsMost    = 40
+	headingsAllMost = 2000
 )
 
 // NewHandler is the worker handler that runs the stage through port under
@@ -62,11 +64,12 @@ func NewHandler(port modelport.Port, client *worker.Client, settings modelstage.
 			if err != nil {
 				return nil, err
 			}
-			missing, err := answer.Covers(task.Chapters)
-			if err != nil {
-				return nil, err
+			left, stray := answer.Covers(task.Chapters)
+			if len(left) > 0 {
+				return nil, fmt.Errorf("the answer leaves %d of the %d chapters undescribed, starting with chapter %d",
+					len(left), len(task.Chapters), left[0])
 			}
-			return []any{"chapters", len(task.Chapters), "described", len(answer.Chapters), "left_out", missing}, nil
+			return []any{"chapters", len(task.Chapters), "stray", stray}, nil
 		},
 	}, settings, log)
 }
@@ -92,17 +95,21 @@ type QuotedPage struct {
 }
 
 // Quote is what the prompt quotes of the book called title whose positional
-// parse is units: each chapter's number, title and headings, and its first
-// pages, openingPages of each where the chapters fit under quotedPagesMost.
+// parse is units. It quotes each chapter's number, title and headings, and
+// the start of its first openingPages pages. Each chapter's pages share an
+// even part of quotedRunesMost, and its headings an even part of
+// headingsAllMost.
 func Quote(title string, chapters []store.ChapterOutline, units []store.Unit) PromptData {
-	each := max(1, min(openingPages, quotedPagesMost/max(1, len(chapters))))
+	n := max(1, len(chapters))
+	runes, headings := min(openingPages*pageRunes, quotedRunesMost/n), max(1, min(headingsMost, headingsAllMost/n))
 	data := PromptData{Book: title}
 	for _, c := range chapters {
-		q := QuotedChapter{Number: c.Number, Title: c.Title, Headings: c.Headings[:min(len(c.Headings), headingsMost)]}
-		for n := c.PDFPageStart; n <= min(c.PDFPageEnd, c.PDFPageStart+each-1, len(units)); n++ {
-			if n >= 1 {
-				q.Pages = append(q.Pages, QuotedPage{Page: n, Text: cut(units[n-1].Text, pageRunes)})
-			}
+		q := QuotedChapter{Number: c.Number, Title: c.Title, Headings: c.Headings[:min(len(c.Headings), headings)]}
+		left := runes
+		for page := max(1, c.PDFPageStart); page <= min(c.PDFPageEnd, c.PDFPageStart+openingPages-1, len(units)) && left > 0; page++ {
+			text := cut(units[page-1].Text, min(pageRunes, left))
+			left -= utf8.RuneCountInString(text)
+			q.Pages = append(q.Pages, QuotedPage{Page: page, Text: text})
 		}
 		data.Chapters = append(data.Chapters, q)
 	}

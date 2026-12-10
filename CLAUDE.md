@@ -305,9 +305,12 @@ Docling, and the newest done parse otherwise.
   no phase and holds back no delivery. Its prompt quotes each chapter's title, the headings inside
   it, and its opening pages of `pdf-text`'s parse. serve sets each description on its chapter's
   `deliveries` row. Each settled row then queues a `deliver-description` task. Each pending row
-  queues one once it settles. That task writes the description onto the record only where the
-  record holds none, so a person's own description stays. `items replay --stage
-  chapter-descriptions` runs the stage over each delivered book that holds no current answer.
+  queues one once it settles. That task writes the description where the record holds none, or
+  still holds `description_written`, the text that ingestion last wrote there. A newer prompt's
+  answer thus replaces ingestion's own text. A person's own description stays. An answer that
+  leaves a chapter out fails, so a done answer describes every chapter. `items replay --stage
+  chapter-descriptions` runs the stage over each delivered book that holds no done answer of the
+  prompt in force.
 - **An item's source time is when its artifact was made at its source**, such as a Reddit post's
   creation. A destination's own date, such as life's save date, takes it, and takes the landing
   time where the source gives none. Reddit's saved listing holds no time of the save, so a save is

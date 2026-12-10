@@ -294,11 +294,14 @@ type DeclarationsRequest struct {
 type DeliveryView struct {
 	Attempts int `json:"attempts"`
 
-	// Description Description is a book's chapter's, from its book's chapter-descriptions
-	// answer, and DescriptionDeliveredTS when the destination's record took
-	// it. Each is null until then, and for every other item.
+	// Description Description is a book's chapter's, from its book's newest
+	// chapter-descriptions answer. DescriptionDeliveredTS is when its write
+	// ended. DescriptionWritten is the text that the destination's record
+	// took, and null where the record kept a description that someone else
+	// wrote. Each is null until then, and for every other item.
 	Description            *string `json:"description"`
 	DescriptionDeliveredTS *string `json:"description_delivered_ts"`
+	DescriptionWritten     *string `json:"description_written"`
 	Destination            string  `json:"destination"`
 	DestinationID          *string `json:"destination_id"`
 	LastError              *string `json:"last_error"`
@@ -666,11 +669,14 @@ type LeasedTask struct {
 	Cursor      *string `json:"cursor,omitempty"`
 	Declaration any     `json:"declaration,omitempty"`
 
-	// Description Description and DestinationID are a deliver-description task's: the
-	// description that its delivery keeps, and the destination's id for the
-	// record that the delivery settled on, which takes it. Every other task
-	// carries neither.
-	Description *string `json:"description,omitempty"`
+	// Description Description, DescriptionWritten and DestinationID are a
+	// deliver-description task's. Description is the text that its delivery
+	// keeps. DescriptionWritten is the text that the record last took from
+	// ingestion, which the write may replace. DestinationID is the
+	// destination's id for the record that the delivery settled on. Every
+	// other task carries none of them.
+	Description        *string `json:"description,omitempty"`
+	DescriptionWritten *string `json:"description_written,omitempty"`
 
 	// Destination Destination names where a deliver task writes its item, and is null
 	// for every other task.

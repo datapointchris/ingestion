@@ -55,17 +55,15 @@ const (
 	defaultPoll  = 5 * time.Second
 )
 
-// workerHandlers lists the stage handlers for a worker to run. It holds each
-// extractor's, the structure's where pdf-structure is installed, and the
-// scan's where scanner is installed. Where port is open, it holds each model
-// stage's: the contents, topics, scan judge, quality gate and its arm, note,
-// model read, critique, prompt proposal draft and chapter descriptions, plus
-// the comments stage's where opened reads a source's comments. It holds each
-// of deliverers by its name, with that deliverer's write of a chapter's
-// description where it writes descriptions, and each handler of opened, which
-// openSources answers. The quality gate, the note, the model read and the
-// critique quote each lens's context that contexts reads. A stage whose work
-// runs in a worker adds its handler here.
+// workerHandlers lists the stage handlers for a worker to run. Each
+// extractor's runs always. The structure's runs where pdf-structure is
+// installed, and the scan's where scanner is set. Each model stage's runs
+// where port is open, and the comments stage's only where opened also reads a
+// source's comments. Each of deliverers runs by its name, with its write of a
+// chapter's description where it registers one. Each handler of opened, which
+// openSources answers, runs too. The model stages that quote a lens's context
+// read it through contexts. A stage whose work runs in a worker adds its
+// handler here.
 func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliverer, opened openedSources,
 	port modelport.Port, scanner *scan.Scanner, contexts lens.Readers, models modelConfig, log *slog.Logger,
 ) []worker.Handler {

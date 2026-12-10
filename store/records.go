@@ -694,12 +694,17 @@ type Delivery struct {
 	// and nil for every other deliverer.
 	Playlist *string `json:"playlist"`
 	// Description is a book's chapter's, from the newest answer of its book's
-	// chapter-descriptions stage, and nil until one names the chapter.
-	// DescriptionDeliveredTS is when the destination's record took it, or was
-	// found holding a description already, and nil until then. A newer answer
-	// replaces a description that no record took yet.
-	Description            *string `json:"description"`
+	// chapter-descriptions stage, and nil until one names the chapter. A newer
+	// answer replaces it and clears DescriptionDeliveredTS, so the newer text
+	// is written again.
+	Description *string `json:"description"`
+	// DescriptionDeliveredTS is when the write of Description ended, and nil
+	// until then. DescriptionWritten is the text that the destination's record
+	// took from ingestion, as a last-applied value. A later write replaces the
+	// record's description only where the record still holds that text. It is
+	// nil where the record kept a description that someone else wrote.
 	DescriptionDeliveredTS *string `json:"description_delivered_ts"`
+	DescriptionWritten     *string `json:"description_written"`
 	UpdatedTS              string  `json:"updated_ts"`
 }
 

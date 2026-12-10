@@ -10,13 +10,16 @@
 // claim hands the worker each chapter that the book's newest sections name,
 // with the headings inside it. The prompt quotes those, with each chapter's
 // opening pages of the pdf-text parse. The answer names each chapter by the
-// number that its item's key ends in, which no later sections version renames.
+// number that its item's key ends in. sections.Write keeps that number fixed
+// across sections versions.
 //
 // When the task ends done, serve sets each description on its chapter's
 // deliveries. Each delivery that settled on a record of its own then queues a
-// deliver-description task, which writes the description onto that record
-// where it holds none. A chapter whose delivery settles later queues its write
-// then. The stage sits on no item's line and holds back no delivery.
+// deliver-description task. That task writes the description onto the record
+// where the record holds none, or still holds the text that ingestion last
+// wrote, so a newer prompt's answer replaces ingestion's own text and never a
+// person's. A chapter whose delivery settles later queues its write then. The
+// stage sits on no item's line and holds back no delivery.
 package chapterdescriptions
 
 import (
@@ -24,6 +27,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,25 +72,34 @@ func ReadAnswer(raw json.RawMessage) (Answer, error) {
 	return a, nil
 }
 
-// Covers checks that a names only chapters, and each once, and answers how
-// many of chapters it leaves out. A chapter that the answer leaves out keeps
-// no description, and the rest stand.
-func (a Answer) Covers(chapters []store.ChapterOutline) (int, error) {
-	asked := map[int]bool{}
-	for _, c := range chapters {
-		asked[c.Number] = true
-	}
-	seen := map[int]bool{}
+// Each is the answer's description of each chapter that it names once, with
+// its whitespace collapsed. A chapter that the answer names twice takes
+// neither description, because nothing tells which one the model meant.
+func (a Answer) Each() map[int]string {
+	named := map[int]int{}
 	for _, c := range a.Chapters {
-		switch {
-		case !asked[c.Chapter]:
-			return 0, fmt.Errorf("the answer describes chapter %d, which the prompt did not quote", c.Chapter)
-		case seen[c.Chapter]:
-			return 0, fmt.Errorf("the answer describes chapter %d twice", c.Chapter)
-		}
-		seen[c.Chapter] = true
+		named[c.Chapter]++
 	}
-	return len(asked) - len(seen), nil
+	out := map[int]string{}
+	for _, c := range a.Chapters {
+		if text := strings.Join(strings.Fields(c.Description), " "); named[c.Chapter] == 1 && text != "" {
+			out[c.Chapter] = text
+		}
+	}
+	return out
+}
+
+// Covers answers the number of each of chapters that the answer leaves
+// undescribed, and how many of its descriptions name no chapter that the
+// prompt quoted.
+func (a Answer) Covers(chapters []store.ChapterOutline) (left []int, stray int) {
+	each := a.Each()
+	for _, c := range chapters {
+		if _, ok := each[c.Number]; !ok {
+			left = append(left, c.Number)
+		}
+	}
+	return left, len(each) - (len(chapters) - len(left))
 }
 
 // AfterDelivery is the hook that runs in the write that ends a deliver task
@@ -145,9 +158,9 @@ func AfterAnswer(log *slog.Logger) server.AfterStage {
 		if err != nil {
 			return err
 		}
-		queued := 0
-		for _, c := range answer.Chapters {
-			ready, err := tx.DescribeChapter(ctx, key+"#"+strconv.Itoa(c.Chapter), strings.Join(strings.Fields(c.Description), " "))
+		queued, each := 0, answer.Each()
+		for _, number := range slices.Sorted(maps.Keys(each)) {
+			ready, err := tx.DescribeChapter(ctx, key+"#"+strconv.Itoa(number), each[number])
 			if err != nil {
 				return err
 			}
@@ -161,19 +174,9 @@ func AfterAnswer(log *slog.Logger) server.AfterStage {
 				}
 			}
 		}
-		log.Info("set the book's chapter descriptions on their deliveries", "key", key, "described", len(answer.Chapters), "writes_queued", queued)
+		log.Info("set the book's chapter descriptions on their deliveries", "key", key, "described", len(each), "writes_queued", queued)
 		return nil
 	}
-}
-
-// AfterDescriptionWritten is the hook that runs in the write that ends a
-// deliver-description task done, and stamps its delivery as one whose record
-// took its description.
-func AfterDescriptionWritten(ctx context.Context, tx *store.Tx, task store.Task) error {
-	if task.ItemKey == nil || task.Destination == nil {
-		return nil
-	}
-	return tx.DescriptionDelivered(ctx, *task.ItemKey, *task.Destination)
 }
 
 // queueWrite queues the write of d's description onto its record, where d's
@@ -206,12 +209,14 @@ func queueBook(ctx context.Context, tx *store.Tx, set connectors.Set, key string
 }
 
 // due says whether the stage runs on a book: no task of it is open, a
-// delivery of the book settled on a record of its own, its sections name a
-// chapter item, its pdf-text parse is done, and it holds no done answer of the
-// prompt in force over its newest pdf-text parse.
+// delivery of the book settled on a record of its own, its newest sections
+// name a chapter item, its pdf-text parse is done, and it holds no done answer
+// of the prompt in force over that parse. A done answer describes every
+// chapter, because the handler fails one that leaves a chapter out. A new
+// prompt or parse makes every book due again.
 func due(r store.ItemRecords, open bool) bool {
 	return !open && slices.ContainsFunc(r.Deliveries, settledOnOwnRecord) &&
-		slices.ContainsFunc(r.Sections, func(s store.Section) bool { return s.Kind == store.SectionChapter && s.ChildKey != nil }) &&
+		len(store.ChapterOutlinesOf(r.Item.Key, r.Sections)) > 0 &&
 		slices.ContainsFunc(r.Outputs, func(o store.Output) bool {
 			return o.Stage == store.StageParse && o.Producer == store.ExtractorPDFText && o.State == store.OutputDone
 		}) &&
@@ -226,8 +231,11 @@ func settledOnOwnRecord(d store.Delivery) bool {
 }
 
 // Replayable is the stage as a replay runs it over each delivered book that it
-// is due on, such as every book delivered before the stage existed, or with a
-// new prompt. The replay first answers how many books it would run on and the
+// is due on. That covers every book delivered before the stage existed, every
+// book after a new prompt, and a book whose answer failed, such as one that
+// left a chapter out. That failed call is sent again as a dispatch of its own.
+// The
+// replay first answers how many books it would run on and the
 // median tokens by kind of the stage's newest stored runs, times that count,
 // and queues only once a person confirms.
 func Replayable(st *store.Store) server.Replayable {

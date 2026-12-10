@@ -150,10 +150,11 @@ ORDER BY coalesce(i.parent_key, i.key), length(i.key), i.key`, GateRead, verdict
 	return keys, rows.Err()
 }
 
-// DescribeChapter sets description on each delivery of the chapter under key
-// whose record took no description yet, and answers each of those deliveries
-// that settled on a record of its own, which can take it now. A refused
-// delivery names another's record, so it takes none.
+// DescribeChapter sets description on each delivery of the chapter under key.
+// A delivery that held other text is written again, so its stamp clears. It
+// answers each delivery that can take its description now: one that settled
+// on a record of its own and whose write has not ended. A refused delivery
+// names another's record, so it takes none.
 func (t *Tx) DescribeChapter(ctx context.Context, key, description string) ([]Delivery, error) {
 	held, err := t.Deliveries(ctx, key)
 	if err != nil {
@@ -161,11 +162,8 @@ func (t *Tx) DescribeChapter(ctx context.Context, key, description string) ([]De
 	}
 	var ready []Delivery
 	for _, d := range held {
-		if d.DescriptionDeliveredTS != nil {
-			continue
-		}
 		if d.Description == nil || *d.Description != description {
-			d.Description = &description
+			d.Description, d.DescriptionDeliveredTS = &description, nil
 			if err := t.PutDelivery(ctx, d); err != nil {
 				return nil, err
 			}
@@ -204,15 +202,28 @@ func (t *Tx) QueueDescriptionDelivery(ctx context.Context, key, destination, del
 	return err == nil, err
 }
 
-// DescriptionDelivered stamps the item's delivery to destination as one whose
-// record took its description.
-func (t *Tx) DescriptionDelivered(ctx context.Context, key, destination string) error {
-	d, ok, err := t.Delivery(ctx, key, destination)
-	if err != nil || !ok || d.DescriptionDeliveredTS != nil {
+// RecordDescription writes how the deliver-description task's write ended
+// into its delivery. Under DeliveryDelivered the record took the delivery's
+// description, which becomes DescriptionWritten. Under DeliveryRefused the
+// record kept a description that someone else wrote, so DescriptionWritten
+// clears and no later write replaces that text. Either way the write is
+// stamped as ended.
+func (t *Tx) RecordDescription(ctx context.Context, task Task, outcome string) error {
+	if task.ItemKey == nil || task.Destination == nil || task.Stage != StageDeliverDescription {
+		return fmt.Errorf("task %s is no deliver-description task, so it records no description", task.ID)
+	}
+	if outcome != DeliveryDelivered && outcome != DeliveryRefused {
+		return fmt.Errorf("a description's write ends delivered or refused, not %q", outcome)
+	}
+	d, ok, err := t.Delivery(ctx, *task.ItemKey, *task.Destination)
+	if err != nil || !ok {
 		return err
 	}
 	stamp := t.stamp()
-	d.DescriptionDeliveredTS = &stamp
+	d.DescriptionDeliveredTS, d.DescriptionWritten = &stamp, nil
+	if outcome == DeliveryDelivered {
+		d.DescriptionWritten = d.Description
+	}
 	return t.PutDelivery(ctx, d)
 }
 

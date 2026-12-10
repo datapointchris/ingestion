@@ -271,10 +271,10 @@ type learningDescribed struct {
 }
 
 // Describe sets the description on learning's resource that d names, where
-// that resource holds none. It reads the resource first, so a description
-// that a person wrote stays. learning answers 404 for a resource it no longer
-// holds, such as one a person deleted, which the same request cannot mend. A
-// 5xx, 408 or 429 leaves the write pending to try again.
+// that resource holds none or still holds d.Written. It reads the resource
+// first, so a description that a person wrote stays, and answers refused for
+// it. A 404 is permanent, because the same request cannot mend it. A 5xx, 408
+// or 429 leaves the write pending to try again.
 func (l learningResources) Describe(ctx context.Context, d Description) Outcome {
 	if _, err := strconv.ParseInt(d.DestinationID, 10, 64); err != nil {
 		return permanent(fmt.Sprintf("learning names its resources by number, not %q", d.DestinationID))
@@ -290,7 +290,13 @@ func (l learningResources) Describe(ctx context.Context, d Description) Outcome 
 	if err := json.Unmarshal(raw, &held); err != nil {
 		return pending(fmt.Sprintf("learning's resource %s did not read as one: %s", d.DestinationID, quoted(raw)))
 	}
-	if held.Description == nil || strings.TrimSpace(*held.Description) == "" {
+	holds := ""
+	if held.Description != nil {
+		holds = strings.TrimSpace(*held.Description)
+	}
+	switch {
+	case holds == strings.TrimSpace(d.Text):
+	case holds == "" || d.Written != nil && holds == strings.TrimSpace(*d.Written):
 		body, err := json.Marshal(map[string]string{"description": d.Text})
 		if err != nil {
 			return permanent(err.Error())
@@ -298,6 +304,9 @@ func (l learningResources) Describe(ctx context.Context, d Description) Outcome 
 		if _, o, ok := l.send(ctx, http.MethodPut, resource, body); !ok {
 			return o
 		}
+	default:
+		kept := fmt.Sprintf("learning's resource %s holds a description that ingestion did not write, so it stays", d.DestinationID)
+		return Outcome{Outcome: store.DeliveryRefused, DestinationID: &d.DestinationID, Error: &kept}
 	}
 	return Outcome{Outcome: store.DeliveryDelivered, DestinationID: &d.DestinationID}
 }

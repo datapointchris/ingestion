@@ -185,7 +185,7 @@ client_id = "life-svc-ingestion"
 # writes a book by its file, so serve reads root too: the [serve.homes] root
 # that each book's path is below. Each chapter of a book is created as part of
 # the book. Once a model describes the chapters, each description is written
-# onto its chapter, unless the chapter already holds one.
+# onto its chapter. A description that someone else wrote stays.
 [deliver.learning-resources]
 api = "https://learning.example.com"
 client_id = "learning-svc-ingestion"

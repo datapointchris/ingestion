@@ -165,14 +165,19 @@ type Description struct {
 	DestinationID string
 	// Text is the description, as the delivery keeps it.
 	Text string
+	// Written is the text that the record last took from ingestion, and nil
+	// where it took none. It is the last-applied value, as kubectl apply
+	// keeps one: a record that still holds it holds no one else's words.
+	Written *string
 }
 
 // Describer writes a chapter's description onto a record it delivered.
 type Describer interface {
-	// Describe sets the record's description where it holds none, and
-	// leaves one that it holds, which a person may have written. It answers
-	// delivered once the record holds a description, and pending or
-	// permanent as Deliver does otherwise.
+	// Describe sets the record's description to Text where the record holds
+	// none, or still holds Written. It answers delivered once the record
+	// holds Text. It answers refused where the record holds a description
+	// that someone else wrote, which it leaves alone. Otherwise it answers
+	// pending or permanent as Deliver does.
 	Describe(ctx context.Context, d Description) Outcome
 }
 
@@ -190,20 +195,23 @@ type descriptionHandler struct {
 func (h descriptionHandler) Capability() string { return store.DeliverDescriptionCapability(h.name) }
 
 // Run writes the task's description and reports how the write ended. A
-// record that holds a description ends the task done, and serve stamps the
-// delivery in that write. A pending write tries again with backoff, or fails
-// the task where the destination refused the request itself.
+// record that took the description, or kept someone else's, ends the task
+// done, and the report says which, so serve records it in that write. A
+// pending write tries again with backoff, or fails the task where the
+// destination refused the request itself.
 func (h descriptionHandler) Run(ctx context.Context, task worker.Task) worker.Result {
 	if task.ItemKey == nil || task.DestinationID == nil || task.Description == nil {
 		reason := "a deliver-description task names its item, the record its delivery settled on and the description"
 		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
 	}
 	o := h.describer.Describe(itemflow.Join(ctx, task.FlowID, *task.ItemKey), Description{
-		Key: *task.ItemKey, DestinationID: *task.DestinationID, Text: *task.Description,
+		Key: *task.ItemKey, DestinationID: *task.DestinationID, Text: *task.Description, Written: task.DescriptionWritten,
 	})
 	switch {
-	case o.Outcome == store.DeliveryDelivered:
-		return worker.Result{Outcome: server.OutcomeDone}
+	case o.Outcome == store.DeliveryDelivered || o.Outcome == store.DeliveryRefused:
+		return worker.Result{Outcome: server.OutcomeDone, Delivery: &server.ReportDelivery{
+			Outcome: o.Outcome, DestinationID: task.DestinationID, Error: o.Error,
+		}}
 	case o.Permanent:
 		return worker.Result{Outcome: server.OutcomeFailed, Error: o.Error}
 	case o.RetryAfter > 0:

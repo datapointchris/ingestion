@@ -619,8 +619,9 @@ func TestEachChapterEntersLearningPartOfItsBookOnceTheBookIsThere(t *testing.T) 
 // inside it and its opening pages. Each description is written onto its
 // chapter's resource where that resource holds none, so a description that a
 // person wrote stays. A chapter whose create learning fails first takes its
-// description once its retry delivers it. A replay of the stage then finds no
-// book due.
+// description once its retry delivers it. An answer that leaves a chapter out
+// leaves the book due, and a replay's answer replaces the text that ingestion
+// wrote, never the person's. A replay of the stage then finds no book due.
 func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *testing.T) {
 	ctx := t.Context()
 	dir, books := t.TempDir(), t.TempDir()
@@ -658,7 +659,9 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 		t.Fatal(err)
 	}
 	chapter := func(n int) string { return fmt.Sprintf("%s#%d", book, n) }
-	described := func(n int) string { return fmt.Sprintf("Topic %d, as the model read its opening pages.", n) }
+	described := func(n, reading int) string {
+		return fmt.Sprintf("Topic %d, as the model's reading %d put it.", n, reading)
+	}
 
 	p := newPipelineOver(t, extractors, afterStage(quiet), map[string]string{"books": books})
 	declarations := lifeSet(t, withLife+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
@@ -673,15 +676,20 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 		t.Fatal(err)
 	}
 	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
+	// The first reading leaves chapter 1 out, and every later one describes
+	// each chapter that the prompt quotes.
 	dispatch := newStandInDispatch(t, p.provider)
+	reading := 0
 	dispatch.set(func(d *standInDispatch) {
 		d.answer = func(prompt string) map[string]any {
-			var each []map[string]any
+			reading++
+			each := []map[string]any{}
 			for _, line := range strings.Split(prompt, "\n") {
 				if rest, ok := strings.CutPrefix(line, "[chapter "); ok {
 					number, _, _ := strings.Cut(rest, "]")
-					n, _ := strconv.Atoi(number)
-					each = append(each, map[string]any{"chapter": n, "description": "  " + described(n) + "\n"})
+					if n, _ := strconv.Atoi(number); n != 1 || reading > 1 {
+						each = append(each, map[string]any{"chapter": n, "description": "  " + described(n, reading) + "\n"})
+					}
 				}
 			}
 			return map[string]any{"chapters": each}
@@ -734,6 +742,28 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 			t.Errorf("the prompt does not quote %q:\n%s", quoted, prompt)
 		}
 	}
+	if ran := p.run(t, writes); ran != 0 {
+		t.Fatalf("the worker ran %d description writes, want none, as the answer left chapter 1 out and failed", ran)
+	}
+	replay := func(args ...string) server.ReplayAnswer {
+		t.Helper()
+		out, err := runCLI(t, append([]string{"items", "replay", "--stage", store.StageChapterDescriptions, "--json", "--config", p.config}, args...)...)
+		var answer server.ReplayAnswer
+		if err != nil || json.Unmarshal([]byte(out), &answer) != nil {
+			t.Fatalf("items replay --stage chapter-descriptions %v printed %q, %v", args, out, err)
+		}
+		return answer
+	}
+	if a := replay(); a.Items != 1 || a.Queued {
+		t.Fatalf("the replay found %d books due and queued %t, want the book whose answer failed, unqueued", a.Items, a.Queued)
+	}
+	replay("--key", book, "--yes")
+	if ran := p.run(t, describer); ran != 1 {
+		t.Fatalf("the worker ran %d chapter descriptions on the replay, want the book's one", ran)
+	}
+	if starts := dispatch.starts(); len(starts) != 2 || starts[0].Key == starts[1].Key {
+		t.Fatalf("the stage started %+v, want the replay's call as a dispatch of its own", starts)
+	}
 	if ran := p.run(t, writes); ran != 2 {
 		t.Fatalf("the worker ran %d description writes, want chapters 1 and 3, as chapter 2 waits undelivered", ran)
 	}
@@ -745,22 +775,39 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 		t.Fatalf("the worker ran %d description writes, want chapter 2's once it is delivered", ran)
 	}
 	for n := 1; n <= chapters; n++ {
-		want, puts := described(n), 1
+		want, puts, written := described(n, 2), 1, described(n, 2)
 		if n == 3 {
-			want, puts = "A person's own words.", 0
+			want, puts, written = "A person's own words.", 0, ""
 		}
 		if got, put := learning.described(chapter(n)); got != want || put != puts {
 			t.Errorf("learning holds %q for chapter %d after %d writes, want %q after %d", got, n, put, want, puts)
 		}
 		d := p.shown(t, chapter(n)).Deliveries
-		if len(d) != 1 || text(d[0].Description) != described(n) || d[0].DescriptionDeliveredTS == nil {
-			t.Errorf("chapter %d holds deliveries %s, want one holding the model's description as written", n, jsonOf(d))
+		if len(d) != 1 || text(d[0].Description) != described(n, 2) || text(d[0].DescriptionWritten) != written || d[0].DescriptionDeliveredTS == nil {
+			t.Errorf("chapter %d holds deliveries %s, want the second reading, written as %q", n, jsonOf(d), written)
 		}
 	}
-	out, err := runCLI(t, "items", "replay", "--stage", store.StageChapterDescriptions, "--json", "--config", p.config)
-	var replay server.ReplayAnswer
-	if err != nil || json.Unmarshal([]byte(out), &replay) != nil || replay.Items != 0 {
-		t.Errorf("items replay --stage chapter-descriptions printed %q, %v, want no book due", out, err)
+	if a := replay(); a.Items != 0 {
+		t.Errorf("the replay found %d books due, want none once every chapter is described", a.Items)
+	}
+
+	// A later prompt's text replaces the text that ingestion last wrote, and
+	// leaves a person's.
+	describer2, ok := openDeliverers(ctx, cfg, p.provider.URL, quiet)[deliver.LearningResources].(deliver.Describer)
+	if !ok {
+		t.Fatal("learning-resources writes no description")
+	}
+	for n, wants := range map[int]struct{ outcome, holds string }{
+		2: {store.DeliveryDelivered, "A later prompt's words."},
+		3: {store.DeliveryRefused, "A person's own words."},
+	} {
+		d := p.shown(t, chapter(n)).Deliveries[0]
+		o := describer2.Describe(ctx, deliver.Description{
+			Key: chapter(n), DestinationID: text(d.DestinationID), Text: "A later prompt's words.", Written: d.DescriptionWritten,
+		})
+		if got, _ := learning.described(chapter(n)); o.Outcome != wants.outcome || got != wants.holds {
+			t.Errorf("a later prompt's write on chapter %d ended %s, leaving %q, want %s leaving %q", n, o.Outcome, got, wants.outcome, wants.holds)
+		}
 	}
 }
 

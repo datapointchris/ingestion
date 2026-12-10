@@ -150,8 +150,9 @@
           "attempts": {"type": "integer"},
           "last_error": {"description": "The destination's answer to the last write that failed, what a refusal names, or why the delivery was withdrawn.", "type": ["string", "null"]},
           "playlist": {"description": "The playlist that a watch's delivery adds the video to, as its placement picked it, and null for every other deliverer.", "type": ["string", "null"]},
-          "description": {"description": "For a book's chapter, its one-sentence description from its book's chapter-descriptions answer, which a deliver-description task writes onto the destination's record. Null until an answer names the chapter, and for every other item. Absent from a service that keeps none.", "type": ["string", "null"]},
-          "description_delivered_ts": {"description": "When the destination's record took the description, or was found holding one already, and null until then. Absent from a service that keeps none.", "type": ["string", "null"]},
+          "description": {"description": "For a book's chapter, its one-sentence description from its book's newest chapter-descriptions answer, which a deliver-description task writes onto the destination's record. Null until an answer names the chapter, and for every other item. Absent from a service that keeps none.", "type": ["string", "null"]},
+          "description_delivered_ts": {"description": "When the write of the description ended, and null until then. Absent from a service that keeps none.", "type": ["string", "null"]},
+          "description_written": {"description": "The text that the destination's record took from ingestion. Null where the record kept a description that someone else wrote, and until a write ends. Absent from a service that keeps none.", "type": ["string", "null"]},
           "unclaimed_capability": {"description": "The capability of the delivery's queued task where no worker heard from lately holds it, so nothing here writes to that destination yet, and null otherwise.", "type": ["string", "null"]}
         }
       }
