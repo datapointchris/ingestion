@@ -99,7 +99,7 @@ func (b *Board) chooseBy(name string) func(*gotermboard.Model, server.ItemListed
 			}
 			return b.writeRow(m, it.Key, doing, func() (string, error) {
 				said, err := b.service.Place(b.ctx, it.Key, body)
-				return said, review.Landed(landed, err)
+				return said, b.choiceKeys.Placed(it.Key, review.Landed(landed, err))
 			})
 		})
 	}

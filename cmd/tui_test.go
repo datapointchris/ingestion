@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,9 +137,9 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 		snap.Items[0].Item.Critique == nil || snap.Items[0].Item.Critique.State != server.CritiqueDone {
 		t.Fatalf("the snapshot lists %s, want both saves under the gate's review, the drop first in its channel r/golang with its critique", jsonOf(snap.Items))
 	}
-	if len(snap.NoteChoices) != 7 || snap.NoteChoices[2].Key != "3" || text(snap.NoteChoices[2].Choice) != route.ChoiceSuggestion ||
-		text(snap.NoteChoices[5].Destination) != "reading-list" || text(snap.NoteChoices[6].Destination) != "dropped" {
-		t.Errorf("the note's menu is %s, want the five placing choices keyed 1 to 5, suggestion third, then reading-list and dropped, which no choice reaches", jsonOf(snap.NoteChoices))
+	if len(snap.NoteChoices) != 6 || slices.ContainsFunc(snap.NoteChoices, func(c review.NoteChoiceKey) bool { return text(c.Choice) == route.ChoiceSuggestion }) ||
+		snap.NoteChoices[4].Key != "5" || text(snap.NoteChoices[4].Destination) != "reading-list" || text(snap.NoteChoices[5].Destination) != "dropped" {
+		t.Errorf("the note's menu is %s, want the four personal placing choices keyed 1 to 4, then reading-list and dropped, which no choice reaches, and no suggestion, whose note is the fleet's", jsonOf(snap.NoteChoices))
 	}
 	keyed := map[string]string{}
 	for _, c := range snap.Choices {
@@ -178,15 +176,7 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 		t.Errorf("the frame draws a line's closing backslash twice, or joins the line after it:\n%s", frame)
 	}
 
-	editor := filepath.Join(t.TempDir(), "editor")
-	if err := os.WriteFile(editor, []byte("#!/bin/sh\nprintf 'why save this?\\n' >> \"$1\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("VISUAL", editor)
-	editNow := func(m *gotermboard.Model, cmd *exec.Cmd, then func(*gotermboard.Model, error, []byte) tea.Cmd) tea.Cmd {
-		return then(m, cmd.Run(), nil)
-	}
-	board := reviewTab{review.NewBoard(t.Context(), reviewService(tuiOptions{config: p.config}), review.Outside{HandOver: editNow})}
+	board := reviewTab{review.NewBoard(t.Context(), reviewService(tuiOptions{config: p.config}), review.Outside{})}
 	m := gotermboard.NewModel(board, gotermstyle.PaletteFor(io.Discard))
 	m.Update(tea.WindowSizeMsg{Width: 200, Height: 60})
 	if err := board.ReadAll(t.Context()); err != nil {
@@ -224,12 +214,14 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 		t.Fatalf("after the drop the cursor is on %q, want the next waiting save", m.Cursor())
 	}
 	runKey(t, m, letter('n'))
-	runKey(t, m, letter('6'))
+	m.Update(tea.PasteMsg{Content: "why save this?"})
+	runKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	runKey(t, m, letter('5'))
 	runKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if _, side, read := p.decisions(t, "reddit/t3_cc3"); side.Verdict != connectors.SidePersonal || text(side.Destination) != "reading-list" ||
 		side.Note == nil || *side.Note != "why save this?" || read.Verdict != connectors.ReadAsIs ||
 		side.Presented == nil || side.Presented.Position != 1 || side.Presented.Shown != 1 || side.DecidedAfterMS == nil || read.Presented != nil {
-		t.Errorf("after n, a note and 6 the save holds %+v and read %+v, want the person's placement on reading-list, which no choice reaches, with the note and its card", side, read)
+		t.Errorf("after n, a note and 5 the save holds %+v and read %+v, want the person's placement on reading-list, which no choice reaches, with the note and its card", side, read)
 	}
 	if left := board.Snapshot(time.Now()).Items; len(left) != 0 {
 		t.Errorf("after both decisions the tab still lists %s", jsonOf(left))

@@ -89,11 +89,13 @@ func (h held) item(key string) (item, bool) {
 	return h.items[i], true
 }
 
-// parsed is one item's newest parse as the reading pane's markdown, or found false where it holds
-// none. The markdown is built as the parse is read, off the screen's loop, because a parse of
-// thousands of units takes a long moment to build and the pane is drawn on every open and close.
+// parsed is one item's newest parse as the reading pane's markdown, and the answer it was built
+// from, or found false where it holds none. The markdown is built as the parse is read, off the
+// screen's loop, because a parse of thousands of units takes a long moment to build and the pane
+// is drawn on every open and close.
 type parsed struct {
 	findings, text string
+	answer         server.ParseAnswer
 	found          bool
 }
 
@@ -139,6 +141,8 @@ type Board struct {
 	cursorAt  time.Time
 	// transcripts holds each item whose transcript t showed.
 	transcripts map[string]bool
+	// notes holds each note of n that esc closed or whose placement failed.
+	notes noteDrafts
 }
 
 // NewBoard declares the board's reads, reading nothing yet.
@@ -217,7 +221,7 @@ func (b *Board) readParse(ctx context.Context) (map[string]parsed, string, error
 	next[*at] = parsed{found: found}
 	if found {
 		findings, text := parseText(answer)
-		next[*at] = parsed{findings: findings, text: text, found: true}
+		next[*at] = parsed{findings: findings, text: text, answer: answer, found: true}
 	}
 	return next, "", nil
 }
@@ -248,6 +252,10 @@ func (b *Board) Groupings() []string { return store.PresentedGroupings }
 // TwoLines is gotermboard.TwoLineBoard's: each row's key and the critique's reason sit dim under
 // it.
 func (b *Board) TwoLines() bool { return true }
+
+// Look is gotermboard.LookBoard's: a question and what a key said draw in the bordered footer
+// panel, so the card above stays in view while a note is typed or a choice picked.
+func (*Board) Look(int) gotermboard.Look { return gotermboard.Look{FooterPanel: true} }
 
 // ReadAll reads the queue, then the parse of the first row under the default grouping, for a frame
 // printed once or a snapshot. It answers why the queue was not read, so a printed frame of a queue

@@ -1633,11 +1633,15 @@ critique's category, reason and tags, or a sighting's fields.
 | `d` | drops it, after asking what decided it: its channel or another field of its source such as its subreddit, its title, its theme, its low quality, or none. A drop for low quality also marks it `low-quality` |
 | `c` | asks once what a video's top comments say, as the next section tells |
 | `t` | shows a video's or a recording's transcript, or hides it again |
-| `n` | writes a note in `$VISUAL` or `$EDITOR`, then places the item with it by the choice picked from a numbered menu. The decision keeps the note with the item, and no destination receives it. A suggestion's model read answers it |
+| `n` | takes a note for ingestion in a box under the card, then places the item with it by the choice picked from a numbered menu. The decision keeps the note with the item, and no destination receives it. The menu leaves out the fleet side. `F` asks for the fleet's note itself. esc keeps the note, and `n` opens on it again |
+| `C` | opens an interactive `claude` in the terminal on a file of the item's card and text. It first asks for a note to end the session's first message. The session may read that file and run `ingestion review` with no prompt. Every other tool asks as your Claude settings say. The session places, archives or drops the item once you say how. When it exits, the tab says whether the item left review |
 | `o` | opens its URL in the browser, where it is an http or https address |
 
 Each key that decides first asks a rating from 1 to 5: garbage, weak, okay, good or great. A
-rating then asks why, as one typed line. Enter skips either. The decision's write keeps the
+rating then asks why, as one typed line. Enter skips either. `F` then asks for a note for the
+fleet in a box: the ideas and questions to follow up. The model read answers it, and the item's
+suggestion carries it as `note`. Enter leaves it empty, and the model then drafts one. Each
+question draws in a bordered panel under the card, so the card stays in view and scrolls. The decision's write keeps the
 rating, as `--rating` and `--reason` on `review place`, `review archive` and `review drop` do.
 Each score writes the person's mark in place of the choice's own:
 
@@ -1962,7 +1966,8 @@ It puts them to the model through `prompts/model-read/prompt.tmpl` and the lens'
 - **`items show --json` carries the item's latest suggestion** under `suggestion`, as
   `schemas/suggestion.schema.json` publishes it. The scanner's findings in the source come first,
   then the sentence, the same read's summary, and its source. No scanner reads the sentence or the
-  summary, because the scan judge cleared the text that the read quoted.
+  summary, because the scan judge cleared the text that the read quoted. `note` is the owner's
+  note that the read answered, matched by `note_digest`, and null where the read answered a draft.
 - **Each call is dispatched once**, through the protocol that `modelstage` holds for every model
   stage.
 

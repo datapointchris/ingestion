@@ -2,9 +2,7 @@ package review
 
 import (
 	"cmp"
-	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/datapointchris/gotermboard"
 	"github.com/datapointchris/gotermboard/keywrites"
-	"github.com/datapointchris/gotermboard/terminalcontrol"
 
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
@@ -42,7 +39,8 @@ func (b *Board) Actions() []gotermboard.Action {
 	return append(actions,
 		gotermboard.Action{Keys: []string{KeyComments}, Label: "read what the video's top comments say about it: one model call, once per item, whose answer the card shows once it lands. A second c shows how the read stands, and asks again where the read failed", Footer: KeyComments + " comments", Run: b.onItem(b.comments)},
 		gotermboard.Action{Keys: []string{KeyTranscript}, Label: "show or hide a video's or a recording's transcript, which the card hides so the critique leads", Footer: KeyTranscript + " transcript", Run: b.onItem(b.transcript)},
-		gotermboard.Action{Keys: []string{KeyNote}, Label: "write a note on the item in $VISUAL or $EDITOR: the questions and why it was saved. The decision keeps it with the item, no destination receives it, and the fleet choice's model read answers it. Then pick by its digit the choice that places it with the note", Footer: KeyNote + " note", Run: b.onItem(b.note)},
+		gotermboard.Action{Keys: []string{KeyNote}, Label: "write a note on the item for ingestion in the box under the card: the questions and why it was saved. The decision keeps it with the item, and no destination receives it. Then pick by its digit the choice that places it with the note. A note for the fleet is " + ChoiceBindings[route.ChoiceSuggestion].Key + "'s, asked after its rating", Footer: KeyNote + " note", Run: b.onItem(b.note)},
+		gotermboard.Action{Keys: []string{KeyClaude}, Label: "talk the item through with Claude: asks for a note to end its first message on, then opens an interactive claude in this terminal on a file of the item's card and text. The session places, archives or drops the item through `ingestion review` once you say so. When it exits, the tab says whether the item left review", Footer: KeyClaude + " claude", Run: b.onItem(b.claude)},
 		gotermboard.Action{Keys: []string{"o"}, Label: "open the item's URL in the browser", Footer: "o open", Run: b.onItem(func(m *gotermboard.Model, it item) tea.Cmd { return b.choiceKeys.OpenURL(m, it.Key, it.URL) })},
 		gotermboard.Action{Keys: []string{"s"}, Label: sortLabel(), Footer: "s sort", Run: func(m *gotermboard.Model) tea.Cmd {
 			b.sortAt = (b.sortAt + 1) % len(sorts)
@@ -62,12 +60,13 @@ func sortLabel() string {
 	return "next sort, in turn: " + strings.Join(words, ", then ")
 }
 
-// The keys of the drop, the comments' read, the transcript and the note.
+// The keys of the drop, the comments' read, the transcript, the note and the Claude session.
 const (
 	KeyDrop       = "d"
 	KeyComments   = "c"
 	KeyTranscript = "t"
 	KeyNote       = "n"
+	KeyClaude     = "C"
 )
 
 // transcript shows the transcript of it, or hides it again.
@@ -118,7 +117,7 @@ func (b *Board) chooseBy(c route.Choice) func(*gotermboard.Model, item) tea.Cmd 
 			m.Say(why)
 			return nil
 		}
-		return b.pick(m, it, choice, nil, "")
+		return b.pick(m, it, choice, nil)
 	}
 }
 
@@ -138,20 +137,22 @@ func (e noteEntry) name() string {
 }
 
 // noteEntries is each choice in the queue's read that places an item, in order, then each
-// destination that none of them reaches, which the note's menu numbers from 1 to 9.
+// destination that none of them reaches, which the note's menu numbers from 1 to 9. A choice or
+// destination on the fleet side is left out, because a note for the fleet is the fleet choice's
+// own.
 func noteEntries(h held) []noteEntry {
 	var out []noteEntry
 	reached := map[string]bool{}
 	for _, c := range h.choices {
-		if r, ok := route.ChoiceOf(c.Choice); ok && r.Places() {
+		if c.Destination != nil {
+			reached[*c.Destination] = true
+		}
+		if r, ok := route.ChoiceOf(c.Choice); ok && r.Places() && !onFleetSide(c.Side) {
 			out = append(out, noteEntry{choice: &c})
-			if c.Destination != nil {
-				reached[*c.Destination] = true
-			}
 		}
 	}
 	for _, d := range h.destinations {
-		if !reached[d.Name] {
+		if !reached[d.Name] && !onFleetSide(d.Side) {
 			out = append(out, noteEntry{destination: &d})
 		}
 	}
@@ -160,17 +161,18 @@ func noteEntries(h held) []noteEntry {
 
 // pick places it by choice, with a note where one was written, as ChoiceKeys.Pick asks and
 // relates.
-func (b *Board) pick(m *gotermboard.Model, it item, choice server.ReviewChoice, note *string, noteFile string) tea.Cmd {
+func (b *Board) pick(m *gotermboard.Model, it item, choice server.ReviewChoice, note *string) tea.Cmd {
 	return b.choiceKeys.Pick(m, it.Key, choice, b.queue.Value().watchDefault, server.PlaceRequest{Note: note},
 		func(body server.PlaceRequest, landed chan<- bool) tea.Cmd {
-			return b.placeWrite(m, it, body, noteFile, landed)
+			return b.placeWrite(m, it, body, landed)
 		})
 }
 
-// placeWrite sends body, the placement of it, with the card as presented. A note's file goes once
-// the placement lands, and stays, named in the error, where it does not. Where landed is not nil,
-// it carries whether the placement landed, and a failure says that nothing went to psyche.
-func (b *Board) placeWrite(m *gotermboard.Model, it item, body server.PlaceRequest, noteFile string, landed chan<- bool) tea.Cmd {
+// placeWrite sends body, the placement of it, with the card as presented. Once it lands, the
+// drafts of the item's notes go. Where it does not, they stay, and the error names the key that
+// opens on each. Where landed is not nil, it carries whether the placement landed, and a failure
+// says that nothing went to psyche.
+func (b *Board) placeWrite(m *gotermboard.Model, it item, body server.PlaceRequest, landed chan<- bool) tea.Cmd {
 	key := it.Key
 	body.Presented, body.DecidedAfterMS = b.presented(m, key, time.Now())
 	doing := "placing " + key + " by " + body.Choice
@@ -182,15 +184,14 @@ func (b *Board) placeWrite(m *gotermboard.Model, it item, body server.PlaceReque
 	}
 	return b.writeRow(m, key, doing, func() (string, error) {
 		said, err := b.service.Place(b.ctx, key, body)
-		err = Landed(landed, err)
-		if noteFile == "" {
-			return said, err
+		err = b.choiceKeys.Placed(key, Landed(landed, err))
+		switch {
+		case err == nil:
+			b.notes.keep(key, "")
+		case b.notes.draft(key) != "":
+			err = fmt.Errorf("%w; %s opens on the note you typed", err, KeyNote)
 		}
-		if err != nil {
-			return "", fmt.Errorf("%w; the note is kept at %s", err, noteFile)
-		}
-		_ = os.Remove(noteFile)
-		return said, nil
+		return said, err
 	})
 }
 
@@ -309,9 +310,9 @@ func causesOf(it item) []cause {
 	return append(fields, causes...)
 }
 
-// note hands the terminal to the person's editor on a file for the note, then asks by its digit
-// the choice or destination that places the item with the note. A note that is not placed stays in
-// its file, and the footer names the file.
+// note asks for a note for ingestion in the box under the card, then asks by its digit the choice
+// or destination that places the item with the note. esc, or a placement that fails, keeps the
+// note, and n opens on it again.
 func (b *Board) note(m *gotermboard.Model, it item) tea.Cmd {
 	placing := noteEntries(b.queue.Value())
 	if len(placing) == 0 {
@@ -319,93 +320,51 @@ func (b *Board) note(m *gotermboard.Model, it item) tea.Cmd {
 		m.Say(cmp.Or(why, "the service names no choice that places, so a note places nothing"))
 		return nil
 	}
-	path, err := noteFile(it)
-	if err != nil {
-		m.Say("the note did not open for writing: " + err.Error())
-		return nil
-	}
-	editor := gotermboard.EditorCommand(context.Background(), path)
-	return b.outside.HandOver(m, editor, func(m *gotermboard.Model, err error, stderr []byte) tea.Cmd {
-		if err != nil {
-			m.Say("the editor failed: " + gotermboard.LastLine(stderr, err) + "; the note is kept at " + path)
-			return nil
-		}
-		written, err := os.ReadFile(path)
-		if err != nil {
-			m.Say("the note was not read back: " + err.Error())
-			return nil
-		}
-		note := noteText(string(written))
-		if note == "" {
-			_ = os.Remove(path)
-			m.Say("the note was left empty, so nothing was placed")
-			return nil
-		}
-		var choices []gotermboard.Choice
-		for i, e := range placing {
-			var label string
-			if e.choice != nil {
-				label = choiceLabel(*e.choice, b.queue.Value().watchDefault)
-			} else {
-				label = destinationLabel(*e.destination)
-			}
-			choices = append(choices, gotermboard.Choice{Key: strconv.Itoa(i + 1), Label: label})
-		}
-		m.Ask(gotermboard.Question{
-			Text: "place " + Outsider(it.Key) + " with the note by:", Choices: choices,
-			Cancel: func() tea.Cmd {
-				m.Say("nothing placed; the note is kept at " + path)
+	askNote(m, &b.notes, it.Key, "note on "+Outsider(it.Key)+" for ingestion: the questions and why it was saved. The decision keeps it with the item:",
+		KeyNote, func(note string) tea.Cmd {
+			if note == "" {
+				m.Say("the note was left empty, so nothing was placed")
 				return nil
-			},
-			Answer: func(picked string) tea.Cmd {
-				n, _ := strconv.Atoi(picked)
-				e := placing[n-1]
-				switch {
-				case e.destination != nil:
-					return AskRating(m, it.Key, e.destination.Name, func(rating *server.Rating) tea.Cmd {
-						return b.placeWrite(m, it, server.PlaceRequest{Destination: e.destination.Name, Note: &note, Rating: rating}, path, nil)
-					})
-				case e.choice.Missing != nil:
-					m.Say(*e.choice.Missing + "; the note is kept at " + path)
-					return nil
-				}
-				return b.pick(m, it, *e.choice, &note, path)
-			},
+			}
+			return b.placeNote(m, it, note, placing)
 		})
-		return nil
-	})
+	return nil
 }
 
-// noteFile writes a file for the note on it, opening on # lines that say what the note is for and
-// name the item.
-func noteFile(it item) (string, error) {
-	f, err := os.CreateTemp("", "ingestion-note-*.md")
-	if err != nil {
-		return "", err
-	}
-	guide := "\n# The questions this item should answer, and why it was saved. The fleet choice's model read answers them.\n" +
-		"# Lines opening with # are dropped, and an empty note places nothing.\n" +
-		"# " + strings.Join(strings.Fields(terminalcontrol.Strip(it.Key+" · "+orDash(it.Title))), " ") + "\n"
-	_, err = f.WriteString(guide)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-		return "", err
-	}
-	return f.Name(), nil
-}
-
-// noteText is what the editor saved, less every # line.
-func noteText(written string) string {
-	var kept []string
-	for _, line := range strings.Split(written, "\n") {
-		if !strings.HasPrefix(line, "#") {
-			kept = append(kept, line)
+// placeNote asks by its digit the choice or destination in placing that places it with note.
+func (b *Board) placeNote(m *gotermboard.Model, it item, note string, placing []noteEntry) tea.Cmd {
+	var choices []gotermboard.Choice
+	for i, e := range placing {
+		var label string
+		if e.choice != nil {
+			label = choiceLabel(*e.choice, b.queue.Value().watchDefault)
+		} else {
+			label = destinationLabel(*e.destination)
 		}
+		choices = append(choices, gotermboard.Choice{Key: strconv.Itoa(i + 1), Label: label})
 	}
-	return strings.TrimSpace(strings.Join(kept, "\n"))
+	kept := func(said string) tea.Cmd {
+		m.Say(said + ", and " + KeyNote + " opens on the note you typed")
+		return nil
+	}
+	m.Ask(gotermboard.Question{
+		Text: "place " + Outsider(it.Key) + " with the note by:", Choices: choices,
+		Cancel: func() tea.Cmd { return kept("nothing placed") },
+		Answer: func(picked string) tea.Cmd {
+			n, _ := strconv.Atoi(picked)
+			e := placing[n-1]
+			switch {
+			case e.destination != nil:
+				return AskRating(m, it.Key, e.destination.Name, func(rating *server.Rating) tea.Cmd {
+					return b.placeWrite(m, it, server.PlaceRequest{Destination: e.destination.Name, Note: &note, Rating: rating}, nil)
+				})
+			case e.choice.Missing != nil:
+				return kept(*e.choice.Missing)
+			}
+			return b.pick(m, it, *e.choice, &note)
+		},
+	})
+	return nil
 }
 
 // writeRow queues run on the item key names, confirmed on the screen's loop. The item leaves the
