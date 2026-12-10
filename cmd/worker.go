@@ -417,8 +417,7 @@ var workerRunCmd = &cobra.Command{
 		"\n" +
 		"It runs each model stage through the adapter that the [model] table names.\n" +
 		"An arm's task asks for the model that its replay named, at the quality\n" +
-		"gate's effort. It runs the model read only where it also runs the scan,\n" +
-		"because the scanner reads each suggestion before it is kept:\n" +
+		"gate's effort:\n" +
 		"\n" +
 		"  [model]\n" +
 		"  adapter            queue or claude-cli. With none, the worker claims no\n" +

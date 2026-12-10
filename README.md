@@ -1933,7 +1933,7 @@ write queues one task of capability `model-read`. It queues none where the item 
 read that answers the decision's note. A person's drop or move withdraws it where it has not run.
 The task carries the read decision's lens, and the note that a person wrote with
 `review place --note`, or the note's draft that the read took. A worker whose config names a
-`[model]` adapter, and that runs the scan, claims it. It reads the item's media type, title, URL
+`[model]` adapter claims it. It reads the item's media type, title, URL
 and its parse's text, cut at a fixed length, and the prompt tells the model where the text stops.
 It puts them to the model through `prompts/model-read/prompt.tmpl` and the lens's file in
 `prompts/model-read/lenses/`, beside the lens's context where the worker opened a reader.
