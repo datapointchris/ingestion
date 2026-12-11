@@ -53,11 +53,26 @@ type Answer struct {
 	Chapters []AnswerChapter `json:"chapters"`
 }
 
-// AnswerChapter is one chapter's description, by the number that its item's
-// key ends in.
+// AnswerChapter is one chapter's description, by the id that the prompt
+// quoted it under.
 type AnswerChapter struct {
-	Chapter     int    `json:"chapter"`
+	ID          string `json:"id"`
 	Description string `json:"description"`
+}
+
+// ChapterID is the id that the prompt quotes the chapter under whose item's
+// key ends in number. Its letter keeps a model from answering with the
+// chapter number that a title prints, which differs from the key's wherever
+// the outline lists front matter.
+func ChapterID(number int) string {
+	return "k" + strconv.Itoa(number)
+}
+
+// chapterNumber is the number that id names, as ChapterID writes it.
+func chapterNumber(id string) (int, bool) {
+	digits, ok := strings.CutPrefix(id, "k")
+	n, err := strconv.Atoi(digits)
+	return n, ok && err == nil && n > 0
 }
 
 // ReadAnswer checks raw against the answer's schema and decodes it.
@@ -72,18 +87,22 @@ func ReadAnswer(raw json.RawMessage) (Answer, error) {
 	return a, nil
 }
 
-// Each is the answer's description of each chapter that it names once, with
-// its whitespace collapsed. A chapter that the answer names twice takes
-// neither description, because nothing tells which one the model meant.
+// Each is the answer's description of each chapter that it names once, by
+// the chapter's number, with its whitespace collapsed. A chapter that the
+// answer names twice takes neither description, because nothing tells which
+// one the model meant.
 func (a Answer) Each() map[int]string {
 	named := map[int]int{}
 	for _, c := range a.Chapters {
-		named[c.Chapter]++
+		if n, ok := chapterNumber(c.ID); ok {
+			named[n]++
+		}
 	}
 	out := map[int]string{}
 	for _, c := range a.Chapters {
-		if text := strings.Join(strings.Fields(c.Description), " "); named[c.Chapter] == 1 && text != "" {
-			out[c.Chapter] = text
+		n, ok := chapterNumber(c.ID)
+		if text := strings.Join(strings.Fields(c.Description), " "); ok && named[n] == 1 && text != "" {
+			out[n] = text
 		}
 	}
 	return out

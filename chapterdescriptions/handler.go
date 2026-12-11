@@ -82,7 +82,7 @@ type PromptData struct {
 
 // QuotedChapter is one chapter as the prompt quotes it.
 type QuotedChapter struct {
-	Number   int
+	ID       string
 	Title    string
 	Headings []string
 	Pages    []QuotedPage
@@ -104,7 +104,7 @@ func Quote(title string, chapters []store.ChapterOutline, units []store.Unit) Pr
 	runes, headings := min(openingPages*pageRunes, quotedRunesMost/n), max(1, min(headingsMost, headingsAllMost/n))
 	data := PromptData{Book: title}
 	for _, c := range chapters {
-		q := QuotedChapter{Number: c.Number, Title: c.Title, Headings: c.Headings[:min(len(c.Headings), headings)]}
+		q := QuotedChapter{ID: ChapterID(c.Number), Title: c.Title, Headings: c.Headings[:min(len(c.Headings), headings)]}
 		left := runes
 		for page := max(1, c.PDFPageStart); page <= min(c.PDFPageEnd, c.PDFPageStart+openingPages-1, len(units)) && left > 0; page++ {
 			text := cut(units[page-1].Text, min(pageRunes, left))

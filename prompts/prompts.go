@@ -67,7 +67,7 @@ var Contents = load("contents", "1", nil)
 
 // ChapterDescriptions is the chapter descriptions stage's prompt, which
 // describes each chapter of a book in one sentence.
-var ChapterDescriptions = load("chapter-descriptions", "1", nil)
+var ChapterDescriptions = load("chapter-descriptions", "2", nil)
 
 // Topics is the topics stage's prompt, which splits a memo's transcript into
 // its topics.

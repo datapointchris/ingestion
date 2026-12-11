@@ -13,9 +13,9 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["chapter", "description"],
+        "required": ["id", "description"],
         "properties": {
-          "chapter": {"description": "The number in the chapter's brackets, which its item's key ends in.", "type": "integer", "minimum": 1},
+          "id": {"description": "The id in the chapter's brackets: k, then the number that its item's key ends in. It is never a number that the book prints, because a title's own chapter number differs from it wherever the outline lists front matter.", "type": "string", "pattern": "^k[1-9][0-9]*$"},
           "description": {"description": "One sentence that names what the chapter teaches.", "type": "string", "minLength": 1, "maxLength": 400}
         }
       }

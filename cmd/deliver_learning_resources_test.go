@@ -685,10 +685,10 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 			reading++
 			each := []map[string]any{}
 			for _, line := range strings.Split(prompt, "\n") {
-				if rest, ok := strings.CutPrefix(line, "[chapter "); ok {
+				if rest, ok := strings.CutPrefix(line, "[id k"); ok {
 					number, _, _ := strings.Cut(rest, "]")
 					if n, _ := strconv.Atoi(number); n != 1 || reading > 1 {
-						each = append(each, map[string]any{"chapter": n, "description": "  " + described(n, reading) + "\n"})
+						each = append(each, map[string]any{"id": chapterdescriptions.ChapterID(n), "description": "  " + described(n, reading) + "\n"})
 					}
 				}
 			}
@@ -737,7 +737,7 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 		t.Fatalf("the stage started %+v, want one run on %s", starts, chapterdescriptions.DefaultModel)
 	}
 	prompt := dispatch.prompt(starts[0].Key)
-	for _, quoted := range []string{"[chapter 2] Chapter 2\n", "- Section 2.1\n", "[PDF page 4]\nChapter 2 opens\n", "[PDF page 5]\nChapter 2 goes on\n"} {
+	for _, quoted := range []string{"[id k2] Chapter 2\n", "- Section 2.1\n", "[PDF page 4]\nChapter 2 opens\n", "[PDF page 5]\nChapter 2 goes on\n"} {
 		if !strings.Contains(prompt, quoted) {
 			t.Errorf("the prompt does not quote %q:\n%s", quoted, prompt)
 		}
