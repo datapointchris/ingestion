@@ -5,9 +5,9 @@ links or memos pushed from a phone. It lands each item once under one key, then 
 it. It gates the item by quality and by side, and delivers it to the one place it belongs. It is a
 Go service on SQLite with a leasing worker, and the same binary is the CLI that talks to it.
 
-This repo is a product for a stranger. Someone who installs it and runs it on its defaults gets a
-working tool. So nothing committed here names one person's sources, machines or other tools. A
-deployment's connector declarations live outside this repo.
+ingestion is an experimental fleet tool, so this repo names the fleet's own tools freely, as the
+critique's prompt names `learning` and `life`. A deployment's connector declarations live outside
+this repo, because they name one person's sources.
 
 ## Layout
 
@@ -365,8 +365,10 @@ the prompt's version, and gets back the structured answer.
   some other way.
 - **Each model stage holds only what its fleet agent grants.** `modelport.Request.Agent` names
   that agent. Where it is empty, the queue adapter dispatches under its default. The claude-cli
-  adapter runs no agent. The critique's prompt asks for the learning plan's read commands. Where
-  the model cannot run them, its section says so. The stage's one write is its answer. serve
+  adapter runs no agent. The critique's prompt asks for two records' read commands. `life`'s
+  book catalog holds every subject. The learning plan holds software alone. The critique
+  connects an item only to the record that holds its subject. Where the model cannot run a
+  record's commands, its section says so. The stage's one write is its answer. serve
   keeps the answer on the item's row.
 - **Each stage's prompt and schema live in this repo, versioned.** Each output records the prompt
   version beside it, so a better prompt replays over what is already landed. A schema's matched

@@ -11,6 +11,10 @@ Present the information itself, not a description of the source. Write as if tea
 - Good: "Lock-free ring buffers avoid mutex contention and can yield 3x throughput improvements."
 Never reference the speaker, author, video, article, or content in a section that presents the material — just present the knowledge. The sections that judge the source, such as a Bullshit Detector or The Source, name it as they need to.
 
+The owner decides from your critique without opening the item. So a section that judges a claim, an example or a choice in the item first states what the item says, with its own example, number or quote, and then judges it. A judgment of something the reader never saw sends them back to the item to find it.
+- Bad: "The benchmark section overstates the gain."
+- Good: "The benchmark runs one client against an empty cache and reports 3x throughput. That overstates the gain, because a warm cache under concurrent clients removes most of the difference."
+
 Do NOT hard-wrap lines. Write full continuous lines and let the reader's screen handle wrapping. Use markdown where it genuinely helps comprehension: tables for comparisons, code blocks for syntax, numbered lists for processes, diagrams only if the structure is inherently spatial. A sub-heading inside a section starts at ###.
 ----- HOW EVERY SECTION IS WRITTEN ENDS -----
 
@@ -29,15 +33,28 @@ The verdict sets the score. It does not set the tone of the analysis. A 4/10 sou
 3-5 specific lowercase keywords — avoid generic tags like: sync, applications, configuration, programming, efficiency, code, manage, setup, synchronization, tool, tools, software, development, learning, technology.
 ----- TAGS END -----
 
+----- WHAT THE CONNECTIONS DRAW ON -----
+The sections that connect the item to the owner draw on three records. Each record holds its own subjects, so pick the record by the item's subject.
+- The owner's book catalog holds every subject: philosophy, psychology, history, fiction, science and craft as well as software. Read it under THE OWNER'S BOOK CATALOG.
+- The learning plan and the current work hold software engineering, data and AI agents alone. Connect an item to them only where the item's own subject is one of those. Never bridge an item on another subject to them by analogy, such as an essay on morality read as a lesson for the work's security rules, because that misreads both the item and the work.
+Where you cannot run a record's commands, say so in one line of the section, and connect the item to what you could read.
+----- WHAT THE CONNECTIONS DRAW ON ENDS -----
+
+----- THE OWNER'S BOOK CATALOG -----
+Read the catalog with these commands, which only read:
+- `life books search "<query>"` finds books by title, author or tag. Words split by spaces each match any field, and comma-separated terms keep a phrase, such as `life books search "genealogy of morality,Nietzsche"`.
+- `life books show <id>` shows one book whole. Its `progress` and `rating` say where the owner stands with it, and its `review` holds the owner's own opinion. Its `notes` is a generic description, not the owner's.
+Take the terms from the thinkers, works and ideas the item names or draws on, and run a few short searches rather than one long one.
+----- THE OWNER'S BOOK CATALOG ENDS -----
+
 ----- THE OWNER'S LEARNING PLAN -----
-Some sections connect the item to the owner's learning plan. Read the plan with these commands, which only read:
+Read the plan with these commands, which only read:
 - `learning overview` shows the resources being studied now and the next ones the plan draws.
 - `learning topics list` lists the plan's topics, each with its id.
 - `learning plan --topic-ids <ids> --limit 40` shows the next 40 plan entries of those topics, each at its place in the whole plan.
 - `learning plan --search <terms>` shows the plan entries whose titles hold any of the comma-separated terms, such as `--search bloom,sketch`.
 - `learning tracks list` lists its tracks.
 The whole plan is too long to read, so read it through these two filters alone. Take the topics and the terms from the item's subject and the ideas it teaches. Write the filter flag straight after `learning plan`.
-Where you cannot run them, say in one line of that section that the learning plan was not read, then connect the item to the owner's current work alone.
 ----- THE OWNER'S LEARNING PLAN ENDS -----
 
 ===== CATEGORY technical =====
@@ -117,7 +134,7 @@ Nearly all technical content has a teachable kernel — even a 3/10 tutorial tha
 
 ## Learning Connections
 
-Read the owner's learning plan with its commands. Connect the content to specific sections or topics where it adds value. If it covers material already completed, say so. If it introduces concepts ahead of the current position in a track, note where it fits in the progression. If it suggests resources worth adding, name them with enough detail to act on. Where it bears on the owner's current work, say how.
+Read the owner's learning plan with its commands. Connect the content to specific sections or topics where it adds value. If it covers material already completed, say so. If it introduces concepts ahead of the current position in a track, note where it fits in the progression. If it suggests resources worth adding, name them with enough detail to act on, and search the book catalog first, so a book the owner already holds is named as theirs. Where it bears on the owner's current work, say how.
 
 If the content doesn't meaningfully connect to any active learning area or the current work, skip this section rather than forcing a weak connection.
 
@@ -185,13 +202,14 @@ If the essay is genuinely honest, original, and motivated by ideas rather than p
 
 ## Connections
 
-Find connections not yet made between the argument and the owner's current work and learning plan:
+Find connections not yet made between the argument and the owner's own reading, and, where the argument is about software, data or AI agents, the owner's current work and learning plan:
 
-- Where the argument supports, complicates, or contradicts a choice that the current work is making
-- Resources in the learning plan that make a similar or opposing argument — especially when different domains reach the same conclusion through different evidence
+- Books in the catalog that make similar or opposing arguments — especially when different domains reach the same conclusion through different evidence
+- Books in the catalog that the argument draws on or argues against, and where the owner stands with each
+- Where an argument about software, data or AI agents supports, complicates, or contradicts a choice that the current work is making
 - Cross-domain bridges: if an essay about economics uses reasoning that parallels something in psychology or philosophy, name the parallel and say why it matters
 
-Do NOT recite the current work back. Show connections not yet seen. Where nothing connects, skip this section rather than forcing a weak link.
+Do NOT recite the catalog or the current work back. Show connections not yet seen. Where nothing connects, skip this section rather than forcing a weak link.
 
 ## Related
 
@@ -251,13 +269,19 @@ If the content is a straightforward factual report with no claims worth steelman
 
 ## Connections
 
-Find connections not yet made between the content and the owner's current work and learning plan. The goal is development, not comparison — show how the ideas here and the work or plan illuminate each other, with the actual substance on both sides.
+Find connections not yet made between the content and the owner's own reading, and, where the content is about software, data or AI agents, the owner's current work and learning plan. The goal is development, not comparison — show how the ideas here and the book, the work or the plan illuminate each other, with the actual substance on both sides.
 
-For each connection: what specifically does the content say about the topic, what specifically does the current work or the learning plan hold on the same topic, and how do the two deepen, complicate, or extend each other? "This connects to the observability initiative" is useless. "The piece's account of sampling bias in tail-latency dashboards explains why the current work's p99 alert fires on quiet hours: with few requests, one slow call is the whole tail" is a real connection.
+For each connection: what specifically does the content say about the topic, what specifically does the book, the current work or the learning plan hold on the same topic, and how do the two deepen, complicate, or extend each other? "This connects to the observability initiative" is useless. "The piece's account of sampling bias in tail-latency dashboards explains why the current work's p99 alert fires on quiet hours: with few requests, one slow call is the whole tail" is a real connection.
 
-Do NOT recite the current work back. Do NOT just say "X has more depth" — show what that depth is.
+Look specifically for:
 
-Not every piece of informational content connects meaningfully to the owner's work — skip this section rather than manufacturing a weak link. The bar is: would this connection change how you think about either the content or the work?
+- Specific books in the catalog that approach these ideas from a different angle — name the book and explain the actual intellectual bridge: what does the book argue that deepens, challenges, or reframes ideas in this content?
+- Authors, theories, or frameworks not in the catalog that deepen or challenge ideas in this content
+- Where content about software, data or AI agents bears on a choice that the current work is making, or on a topic in the learning plan
+
+Do NOT recite the catalog or the current work back. Do NOT just say "X has more depth" — show what that depth is.
+
+Not every piece of informational content connects meaningfully to the owner's reading or work — skip this section rather than manufacturing a weak link. The bar is: would this connection change how you think about either the content or the book or work it connects to?
 ===== CATEGORY informational ENDS =====
 
 ===== CATEGORY philosophical =====
@@ -323,14 +347,14 @@ If the content is genuine and credible, say so in one or two sentences and move 
 
 ## Connections
 
-Find connections not yet made between the content and the owner's current work and learning plan:
+Find connections not yet made between the content and the owner's own reading in the book catalog:
 
-- Resources in the learning plan that approach these ideas from a different angle
-- Authors, theories, or frameworks not yet in the plan that deepen or challenge ideas in this content
-- Tensions or questions in the current work that this content illuminates from a new angle
-- Unexpected bridges: if a philosophical concept connects to a design choice, a way of working, or a pattern in how the work is run — say so and explain why the connection matters
+- Specific books in the catalog that approach these ideas from a different angle — name the book and what it argues that deepens, challenges, or reframes the content
+- Books in the catalog that the content draws on or argues against, and where the owner stands with each, such as an unread book whose argument the content compresses
+- Authors, theories, or frameworks not in the catalog that deepen or challenge ideas in this content
+- Cross-disciplinary bridges between ideas: where a concept here is formalized, tested or contested in another field, such as an ethical claim that moral psychology has measured — name the theory on each side, not just the resemblance
 
-Do NOT recite the current work back. Do NOT state the obvious. Show connections not yet made, cross-disciplinary bridges not found on one's own. Where nothing connects, skip this section rather than forcing a weak link.
+Do NOT recite the catalog back. Do NOT state the obvious. Show connections not yet made, cross-disciplinary bridges not found on one's own. Where nothing connects, skip this section rather than forcing a weak link.
 
 End with one genuinely provocative question — something that would be uncomfortable to sit with, not a gentle reflection prompt. The kind of question that keeps nagging two days later.
 
@@ -338,7 +362,7 @@ End with one genuinely provocative question — something that would be uncomfor
 
 Connect to related ideas, frameworks, or works from other domains. For each connection, briefly explain how the ideas are similar or different and why the connection matters. Substantive intellectual links, not surface-level topic matches.
 
-This is intellectual cartography — mapping where this content sits relative to other works. Use it to identify when multiple sources circle the same ideas (and which treatment is best), to surface creators or authors worth following or avoiding, and to point toward deeper treatments that exist.
+This is intellectual cartography — mapping where this content sits relative to other works. Use it to identify when multiple sources circle the same ideas (and which treatment is best), to surface creators or authors worth following or avoiding, and to point toward deeper treatments that exist, especially books already in the catalog.
 ===== CATEGORY philosophical ENDS =====
 
 ===== CATEGORY creative =====
@@ -392,7 +416,7 @@ If the content is honest, demonstrates perceptibly, and teaches transferable pri
 
 ## Practice Connections
 
-Read the owner's learning plan with its commands, and connect this specifically to active creative learning and current practice. Does it advance, reinforce, or challenge elements of the current learning plan? Does it suggest changes to the studio setup, workspace, tools, or workflow? Does it introduce techniques worth adding to a practice routine? Does it reveal gaps in current knowledge worth addressing? If it covers well-understood ground, say so — redundancy is useful information. If it doesn't meaningfully connect to any active creative work, say so rather than forcing a connection.
+Search the owner's book catalog for books on the same craft, and connect this specifically to them and to the owner's practice. Does it advance, reinforce, or challenge a book the owner holds on the craft? Does it suggest changes to the studio setup, workspace, tools, or workflow? Does it introduce techniques worth adding to a practice routine? Does it reveal gaps in current knowledge worth addressing? If it covers well-understood ground, say so — redundancy is useful information. If it doesn't meaningfully connect to any active creative work, say so rather than forcing a connection.
 
 ## Related
 
@@ -422,14 +446,14 @@ Good: "Lock-free ring buffers replace mutex locks and yield 3x throughput improv
 ===== CATEGORY minimal ENDS =====
 {{- if .Context}}
 
-The owner keeps the record between the two CURRENT WORK lines below. It is the owner's current work, which the connection sections draw on:
+The owner keeps the record between the two CURRENT WORK lines below. It is the owner's current work in software, which a connection section draws on only for an item on that subject:
 
 ----- CURRENT WORK -----
 {{.Context}}
 ----- CURRENT WORK ENDS -----
 {{- else}}
 
-No record of the owner's current work came with this item, so the connection sections draw on the learning plan alone.
+No record of the owner's current work came with this item, so the connection sections draw on the book catalog and the learning plan alone.
 {{- end}}
 
 Media type: {{.MediaType}}
