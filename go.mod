@@ -2,7 +2,7 @@ module github.com/datapointchris/ingestion
 
 go 1.26.8
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	charm.land/bubbletea/v2 v2.1.3
@@ -31,7 +31,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.0
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.37.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0

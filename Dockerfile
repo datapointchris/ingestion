@@ -2,7 +2,7 @@
 
 # One image runs both processes: `ingestion serve` and `ingestion worker run`.
 # The Go stage's tag is the toolchain go.mod names.
-FROM golang:1.26.11 AS build
+FROM golang:1.26.12 AS build
 WORKDIR /src
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=bind,source=go.mod,target=go.mod \
@@ -36,21 +36,21 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # pdf-docling's layout and table models, each file at the commit and SHA-256
 # that download-docling-models pins. Their stage reads only that script, so a
 # source change leaves the download cached.
-FROM golang:1.26.11 AS docling-models
+FROM golang:1.26.12 AS docling-models
 RUN --mount=type=bind,source=release/download-docling-models,target=/usr/local/bin/download-docling-models \
     download-docling-models /out/docling-models
 
 # audio-whisper's model, each file at the commit and SHA-256 that
 # download-whisper-model pins. Its stage reads only that script, as the
 # Docling models' does.
-FROM golang:1.26.11 AS whisper-model
+FROM golang:1.26.12 AS whisper-model
 RUN --mount=type=bind,source=release/download-whisper-model,target=/usr/local/bin/download-whisper-model \
     download-whisper-model /out/whisper-models
 
 # The ffmpeg that audio-whisper decodes audio with, at the build and SHA-256
 # that install-tools pins, with its LGPL license. Its archive is xz, which the
 # Go image cannot unpack, so the stage installs xz first.
-FROM golang:1.26.11 AS ffmpeg
+FROM golang:1.26.12 AS ffmpeg
 RUN apt-get update && apt-get install -y --no-install-recommends xz-utils && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=bind,source=release/install-tools,target=/usr/local/bin/install-tools \
     install-tools /out/ffmpeg ffmpeg
