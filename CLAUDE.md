@@ -5,8 +5,8 @@ links or memos pushed from a phone. It lands each item once under one key, then 
 it. It gates the item by quality and by side, and delivers it to the one place it belongs. It is a
 Go service on SQLite with a leasing worker, and the same binary is the CLI that talks to it.
 
-ingestion is an experimental fleet tool, so this repo names the fleet's own tools freely, as the
-critique's prompt names `learning` and `life`. A deployment's connector declarations live outside
+ingestion runs only on the fleet's boxes, so this repo names the fleet's own tools freely. The
+critique's prompt names `learning` and `life`, for one. A deployment's connector declarations live outside
 this repo, because they name one person's sources.
 
 ## Layout
