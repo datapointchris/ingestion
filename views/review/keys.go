@@ -38,6 +38,7 @@ func (b *Board) Actions() []gotermboard.Action {
 	}
 	return append(actions,
 		gotermboard.Action{Keys: []string{KeyComments}, Label: "read what the video's top comments say about it: one model call, once per item, whose answer the card shows once it lands. A second c shows how the read stands, and asks again where the read failed", Footer: KeyComments + " comments", Run: b.onItem(b.comments)},
+		gotermboard.Action{Keys: []string{KeyCritique}, Label: "ask for a critique of the item read whole: one model call, once per item, whose answer the card shows once it lands. A second " + KeyCritique + " shows how the critique stands, and asks again where it failed", Footer: KeyCritique + " critique", Run: b.onItem(b.critique)},
 		gotermboard.Action{Keys: []string{KeyTranscript}, Label: "show or hide a video's or a recording's transcript, which the card hides so the critique leads", Footer: KeyTranscript + " transcript", Run: b.onItem(b.transcript)},
 		gotermboard.Action{Keys: []string{KeyNote}, Label: "write a note on the item for ingestion in the box under the card: the questions and why it was saved. The decision keeps it with the item, and no destination receives it. Then pick by its digit the choice that places it with the note. A note for the fleet is " + ChoiceBindings[route.ChoiceSuggestion].Key + "'s, asked after its rating", Footer: KeyNote + " note", Run: b.onItem(b.note)},
 		gotermboard.Action{Keys: []string{KeyClaude}, Label: "talk the item through with Claude: asks for a note to end its first message on, then opens an interactive claude in this terminal on a file of the item's card and text. The session places, archives or drops the item through `ingestion review` once you say so. When it exits, the tab says whether the item left review", Footer: KeyClaude + " claude", Run: b.onItem(b.claude)},
@@ -60,10 +61,12 @@ func sortLabel() string {
 	return "next sort, in turn: " + strings.Join(words, ", then ")
 }
 
-// The keys of the drop, the comments' read, the transcript, the note and the Claude session.
+// The keys of the drop, the comments' read, the critique, the transcript, the note and the Claude
+// session. The critique's r is the next letter of its name after the comments' c.
 const (
 	KeyDrop       = "d"
 	KeyComments   = "c"
+	KeyCritique   = "r"
 	KeyTranscript = "t"
 	KeyNote       = "n"
 	KeyClaude     = "C"
@@ -214,6 +217,28 @@ func (b *Board) comments(m *gotermboard.Model, it item) tea.Cmd {
 			return "", err
 		}
 		return "the comments of " + key + ": " + commentsWords(&c), nil
+	}}, b.reread)
+}
+
+// critique asks for the item's critique, which queues it, asks a failed one again, or answers how
+// it stands. A done critique leads the card already, so r says so at once. The queue is read
+// again once the request lands, so the card shows the critique's state.
+func (b *Board) critique(m *gotermboard.Model, it item) tea.Cmd {
+	if it.Critique == nil {
+		m.Say("the critique of " + Outsider(it.Key) + ": " + critiqueWords(nil))
+		return nil
+	}
+	if it.Critique.State == server.CritiqueDone {
+		m.Say("the critique of " + Outsider(it.Key) + " leads its card")
+		return nil
+	}
+	key := it.Key
+	return b.writes.Start(m, keywrites.Write{Doing: "asking for the critique of " + key, Run: func() (string, error) {
+		c, err := b.service.Critique(b.ctx, key)
+		if err != nil {
+			return "", err
+		}
+		return "the critique of " + key + ": " + critiqueWords(&c), nil
 	}}, b.reread)
 }
 

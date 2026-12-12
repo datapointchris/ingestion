@@ -303,7 +303,7 @@ func critiqueCell(it item) gotermboard.Cell {
 	switch {
 	case it.critiqueFault != "":
 		return gotermboard.C("unreadable", gotermboard.Red)
-	case it.Critique == nil, it.Critique.State == server.CritiqueMissing:
+	case it.Critique == nil, it.Critique.State == server.CritiqueUnasked:
 		return dash()
 	case it.Critique.State == server.CritiqueFailed:
 		return gotermboard.C("failed", gotermboard.Red)

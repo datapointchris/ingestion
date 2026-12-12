@@ -58,6 +58,9 @@ type ServerInterface interface {
 	// ReadItemComments Ask for the read of an item's top comments, and how it stands
 	// (POST /api/v1/items/{key}/comments)
 	ReadItemComments(w http.ResponseWriter, r *http.Request, key string)
+	// RequestItemCritique Ask for the critique of an item in review, and how it stands
+	// (POST /api/v1/items/{key}/critique)
+	RequestItemCritique(w http.ResponseWriter, r *http.Request, key string)
 	// MarkItem Mark an item low-quality or read
 	// (POST /api/v1/items/{key}/marks)
 	MarkItem(w http.ResponseWriter, r *http.Request, key string)
@@ -520,6 +523,32 @@ func (siw *ServerInterfaceWrapper) ReadItemComments(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReadItemComments(w, r, key)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestItemCritique operation middleware
+func (siw *ServerInterfaceWrapper) RequestItemCritique(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestItemCritique(w, r, key)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1192,6 +1221,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/items", wrapper.PushItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/items/{key}", wrapper.ShowItem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/items/{key}/comments", wrapper.ReadItemComments)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/items/{key}/critique", wrapper.RequestItemCritique)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/items/{key}/marks", wrapper.MarkItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/items/{key}/parse", wrapper.ShowItemParse)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/replays", wrapper.ReplayStage)
@@ -1766,6 +1796,45 @@ type ReadItemCommentsdefaultJSONResponse struct {
 }
 
 func (response ReadItemCommentsdefaultJSONResponse) VisitReadItemCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestItemCritiqueRequestObject struct {
+	Key string `json:"key"`
+}
+
+type RequestItemCritiqueResponseObject interface {
+	VisitRequestItemCritiqueResponse(w http.ResponseWriter) error
+}
+
+type RequestItemCritique200JSONResponse ItemCritiqueAnswer
+
+func (response RequestItemCritique200JSONResponse) VisitRequestItemCritiqueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestItemCritiquedefaultJSONResponse struct {
+	Body       Refusal
+	StatusCode int
+}
+
+func (response RequestItemCritiquedefaultJSONResponse) VisitRequestItemCritiqueResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2503,6 +2572,9 @@ type StrictServerInterface interface {
 	// ReadItemComments Ask for the read of an item's top comments, and how it stands
 	// (POST /api/v1/items/{key}/comments)
 	ReadItemComments(ctx context.Context, request ReadItemCommentsRequestObject) (ReadItemCommentsResponseObject, error)
+	// RequestItemCritique Ask for the critique of an item in review, and how it stands
+	// (POST /api/v1/items/{key}/critique)
+	RequestItemCritique(ctx context.Context, request RequestItemCritiqueRequestObject) (RequestItemCritiqueResponseObject, error)
 	// MarkItem Mark an item low-quality or read
 	// (POST /api/v1/items/{key}/marks)
 	MarkItem(ctx context.Context, request MarkItemRequestObject) (MarkItemResponseObject, error)
@@ -2949,6 +3021,32 @@ func (sh *strictHandler) ReadItemComments(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReadItemCommentsResponseObject); ok {
 		if err := validResponse.VisitReadItemCommentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestItemCritique operation middleware
+func (sh *strictHandler) RequestItemCritique(w http.ResponseWriter, r *http.Request, key string) {
+	var request RequestItemCritiqueRequestObject
+
+	request.Key = key
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RequestItemCritique(ctx, request.(RequestItemCritiqueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestItemCritique")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestItemCritiqueResponseObject); ok {
+		if err := validResponse.VisitRequestItemCritiqueResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

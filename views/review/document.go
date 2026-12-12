@@ -118,7 +118,7 @@ func critiqueSection(it item) string {
 	case it.critiqueFault != "":
 		return "\n## The critique\n\nThe critique the store keeps could not be read: " + literalLine(it.critiqueFault) + "\n"
 	case it.critique == nil:
-		return "\n## The critique\n\n" + literalLine(critiqueWords(it.Critique, it.Key)) + "\n"
+		return "\n## The critique\n\n" + literalLine(critiqueWords(it.Critique)) + "\n"
 	}
 	c := it.critique
 	var d strings.Builder

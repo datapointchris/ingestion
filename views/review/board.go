@@ -44,6 +44,8 @@ type Service interface {
 	// Comments asks for the read of what the item's top comments say, and
 	// answers how it stands.
 	Comments(ctx context.Context, key string) (server.ReviewComments, error)
+	// Critique asks for the item's critique, and answers how it stands.
+	Critique(ctx context.Context, key string) (server.ReviewCritique, error)
 }
 
 // Playlist is one playlist that a watch can add a video to, as ypl lists it.

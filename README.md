@@ -1647,6 +1647,7 @@ critique's category, reason and tags, or a sighting's fields.
 | `A` `L` `F` `W` `P` `E` | places it by `articles`, `learning`, `suggestion`, `watch` or `psyche`, or archives it, as the section on review's choices tells. The bar under the strip gives each choice a line naming where it sends an item |
 | `d` | drops it, after asking what decided it: its channel or another field of its source such as its subreddit, its title, its theme, its low quality, or none. A drop for low quality also marks it `low-quality` |
 | `c` | asks once what a video's top comments say, as the next section tells |
+| `r` | asks once for the item's critique, as the section on the critique tells. A second `r` says how it stands, and asks again where it failed |
 | `t` | shows a video's or a recording's transcript, or hides it again |
 | `n` | takes a note for ingestion in a box under the card, then places the item with it by the choice picked from a numbered menu. The decision keeps the note with the item, and no destination receives it. The menu leaves out the fleet side. `F` asks for the fleet's note itself. esc keeps the note, and `n` opens on it again |
 | `C` | opens an interactive `claude` in the terminal on a file of the item's card and text. It first asks for a note to end the session's first message. The session may read that file and run `ingestion review` with no prompt. Every other tool asks as your Claude settings say. The session places, archives or drops the item once you say how. When it exits, the tab says whether the item left review |
@@ -1760,12 +1761,21 @@ stands, and null where no source of the build reads its comments:
 - **The route refuses other items.** An item whose media type no source reads comments of gets
   422 `comments_not_read`.
 
-### Each item that waits in review takes one critique of its whole text
+### `r` critiques an item in review whole, once, when a person asks
 
-The quality gate reads only an item's opening. A talk's opening is usually its
-introduction. So once an item moves into review, the write that moves it queues one task of
-capability `critique`. Each write that moves the item out of review withdraws a queued one. That
-covers a placement, an archive and a drop, so no call is spent on a decided item.
+The quality gate reads only an item's opening. A talk's opening is usually its introduction. So
+a person can ask for a critique of the whole text, and decide from it. Until then the card shows
+how the critique stands. No item takes a critique unasked, because many items go straight
+through from review without one.
+
+`r` on an item's card posts to `POST /api/v1/items/{key}/critique`, under
+`ingestion.critiques.request`, and the answer holds to `schemas/item-critique.schema.json`. A
+person's token reaches the route without that scope. The first request queues one task of
+capability `critique`. Each later request answers how the critique stands. When the critique
+failed, the next request queues its task again. Each write that moves the item out of review
+withdraws a queued one. That covers a placement, an archive and a drop, so no call is spent on a
+decided item. The route refuses an item that waits in no review, or that the critique does not
+take, with 422 `critique_not_taken` and a message naming why.
 
 - **The critique reads the item whole.** It reads the reading parse up to a bound. When the
   worker cuts the text, the answer's `read` gives the characters shown and the total. The card
@@ -1791,8 +1801,8 @@ covers a placement, an archive and a drop, so no call is spent on a decided item
   book catalog and learning plan. Where it holds neither, each connection section says which
   record went unread.
 - **The review list carries how each item's critique stands**, and null where the item takes
-  none: `missing`, `writing`, `unclaimed`, `done` with the answer, or `failed`.
-- **A replay writes the first critique of each item that waited in review before the stage ran.**
+  none: `unasked` where nobody asked, `writing`, `unclaimed`, `done` with the answer, or `failed`.
+- **A replay writes a critique of each item in review that holds none of the prompt in force.**
   `items replay --stage critique --key <key>` runs one, so its tokens are read before the rest.
 - **The stage sits on no item's line.** It moves no phase, places nothing and delivers nothing.
 

@@ -1622,6 +1622,27 @@
         ],
         "description": "ItemCommentsAnswer is what POST /api/v1/items/{key}/comments answers: schemas/item-comments.schema.json."
       },
+      "ItemCritiqueAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "critique": {
+            "$ref": "#/components/schemas/ReviewCritique"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "key",
+          "critique"
+        ],
+        "description": "ItemCritiqueAnswer is what POST /api/v1/items/{key}/critique answers: schemas/item-critique.schema.json."
+      },
       "ItemListed": {
         "properties": {
           "key": {
@@ -6249,6 +6270,46 @@
         "summary": "Ask for the read of an item's top comments, and how it stands",
         "x-ingestion-repeat": "byContent",
         "x-ingestion-scope": "ingestion.comments.read"
+      }
+    },
+    "/api/v1/items/{key}/critique": {
+      "post": {
+        "operationId": "requestItemCritique",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemCritiqueAnswer"
+                }
+              }
+            },
+            "description": "Ask for the critique of an item in review, and how it stands"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Ask for the critique of an item in review, and how it stands",
+        "x-ingestion-repeat": "byContent",
+        "x-ingestion-scope": "ingestion.critiques.request"
       }
     },
     "/api/v1/items/{key}/marks": {

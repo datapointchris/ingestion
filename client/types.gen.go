@@ -495,6 +495,14 @@ type ItemCommentsAnswer struct {
 	SchemaVersion int            `json:"schema_version"`
 }
 
+// ItemCritiqueAnswer ItemCritiqueAnswer is what POST /api/v1/items/{key}/critique answers: schemas/item-critique.schema.json.
+type ItemCritiqueAnswer struct {
+	// Critique ReviewCritique is how an item's critique stands, and its answer once done.
+	Critique      ReviewCritique `json:"critique"`
+	Key           string         `json:"key"`
+	SchemaVersion int            `json:"schema_version"`
+}
+
 // ItemListed ItemListed is one item as the list shows it.
 type ItemListed struct {
 	// Channel Channel is who published the item, as its sightings name it, and null

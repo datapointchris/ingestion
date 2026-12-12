@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/datapointchris/ingestion/schemas/item-critique.schema.json",
+  "title": "The critique of an item in review",
+  "description": "What POST /api/v1/items/{key}/critique answers: how the critique of an item in review stands. No critique is queued until a person asks. The first request queues one critique task, which a worker that holds a model port runs as one model call. A later request queues none and answers the critique as it stands, so a done answer is shown again with no second call. A request after a failed critique queues its task again. The item leaving review withdraws a queued critique. The route refuses an item that waits in no review, or that the critique does not take, with 422 critique_not_taken and a message naming why. The answer is a model's over outsider text, so it ships as outsider text alone.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "key", "critique"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "key": {"type": "string"},
+    "critique": {"$ref": "review-list.schema.json#/properties/items/items/properties/critique"}
+  }
+}

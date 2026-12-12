@@ -92,9 +92,10 @@ func tuiTabList() []tuiTab {
 				"it. The fleet choice's model read answers it. Each decision keeps the card as\n" +
 				"it was drawn and how long you took. " + review.KeyComments + " reads what a video's top comments say,\n" +
 				"with one model call that the card shows once it lands, and asks again where\n" +
-				"the read failed. o opens its URL. Each key calls the routes that\n" +
-				"`ingestion review place`, `review archive` and `review drop` call, under the\n" +
-				"same login, so the decision is yours.",
+				"the read failed. " + review.KeyCritique + " asks for a critique of the item read whole, in the\n" +
+				"same way. No item is critiqued until you ask. o opens its URL. Each key calls\n" +
+				"the routes that `ingestion review place`, `review archive` and `review drop`\n" +
+				"call, under the same login, so the decision is yours.",
 			func(ctx context.Context, o tuiOptions) tuiBoard {
 				return reviewTab{review.NewBoard(ctx, reviewService(o), review.Outside{Open: openInBrowser})}
 			},
@@ -414,6 +415,14 @@ func (s reviewService) Comments(ctx context.Context, key string) (server.ReviewC
 		return server.ReviewComments{}, refusalWords(err)
 	}
 	return answer.Comments, nil
+}
+
+func (s reviewService) Critique(ctx context.Context, key string) (server.ReviewCritique, error) {
+	var answer server.ItemCritiqueAnswer
+	if _, err := sendJSON(ctx, s.config, s.api, server.RouteItemCritique, "/api/v1/items/"+url.PathEscape(key)+"/critique", []byte("{}"), &answer); err != nil {
+		return server.ReviewCritique{}, refusalWords(err)
+	}
+	return answer.Critique, nil
 }
 
 // refusalWords is err with a refusal cut to the message the server gave, which the strip and the

@@ -2,9 +2,14 @@ package cmd
 
 import (
 	"encoding/json"
+	"io"
 	"slices"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/datapointchris/gotermboard"
+	"github.com/datapointchris/gotermstyle"
 
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/critique"
@@ -12,13 +17,14 @@ import (
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/views/review"
 )
 
-// Once a save waits in review, the service queues one critique of it, and none of the save
-// that a rule placed. A drop withdraws a queued critique, so no call is spent on a decided
-// item. A worker runs the rest on opus at high, under the agent that [model.critique] names,
-// and the review list carries the answer.
-func TestASaveInReviewTakesOneCritiqueThatADropWithdraws(t *testing.T) {
+// No save takes a critique as it enters review. r on a save's card queues one, and a second r
+// queues none. A drop withdraws a queued critique, so no call is spent on a decided item. A worker
+// runs the rest on opus at high, under the agent that [model.critique] names, and the card shows
+// the answer.
+func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = answerBy(map[string]map[string]any{
@@ -43,10 +49,13 @@ func TestASaveInReviewTakesOneCritiqueThatADropWithdraws(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.run(t, gate)
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageCritique); n != 0 {
+		t.Fatalf("the saves entering review queued %d critiques, want none until a person asks", n)
+	}
 
-	critiqued := func(state string) []string {
+	queued := func() []string {
 		t.Helper()
-		rows, err := p.st.Reader().QueryContext(t.Context(), `SELECT item_key FROM tasks WHERE stage = ? AND state = ? ORDER BY item_key`, store.StageCritique, state)
+		rows, err := p.st.Reader().QueryContext(t.Context(), `SELECT item_key FROM tasks WHERE stage = ? AND state = ? ORDER BY item_key`, store.StageCritique, store.TaskQueued)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,14 +73,37 @@ func TestASaveInReviewTakesOneCritiqueThatADropWithdraws(t *testing.T) {
 		}
 		return keys
 	}
-	if queued := critiqued(store.TaskQueued); !slices.Equal(queued, []string{"reddit/t3_bb2", "reddit/t3_dd4"}) {
-		t.Fatalf("the critiques queued are %v, want one for each save in review and none for the save its rule placed", queued)
+	board := reviewTab{review.NewBoard(t.Context(), reviewService(tuiOptions{config: p.config}), review.Outside{})}
+	m := gotermboard.NewModel(board, gotermstyle.PaletteFor(io.Discard))
+	m.Update(tea.WindowSizeMsg{Width: 200, Height: 60})
+	if err := board.ReadAll(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	if out, err := runCLI(t, "review", "drop", "reddit/t3_dd4", "--config", p.config); err != nil {
+	m.Rebuild()
+	first, other := m.Cursor(), "reddit/t3_dd4"
+	if first == other {
+		other = "reddit/t3_bb2"
+	}
+	runKey(t, m, letter('r'))
+	runKey(t, m, letter('r'))
+	if got := queued(); !slices.Equal(got, []string{first}) {
+		t.Fatalf("two presses of r on %s queued critiques of %v, want one of it", first, got)
+	}
+	for range 4 {
+		if m.Cursor() == other {
+			break
+		}
+		runKey(t, m, letter('j'))
+	}
+	runKey(t, m, letter('r'))
+	if got := queued(); len(got) != 2 {
+		t.Fatalf("r on each save queued critiques of %v, want one of each", got)
+	}
+	if out, err := runCLI(t, "review", "drop", first, "--config", p.config); err != nil {
 		t.Fatalf("review drop printed %q, %v", out, err)
 	}
-	if queued := critiqued(store.TaskQueued); !slices.Equal(queued, []string{"reddit/t3_bb2"}) {
-		t.Fatalf("after the drop the critiques queued are %v, want the dropped save's withdrawn", queued)
+	if got := queued(); !slices.Equal(got, []string{other}) {
+		t.Fatalf("after the drop of %s the critiques queued are %v, want its own withdrawn", first, got)
 	}
 
 	if ran := p.run(t, p.modelHandler(t, models, critique.Capability)); ran != 1 {
@@ -91,9 +123,16 @@ func TestASaveInReviewTakesOneCritiqueThatADropWithdraws(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &listed); err != nil || len(listed.Items) != 1 || listed.Items[0].Critique == nil {
 		t.Fatalf("review list printed %s, %v, want the one save with its critique", out, err)
 	}
-	c := listed.Items[0].Critique
-	a, err := critique.DecodeAnswer(c.Answer)
-	if c.State != server.CritiqueDone || err != nil || a.Recommendation != "SKIM" || len(a.Sections) != 2 {
-		t.Errorf("the save's critique reads %s, want done with the model's answer", jsonOf(c))
+	if c := listed.Items[0].Critique; c.State != server.CritiqueDone {
+		t.Errorf("the save's critique reads %s, want done", jsonOf(c))
+	}
+	t.Setenv("COLUMNS", "200")
+	t.Setenv("LINES", "80")
+	frame, err := runCLI(t, "tui", "--once", "--config", p.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(frame, "SKIM 6") || !strings.Contains(frame, "Tracing across services.") {
+		t.Errorf("the card lacks the critique:\n%s", frame)
 	}
 }

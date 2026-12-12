@@ -119,8 +119,13 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 	}
 	p.run(t, judge)
 	p.run(t, gate)
+	for _, key := range []string{"reddit/t3_bb2", "reddit/t3_cc3"} {
+		if _, err := reviewService(tuiOptions{config: p.config}).Critique(t.Context(), key); err != nil {
+			t.Fatalf("asking for the critique of %s: %v", key, err)
+		}
+	}
 	if ran := p.run(t, p.modelHandler(t, models, critique.Capability)); ran != 2 {
-		t.Fatalf("the critique ran %d tasks, want one for each save in review", ran)
+		t.Fatalf("the critique ran %d tasks, want one for each save asked about", ran)
 	}
 
 	out, err := runCLI(t, "tui", "--view", "review", "--json", "--config", p.config)

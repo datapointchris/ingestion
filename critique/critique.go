@@ -1,21 +1,26 @@
 // Package critique is the model stage that critiques an item in review read
-// whole, so a person decides from the critique rather than from the quality
-// gate's numbers. The store runs AfterPhaseMove in each write that moves an
-// item's phase. It queues a critique once the item waits in review, and
-// withdraws a queued one once a placement, an archive or a drop moves the item
-// on. A worker holding a model port runs it through modelstage's dispatch-once
-// protocol, on the fleet agent that [model.critique] agent names. The answer
-// is kept as the output's answer. It sits on no item's line, as comments does.
+// whole, when a person asks on its review card, so the person decides from
+// the critique rather than from the quality gate's numbers. The route queues
+// one critique task. The store runs AfterPhaseMove in each write that moves an
+// item's phase, which withdraws a queued critique once a placement, an archive
+// or a drop moves the item on. A worker holding a model port runs it through
+// modelstage's dispatch-once protocol, on the fleet agent that
+// [model.critique] agent names. The answer is kept as the output's answer. It
+// sits on no item's line, as comments does.
 package critique
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/modelstage"
 	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/sections"
@@ -28,6 +33,8 @@ const (
 	Capability = store.StageCritique
 	// Producer names the stage's outputs, whose version is the prompt's.
 	Producer = "critique"
+	// SchemaVersion is the route's answer, schemas/item-critique.schema.json.
+	SchemaVersion = 1
 )
 
 // The recommendations that a critique's verdict names.
@@ -156,26 +163,32 @@ func DecodeAnswer(raw json.RawMessage) (Answer, error) {
 	return a, nil
 }
 
-// Takes says whether the item takes a critique: someone else wrote it, its
-// reading parse is done, the scan judge cleared that parse's scan or a person
-// placed it since, and it is no book. An item that the judge holds as aimed
-// at its reader takes none, so no model reads its text before a person does.
-// The owner's own words take none,
-// and neither does a PDF whose pdf-text parse holds sections.WholeFilePages
-// pages or more, one unit to a page.
-func Takes(r store.ItemRecords) bool {
-	if r.Item.Zone == store.Owner || store.QuotedParse(r.Outputs, store.StageCritique) == nil {
-		return false
+// Takes says whether the item takes a critique, as Refusal says why not.
+func Takes(r store.ItemRecords) bool { return Refusal(r) == "" }
+
+// Refusal is why the item takes no critique, and empty where it takes one:
+// someone else wrote it, its reading parse is done, the scan judge cleared
+// that parse's scan or a person placed it since, and it is no book. An item
+// that the judge holds as aimed at its reader takes none, so no model reads
+// its text before a person does. The owner's own words take none, and neither
+// does a PDF whose pdf-text parse holds sections.WholeFilePages pages or more,
+// one unit to a page.
+func Refusal(r store.ItemRecords) string {
+	if r.Item.Zone == store.Owner {
+		return "it holds the owner's own words, which the critique never reads"
+	}
+	if store.QuotedParse(r.Outputs, store.StageCritique) == nil {
+		return "it holds no done parse for the critique to read"
 	}
 	if side, sided := r.NewestDecision(store.GateSide); !store.ScanCleared(r.Item, r.Outputs) && (!sided || !side.ByPerson()) {
-		return false
+		return "the scan judge has not cleared its text, so no model reads it"
 	}
 	if pages := store.PickedParse(r.Outputs, store.ParsePick{Extractor: store.ExtractorPDFText}); pages != nil {
 		if n, _ := r.UnitCount(*pages); n >= sections.WholeFilePages {
-			return false
+			return fmt.Sprintf("it is a PDF of %d pages, and the critique reads none of %d pages or more", n, sections.WholeFilePages)
 		}
 	}
-	return true
+	return ""
 }
 
 // Due says whether the item waits in review and is due a critique: it takes
@@ -198,22 +211,95 @@ func open(r store.ItemRecords) bool {
 	})
 }
 
-// AfterPhaseMove is the store's PhaseMove. It queues the item's critique
-// where the move leaves it waiting in review and due one, and withdraws a
-// queued one where the move takes it out of review, so a placement spends no
-// call on an item already decided.
+// AfterPhaseMove is the store's PhaseMove. It withdraws a queued critique
+// where the move takes the item out of review, so a placement spends no call
+// on an item already decided. Only a person's ask queues one.
 func AfterPhaseMove(ctx context.Context, tx *store.Tx, r store.ItemRecords, from *string) error {
-	if r.Phase() == store.PhaseReview {
-		if !Due(r, open(r)) {
-			return nil
-		}
-		_, err := tx.Enqueue(ctx, store.Task{ItemKey: &r.Item.Key, Stage: store.StageCritique, Capability: Capability})
-		return err
-	}
-	if from != nil && *from == store.PhaseReview {
+	if r.Phase() != store.PhaseReview && from != nil && *from == store.PhaseReview {
 		return tx.WithdrawQueued(ctx, r.Item.Key, store.StageCritique, "withdrawn: the item left review")
 	}
 	return nil
+}
+
+// Routes is the route that asks for the critique of an item in review.
+func Routes(st *store.Store, log *slog.Logger) server.Routes {
+	if log == nil {
+		log = slog.Default()
+	}
+	return func(r *server.Router) {
+		r.Handle(server.RouteItemCritique, func(w http.ResponseWriter, req *http.Request) {
+			request(w, req, st, log)
+		})
+	}
+}
+
+// notTaken is why the item takes no critique now.
+type notTaken struct{ why string }
+
+func (e notTaken) Error() string { return e.why }
+
+// request queues the critique of an item in review where it holds none, queues
+// a failed one again, and answers how it stands. An item with a done answer or
+// an open task queues nothing, so a second ask spends no second call.
+func request(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Logger) {
+	key, err := itemkey.Resolve(r.PathValue("key"))
+	if err != nil {
+		server.Refuse(w, http.StatusBadRequest, server.CodeInvalidKey, "%v", err)
+		return
+	}
+	claimed, err := server.Claimed(r.Context(), st)
+	if err != nil {
+		log.ErrorContext(r.Context(), "read the workers heard from lately", "error", err)
+		server.Refuse(w, http.StatusInternalServerError, server.CodeInternal, "the server could not ask for the item's critique")
+		return
+	}
+	var answer *server.ReviewCritique
+	err = st.Update(r.Context(), func(tx *store.Tx) error {
+		records, err := tx.Records(r.Context(), key)
+		if err != nil {
+			return err
+		}
+		if phase := records.Phase(); phase != store.PhaseReview {
+			return notTaken{"it waits in no review, as its phase is " + phase}
+		}
+		if why := Refusal(records); why != "" {
+			return notTaken{why}
+		}
+		switch answer = StateOf(records, claimed); {
+		case answer.State == server.CritiqueUnasked && Due(records, open(records)):
+			task, err := tx.Enqueue(r.Context(), store.Task{ItemKey: &key, Stage: store.StageCritique, Capability: Capability})
+			if err != nil {
+				return err
+			}
+			log.Info("a critique of an item was asked for", "item", key, "task", task.ID)
+		case answer.State == server.CritiqueFailed:
+			if _, err := tx.RetryTask(r.Context(), *answer.TaskID); err != nil {
+				return err
+			}
+			log.Info("a failed critique of an item was asked for again", "item", key, "task", *answer.TaskID)
+		default:
+			return nil
+		}
+		if records, err = tx.Records(r.Context(), key); err != nil {
+			return err
+		}
+		answer = StateOf(records, claimed)
+		return nil
+	})
+	var refused notTaken
+	switch {
+	case errors.Is(err, store.ErrNoItem):
+		server.Refuse(w, http.StatusNotFound, server.CodeItemNotFound, "no item %s", key)
+		return
+	case errors.As(err, &refused):
+		server.Refuse(w, http.StatusUnprocessableEntity, server.CodeCritiqueNotTaken, "%s takes no critique: %s", key, refused.why)
+		return
+	case err != nil:
+		log.ErrorContext(r.Context(), "ask for the critique of an item", "error", err, "item", key)
+		server.Refuse(w, http.StatusInternalServerError, server.CodeInternal, "the server could not ask for the item's critique")
+		return
+	}
+	server.JSON(w, http.StatusOK, server.ItemCritiqueAnswer{SchemaVersion: SchemaVersion, Key: key, Critique: *answer})
 }
 
 // StateOf is how the item's critique stands in r, where claimed holds each
@@ -242,7 +328,7 @@ func StateOf(r store.ItemRecords, claimed map[string]bool) *server.ReviewCritiqu
 	case newest != nil && (newest.State == store.TaskQueued || newest.State == store.TaskLeased):
 		c.State = server.CritiqueWriting
 	case Takes(r):
-		c.State = server.CritiqueMissing
+		c.State = server.CritiqueUnasked
 	default:
 		return nil
 	}

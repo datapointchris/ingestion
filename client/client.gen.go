@@ -180,6 +180,11 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/items/{key}/comments (the `ReadItemComments` operationId).
 	ReadItemComments(ctx context.Context, key string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RequestItemCritique Ask for the critique of an item in review, and how it stands
+	//
+	// Corresponds with POST /api/v1/items/{key}/critique (the `RequestItemCritique` operationId).
+	RequestItemCritique(ctx context.Context, key string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// MarkItemWithBody Mark an item low-quality or read
 	//
 	// Takes any type of body and a specified content type.
@@ -598,6 +603,21 @@ func (c *Client) ShowItem(ctx context.Context, key string, reqEditors ...Request
 // Corresponds with POST /api/v1/items/{key}/comments (the `ReadItemComments` operationId).
 func (c *Client) ReadItemComments(ctx context.Context, key string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReadItemCommentsRequest(c.Server, key)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RequestItemCritique Ask for the critique of an item in review, and how it stands
+//
+// Corresponds with POST /api/v1/items/{key}/critique (the `RequestItemCritique` operationId).
+func (c *Client) RequestItemCritique(ctx context.Context, key string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRequestItemCritiqueRequest(c.Server, key)
 	if err != nil {
 		return nil, err
 	}
@@ -1620,6 +1640,40 @@ func NewReadItemCommentsRequest(server string, key string) (*http.Request, error
 	return req, nil
 }
 
+// NewRequestItemCritiqueRequest constructs an http.Request for the RequestItemCritique method
+func NewRequestItemCritiqueRequest(server string, key string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "key", key, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/items/" + pathParam0 + "/critique"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewMarkItemRequest calls the generic MarkItem builder with application/json body
 func NewMarkItemRequest(server string, key string, body MarkItemJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -2604,6 +2658,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/items/{key}/comments (the `ReadItemComments` operationId).
 	ReadItemCommentsWithResponse(ctx context.Context, key string, reqEditors ...RequestEditorFn) (*ReadItemCommentsResponse, error)
 
+	// RequestItemCritiqueWithResponse Ask for the critique of an item in review, and how it stands
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/items/{key}/critique (the `RequestItemCritique` operationId).
+	RequestItemCritiqueWithResponse(ctx context.Context, key string, reqEditors ...RequestEditorFn) (*RequestItemCritiqueResponse, error)
+
 	// MarkItemWithBodyWithResponse Mark an item low-quality or read
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -3505,6 +3566,59 @@ func (r ReadItemCommentsResponse) Bytes() []byte {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ReadItemCommentsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RequestItemCritiqueResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ItemCritiqueAnswer
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Refusal
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RequestItemCritiqueResponse) GetJSON200() *ItemCritiqueAnswer {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RequestItemCritiqueResponse) GetJSONDefault() *Refusal {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RequestItemCritiqueResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RequestItemCritiqueResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RequestItemCritiqueResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// Bytes is a convenience method to retrieve the raw bytes from the HTTP response
+func (r RequestItemCritiqueResponse) Bytes() []byte {
+	return r.Body
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RequestItemCritiqueResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -4627,6 +4741,19 @@ func (c *ClientWithResponses) ReadItemCommentsWithResponse(ctx context.Context, 
 	return ParseReadItemCommentsResponse(rsp)
 }
 
+// RequestItemCritiqueWithResponse Ask for the critique of an item in review, and how it stands
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/items/{key}/critique (the `RequestItemCritique` operationId).
+func (c *ClientWithResponses) RequestItemCritiqueWithResponse(ctx context.Context, key string, reqEditors ...RequestEditorFn) (*RequestItemCritiqueResponse, error) {
+	rsp, err := c.RequestItemCritique(ctx, key, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRequestItemCritiqueResponse(rsp)
+}
+
 // MarkItemWithBodyWithResponse Mark an item low-quality or read
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -5418,6 +5545,39 @@ func ParseReadItemCommentsResponse(rsp *http.Response) (*ReadItemCommentsRespons
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest ItemCommentsAnswer
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Refusal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRequestItemCritiqueResponse parses an HTTP response from a RequestItemCritiqueWithResponse call
+func ParseRequestItemCritiqueResponse(rsp *http.Response) (*RequestItemCritiqueResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RequestItemCritiqueResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ItemCritiqueAnswer
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

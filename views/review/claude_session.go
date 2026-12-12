@@ -200,7 +200,7 @@ func sessionCard(it item, p parsed) string {
 func sessionCritique(it item) string {
 	c := it.critique
 	if c == nil {
-		return "\n## The critique\n\n" + critiqueWords(it.Critique, it.Key) + "\n"
+		return "\n## The critique\n\n" + critiqueWords(it.Critique) + "\n"
 	}
 	var d strings.Builder
 	fmt.Fprintf(&d, "\n## The critique: %s, %d of 10, as %s\n\n- reason: %s\n- tags: %s\n", c.Recommendation, c.Score, c.Category, c.Reason, strings.Join(c.Tags, ", "))

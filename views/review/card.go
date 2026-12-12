@@ -159,12 +159,12 @@ func (b *Board) presented(m *gotermboard.Model, key string, now time.Time) (*sto
 
 // critiqueWords is how the item's critique stands, as the card says it
 // before the critique lands.
-func critiqueWords(c *server.ReviewCritique, key string) string {
+func critiqueWords(c *server.ReviewCritique) string {
 	switch {
 	case c == nil:
 		return "none: this item takes no critique, such as the owner's own words, a whole book, or an item with no done parse"
-	case c.State == server.CritiqueMissing:
-		return "none queued, since the item waited in review before the critique ran. `ingestion items replay --stage critique --key " + key + "` writes one"
+	case c.State == server.CritiqueUnasked:
+		return "not asked for; " + KeyCritique + " asks for one"
 	case c.State == server.CritiqueUnclaimed:
 		return "waiting: no worker heard from lately writes critiques, so it starts once one runs with a model port"
 	case c.State == server.CritiqueFailed:
@@ -172,10 +172,7 @@ func critiqueWords(c *server.ReviewCritique, key string) string {
 		if c.Error != nil {
 			words += ": " + *c.Error
 		}
-		if c.TaskID != nil {
-			words += ". `ingestion tasks retry " + *c.TaskID + "` runs it again"
-		}
-		return words
+		return words + "; " + KeyCritique + " asks again"
 	}
 	return "writing; the card shows it once it lands"
 }

@@ -190,6 +190,10 @@ var (
 		Pattern: "POST /api/v1/items/{key}/comments", Scope: ScopeCommentsRead, Repeat: RepeatByContent,
 		Types: typesOf[ItemCommentsAnswer]("readItemComments", "Ask for the read of an item's top comments, and how it stands"),
 	}
+	RouteItemCritique = Route{
+		Pattern: "POST /api/v1/items/{key}/critique", Scope: ScopeCritiquesRequest, Repeat: RepeatByContent,
+		Types: typesOf[ItemCritiqueAnswer]("requestItemCritique", "Ask for the critique of an item in review, and how it stands"),
+	}
 	RouteGateTrust = Route{
 		Pattern: "GET /api/v1/gates/trust", Scope: ScopeItemsRead, Repeat: RepeatRead,
 		Types: typesOf[GateTrustAnswer]("listGateTrust", "The trust ladder, and each quality gate family's standing on it"),
@@ -224,7 +228,7 @@ var routeTable = []Route{
 	RouteBlob, RouteBlobWrite, RouteBlobsUnpaired, RouteItems, RouteItemsPush, RouteItem, RouteItemParse, RouteReplays,
 	RouteDeclarations, RouteConnectors, RouteConnector, RouteConnectorRuns, RouteConnectorHold, RouteConnectorRelease,
 	RouteConnectorDrops, RouteReview, RouteReviewPlace, RouteReviewArchive, RouteReviewDrop, RouteGateAgreement,
-	RouteItemMarks, RouteItemComments, RouteGateTrust, RouteGateTrustPromote, RouteGateProposals, RouteRoutingRules,
+	RouteItemMarks, RouteItemComments, RouteItemCritique, RouteGateTrust, RouteGateTrustPromote, RouteGateProposals, RouteRoutingRules,
 	RouteRoutingRule, RouteRoutingRuleRetire,
 }
 

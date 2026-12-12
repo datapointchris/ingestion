@@ -268,7 +268,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 		}),
 		server.ReplayRoutes(st, replayableStages(st, extractors), log),
 		server.ReviewRoutes(st, comments.StateOf, critique.StateOf, watchDefault, log), server.TrustRoutes(st, log), server.RoutingRuleRoutes(st, log), accuracy.Routes(st, noteFloor, log),
-		promptproposal.Routes(st, log), comments.Routes(st, log))
+		promptproposal.Routes(st, log), comments.Routes(st, log), critique.Routes(st, log))
 	srv := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 
 	var wg sync.WaitGroup

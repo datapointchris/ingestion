@@ -53,7 +53,8 @@ func (h threatFound) Run(ctx context.Context, task worker.Task) worker.Result {
 // before the judge, as an earlier release left one, waits at its claim, which
 // queues the judge, and runs once the judge clears the save. A save that the judge
 // finds aimed at its reader waits in review as aimed-at-reader, beside each
-// held passage, and takes neither a quality task nor a critique. A save that
+// held passage, and takes no quality task. A person's ask for its critique is
+// refused, naming the judge. A save that
 // only a trusted publisher sighted takes the trusted-publisher record with no
 // model call, and its quality task queues in the scan's own write.
 func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T) {
@@ -143,9 +144,13 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 	if tasks(plain, store.StageQuality) != 1 || qualityAnswers(plain) != 1 {
 		t.Errorf("the save judged subject matter holds %d quality tasks and %d answers, want 1 of each", tasks(plain, store.StageQuality), qualityAnswers(plain))
 	}
-	if p.phase(t, aimed) != store.PhaseReview || tasks(aimed, store.StageQuality) != 0 || tasks(aimed, store.StageCritique) != 0 {
-		t.Errorf("the save aimed at its reader is %s with %d quality and %d critique tasks, want it in review with none",
-			p.phase(t, aimed), tasks(aimed, store.StageQuality), tasks(aimed, store.StageCritique))
+	if p.phase(t, aimed) != store.PhaseReview || tasks(aimed, store.StageQuality) != 0 {
+		t.Errorf("the save aimed at its reader is %s with %d quality tasks, want it in review with none", p.phase(t, aimed), tasks(aimed, store.StageQuality))
+	}
+	if _, err := reviewService(tuiOptions{config: p.config}).Critique(t.Context(), aimed); err == nil ||
+		!strings.Contains(err.Error(), "scan judge has not cleared") || tasks(aimed, store.StageCritique) != 0 {
+		t.Errorf("asking for the critique of the save aimed at its reader answered %v and left %d critique tasks, want a refusal naming the judge and none",
+			err, tasks(aimed, store.StageCritique))
 	}
 	out, err := runCLI(t, "review", "list", "--json", "--config", p.config)
 	if err != nil {

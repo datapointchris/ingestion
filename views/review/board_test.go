@@ -77,6 +77,10 @@ func (f *fakeService) Comments(context.Context, string) (server.ReviewComments, 
 	return server.ReviewComments{State: server.CommentsReading}, nil
 }
 
+func (f *fakeService) Critique(context.Context, string) (server.ReviewCritique, error) {
+	return server.ReviewCritique{State: server.CritiqueWriting}, nil
+}
+
 // video is a video waiting in review, as the queue answers it: made on day of November 2026,
 // viewed views times, liked likes times and seconds long, with a critique that recommends it at
 // score. Its sighting carries its channel's fields, which a drop decided by the channel stands for.

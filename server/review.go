@@ -46,6 +46,24 @@ type ItemCommentsAnswer struct {
 	Comments      ReviewComments `json:"comments"`
 }
 
+// ScopeCritiquesRequest admits a caller to ask for the critique of an item in
+// review, which costs one model call per item. A person's token reaches the
+// route without it, as every route.
+const ScopeCritiquesRequest = "ingestion.critiques.request"
+
+// CodeCritiqueNotTaken refuses the critique of an item that waits in no
+// review, or that the critique does not take, such as the owner's own words.
+// The message names which.
+const CodeCritiqueNotTaken = "critique_not_taken"
+
+// ItemCritiqueAnswer is what POST /api/v1/items/{key}/critique answers:
+// schemas/item-critique.schema.json.
+type ItemCritiqueAnswer struct {
+	SchemaVersion int            `json:"schema_version"`
+	Key           string         `json:"key"`
+	Critique      ReviewCritique `json:"critique"`
+}
+
 // CodeDestinationNotDeclared refuses a placement on a destination that the
 // set in force does not declare. CodeActingForAnother refuses a person's
 // token whose body names another person's login. CodeChapterOfBook refuses a
@@ -195,11 +213,12 @@ type ReviewComments struct {
 // so the review list reports the state that its route acts on.
 type CommentsState func(r store.ItemRecords, claimed map[string]bool) *ReviewComments
 
-// The states of an item's critique. Missing is an item that takes a critique
-// and holds no task of one. A replay of the stage queues one. Unclaimed is a
-// critique queued while no worker heard from lately claims its tasks.
+// The states of an item's critique. Unasked is an item that takes a critique
+// and that nobody asked about, which the critique route queues one for.
+// Unclaimed is a critique queued while no worker heard from lately claims its
+// tasks.
 const (
-	CritiqueMissing   = "missing"
+	CritiqueUnasked   = "unasked"
 	CritiqueWriting   = "writing"
 	CritiqueUnclaimed = "unclaimed"
 	CritiqueDone      = "done"
