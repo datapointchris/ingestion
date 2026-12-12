@@ -15,9 +15,16 @@ this repo, because they name one person's sources.
 command, and each other file there is one command that adds itself to `rootCmd` from its own
 `init`.
 
-Every other package sits flat beside `main.go`, one per stage, with no `internal/` or `pkg/`. The
-TUI's tabs are the one nesting, under `views/`. A package is created with its stage's first code,
-never ahead of it. A stage's code goes in its own package:
+Every other package sits flat beside `main.go`, one per stage, with no `internal/` or `pkg/`. Four
+kinds of package nest one level down:
+
+- the TUI's tabs, under `views/`: `views/review` and `views/history`
+- a stage's own command: `redditexport/bookmarklet` and `scan/build-rules`
+- a test's stand-in for another service: `lens/slatestandin`
+- the client module's fake: `client/ingestionfake`
+
+A package is created with its stage's first code, never ahead of it. A stage's code goes in its
+own package:
 
 | Package | Holds |
 | --- | --- |
