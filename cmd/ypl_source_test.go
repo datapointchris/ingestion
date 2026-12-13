@@ -406,7 +406,7 @@ func yplModelHandlers(t *testing.T, p *pipeline, api string, models modelConfig)
 	}
 	handlers := map[string]worker.Handler{}
 	port := openModelPort(t.Context(), models, p.provider.URL, quiet)
-	opened := workerHandlers(p.worker, nil, openSources(t.Context(), cfg, p.provider.URL, p.worker, quiet), port, nil, nil, models, quiet)
+	opened := workerHandlers(p.worker, nil, openSources(t.Context(), cfg, p.provider.URL, p.worker, quiet), port, nil, nil, quiet)
 	for _, h := range opened {
 		handlers[h.Capability()] = h
 	}

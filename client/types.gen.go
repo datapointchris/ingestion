@@ -644,7 +644,11 @@ type LeasedKind struct {
 	// Basis Basis is how the stage picked the kind among its kinds, such as the
 	// critique's judge, low-quality or none-named, and absent where the stage
 	// dispatches one kind.
-	Basis         *string   `json:"basis,omitempty"`
+	Basis *string `json:"basis,omitempty"`
+
+	// Lens Lens is the lens that the kind reads its item under, as a note's draft
+	// and a model read do, and absent for a kind that reads under none.
+	Lens          *string   `json:"lens,omitempty"`
 	Name          string    `json:"name"`
 	PromptVersion *string   `json:"prompt_version,omitempty"`
 	Sections      *[]string `json:"sections,omitempty"`

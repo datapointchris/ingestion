@@ -1,7 +1,8 @@
 // Package chapterdescriptions is the model stage that describes each chapter
 // of a book in one sentence, for a learner who reads it beside the chapter at
-// its destination. Its prompt and answer schema are
-// prompts.ChapterDescriptions.
+// its destination. It dispatches the fleet library's kind
+// ingestion.chapters.describe, and Kind holds this build's copy of the kind's
+// answer schema and inputs.
 //
 // The task's subject is the book, so one call describes every chapter. serve
 // queues it in the write that ends the book's delivery to a deliverer that
@@ -35,7 +36,6 @@ import (
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/modelstage"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 )
@@ -47,8 +47,8 @@ const (
 	Producer = "chapter-describer"
 )
 
-// Answer is the model's answer, as prompts/chapter-descriptions/answer.schema.json
-// holds it. ReadAnswer decodes it.
+// Answer is the model's answer, as answer.schema.json holds it. ReadAnswer
+// decodes it.
 type Answer struct {
 	Chapters []AnswerChapter `json:"chapters"`
 }
@@ -77,7 +77,7 @@ func chapterNumber(id string) (int, bool) {
 
 // ReadAnswer checks raw against the answer's schema and decodes it.
 func ReadAnswer(raw json.RawMessage) (Answer, error) {
-	if err := prompts.ChapterDescriptions.Check(raw); err != nil {
+	if err := Kind.Check(raw); err != nil {
 		return Answer{}, err
 	}
 	var a Answer
@@ -212,12 +212,16 @@ func queueWrite(ctx context.Context, tx *store.Tx, set connectors.Set, d store.D
 // and a delivery of the book settled at a deliverer that writes descriptions
 // under set.
 func queueBook(ctx context.Context, tx *store.Tx, set connectors.Set, key string) (bool, error) {
+	templates, err := tx.KindTemplates(ctx)
+	if err != nil {
+		return false, err
+	}
 	r, err := tx.Records(ctx, key)
 	if err != nil {
 		return false, err
 	}
 	_, open, err := tx.OpenTask(ctx, key, store.StageChapterDescriptions)
-	if err != nil || !due(r, open) || !slices.ContainsFunc(r.Deliveries, func(d store.Delivery) bool {
+	if err != nil || !due(templates, r, open) || !slices.ContainsFunc(r.Deliveries, func(d store.Delivery) bool {
 		dest, ok := set.Destination(d.Destination)
 		return ok && connectors.Describes(dest.Deliverer) && settledOnOwnRecord(d)
 	}) {
@@ -230,17 +234,18 @@ func queueBook(ctx context.Context, tx *store.Tx, set connectors.Set, key string
 // due says whether the stage runs on a book: no task of it is open, a
 // delivery of the book settled on a record of its own, its newest sections
 // name a chapter item, its pdf-text parse is done, and it holds no done answer
-// of the prompt in force over that parse. A done answer describes every
-// chapter, because the handler fails one that leaves a chapter out. A new
-// prompt or parse makes every book due again.
-func due(r store.ItemRecords, open bool) bool {
+// of the kind's version in force, as templates holds it, over that parse. A
+// done answer describes every chapter, because the handler fails one that
+// leaves a chapter out. A new version of the kind or a new parse makes every
+// book due again.
+func due(templates store.KindTemplates, r store.ItemRecords, open bool) bool {
 	return !open && slices.ContainsFunc(r.Deliveries, settledOnOwnRecord) &&
 		len(store.ChapterOutlinesOf(r.Item.Key, r.Sections)) > 0 &&
 		slices.ContainsFunc(r.Outputs, func(o store.Output) bool {
 			return o.Stage == store.StageParse && o.Producer == store.ExtractorPDFText && o.State == store.OutputDone
 		}) &&
 		!slices.ContainsFunc(r.Outputs, func(o store.Output) bool {
-			return o.Stage == store.StageChapterDescriptions && o.Producer == Producer && o.ProducerVersion == prompts.ChapterDescriptions.Version &&
+			return o.Stage == store.StageChapterDescriptions && o.Producer == Producer && templates.Current(store.KindChapterDescriptions, o.ProducerVersion) &&
 				o.State == store.OutputDone && store.ReadsQuotedParse(o, r.Outputs)
 		})
 }
@@ -268,7 +273,11 @@ func Replayable(st *store.Store) server.Replayable {
 			return queueBook(ctx, tx, set, item.Key)
 		},
 		Estimate: func(ctx context.Context, items []store.Item) (int, *store.Tokens, error) {
-			return modelstage.Estimate(ctx, st, store.StageChapterDescriptions, items, due)
+			templates, err := st.KindTemplates(ctx)
+			if err != nil {
+				return 0, nil, err
+			}
+			return modelstage.Estimate(ctx, st, store.StageChapterDescriptions, items, func(r store.ItemRecords, open bool) bool { return due(templates, r, open) })
 		},
 	}
 }

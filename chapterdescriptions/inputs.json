@@ -1,0 +1,5 @@
+{
+  "book": "string",
+  "chapters": "list",
+  "nonce": "fleet"
+}

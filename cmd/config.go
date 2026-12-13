@@ -147,21 +147,6 @@ type modelConfig struct {
 		// modelport.DefaultLibraryDir under the home directory.
 		LibraryDir string `toml:"library_dir"`
 	} `toml:"claude-cli"`
-	Contents       stageModel `toml:"contents"`
-	Topics         stageModel `toml:"topics"`
-	ScanJudge      stageModel `toml:"scan-judge"`
-	Note           stageModel `toml:"note"`
-	ModelRead      stageModel `toml:"model-read"`
-	PromptProposal stageModel `toml:"prompt-proposal"`
-	Comments       stageModel `toml:"comments"`
-	// ChapterDescriptions is the chapter descriptions stage's model.
-	ChapterDescriptions stageModel `toml:"chapter-descriptions"`
-}
-
-// stageModel is what one model stage asks its run for.
-type stageModel struct {
-	Model  string `toml:"model"`
-	Effort string `toml:"effort"`
 }
 
 // modelSecretEnv holds the secret of the service client that [model.queue]

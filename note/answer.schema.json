@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/datapointchris/ingestion/prompts/note/answer.schema.json",
+  "$id": "https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-note-draft/answer.schema.json",
   "title": "The note stage's draft",
   "description": "What the note stage drafts from an item's title and opening under a lens, beside the owner's current work where a lens context reader is configured: the questions a model read answers, why the item was likely saved, how it bears on the owner's current work, a summary, a one-line idea, and how sure the draft is. The read gate turns the draft into the read's note at or above the note floor, and sends the item to review as note-unclear below it. A model wrote the draft from outsider text, so it takes the item's zone. The store keeps it on the note's output and never in a decision's note.",
   "type": "object",

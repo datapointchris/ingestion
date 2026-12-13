@@ -1,0 +1,8 @@
+{
+  "title": "string",
+  "pdf_pages": "int",
+  "contents_pages": "bool",
+  "shown": "int",
+  "quoted_pages": "list",
+  "nonce": "fleet"
+}

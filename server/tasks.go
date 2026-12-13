@@ -195,25 +195,35 @@ type LeasedKind struct {
 	// Basis is how the stage picked the kind among its kinds, such as the
 	// critique's judge, low-quality or none-named, and absent where the stage
 	// dispatches one kind.
-	Basis         string   `json:"basis,omitempty"`
+	Basis string `json:"basis,omitempty"`
+	// Lens is the lens that the kind reads its item under, as a note's draft
+	// and a model read do, and absent for a kind that reads under none.
+	Lens          string   `json:"lens,omitempty"`
 	PromptVersion string   `json:"prompt_version,omitempty"`
 	Sections      []string `json:"sections,omitempty"`
 }
 
 // leasedKind is the kind that task dispatches, as its stage registered with
 // store.RegisterKindStage, with the template that templates holds of it, and
-// nil where its stage dispatches none.
+// nil where its stage dispatches none. A task with no item, such as a prompt
+// proposal's draft, picks its kind from no item's records.
 func leasedKind(ctx context.Context, st *store.Store, templates store.KindTemplates, task store.Leased) (*LeasedKind, error) {
 	stage, ok := store.KindStageOf(task.Stage)
-	if !ok || task.ItemKey == nil {
+	if !ok {
 		return nil, nil
 	}
-	r, err := st.Item(ctx, *task.ItemKey)
-	if err != nil {
-		return nil, err
+	var r store.ItemRecords
+	if task.ItemKey != nil {
+		var err error
+		if r, err = st.Item(ctx, *task.ItemKey); err != nil {
+			return nil, err
+		}
 	}
 	k := &LeasedKind{}
 	k.Name, k.Basis = stage.Pick(r)
+	if i := slices.IndexFunc(stage.Kinds, func(l store.LibraryKind) bool { return l.Name == k.Name }); i >= 0 {
+		k.Lens = stage.Kinds[i].Lens
+	}
 	if t, held := templates.Of(k.Name); held {
 		k.PromptVersion, k.Sections = t.PromptVersion, t.Sections
 	}

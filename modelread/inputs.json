@@ -1,0 +1,13 @@
+{
+  "title": "string",
+  "url": "string",
+  "media_type": "string",
+  "text": "string",
+  "truncated": "bool",
+  "shown": "int",
+  "total": "int",
+  "note": "string?",
+  "drafted": "bool",
+  "context": "string?",
+  "nonce": "fleet"
+}

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -190,8 +189,12 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 		{"topics": []any{topic(1, 2, "Plan the trip"), topic(3, 4, "Fix the bike")}},
 	}
 	stand.answer = func(prompt string) map[string]any {
-		if !strings.Contains(prompt, "[1] 00:00–00:04 first words\n[2] 00:04–00:07 second words") || !strings.Contains(prompt, "[4] 01:05–01:08 fourth") {
-			t.Errorf("the prompt quotes the memo's units otherwise:\n%s", prompt)
+		var inputs struct {
+			Segments []topics.Segment `json:"segments"`
+		}
+		want := []topics.Segment{{Span: "00:00–00:04", Text: "first words"}, {Span: "00:04–00:07", Text: "second words"}, {Span: "00:09–00:14", Text: "third"}, {Span: "01:05–01:08", Text: "fourth"}}
+		if err := json.Unmarshal([]byte(prompt), &inputs); err != nil || !slices.Equal(inputs.Segments, want) {
+			t.Errorf("the kind's inputs quote the memo's units otherwise:\n%s", prompt)
 		}
 		answer := answers[0]
 		answers = answers[1:]

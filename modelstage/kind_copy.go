@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -21,9 +22,10 @@ type KindCopy struct {
 	// Schema is the answer's schema as the file holds it, under the
 	// library's $id.
 	Schema json.RawMessage
-	// Inputs maps each declared input to its type: string, bool or int,
-	// ending in ? where a caller may leave it out, or fleet where the
-	// library's renderer fills it.
+	// Inputs maps each declared input to its type: string, bool, int or
+	// list, ending in ? where a caller may leave it out, or fleet where the
+	// library's renderer fills it. A list is a JSON array, whose items the
+	// template reads as data.
 	Inputs map[string]string
 	schema *jsonschema.Schema
 	id     string
@@ -113,6 +115,9 @@ func holds(kind string, value any) bool {
 		case float64:
 			return n == math.Trunc(n)
 		}
+	case "list":
+		kind := reflect.ValueOf(value).Kind()
+		return kind == reflect.Slice || kind == reflect.Array
 	}
 	return false
 }

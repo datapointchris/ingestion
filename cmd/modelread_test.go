@@ -11,8 +11,6 @@ import (
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/lens"
 	"github.com/datapointchris/ingestion/modelread"
-	"github.com/datapointchris/ingestion/modelstage"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/worker"
@@ -22,14 +20,14 @@ import (
 // contexts as its lenses' context readers.
 func (p *pipeline) modelRead(t *testing.T, models modelConfig, contexts lens.Readers) worker.Handler {
 	t.Helper()
-	port := openModelPort(t.Context(), models, p.provider.URL, quiet)
-	if port == nil {
+	read := p.modelHandlerOver(t, models, contexts, modelread.Capability)
+	if read == nil {
 		t.Fatal("the [model] table opened no port")
 	}
-	return modelread.NewHandler(port, p.worker, contexts, modelstage.Settings{Model: models.ModelRead.Model, Effort: models.ModelRead.Effort}, quiet)
+	return read
 }
 
-// readAnswered is an answer holding to prompts/model-read/answer.schema.json.
+// readAnswered is an answer holding to modelread/answer.schema.json.
 func readAnswered(summary, suggestion string) map[string]any {
 	a := map[string]any{"summary": summary, "suggestion": suggestion}
 	if suggestion == "" {
@@ -40,9 +38,9 @@ func readAnswered(summary, suggestion string) map[string]any {
 
 // A person places a save on the fleet side with a note, which queues one
 // model read under the fleet lens. The read sends the note and the save's
-// text in one dispatch, on the model and effort that [model.model-read]
-// names. Its output holds the summary and the suggestion, versioned by the
-// prompt and by the lens, and the scanner's findings over the suggestion sit
+// text in one dispatch of the fleet lens's kind, naming no model or effort,
+// so the lens's library definition names them. Its output holds the summary
+// and the suggestion, versioned by the lens's kind, and the scanner's findings over the suggestion sit
 // beside them, under the rules' version. The item's suggestion carries them
 // as its schema publishes it. A person who places the read save again with
 // another note gets that note answered, and placing it again with no note
@@ -75,19 +73,18 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 	}
 
 	models := stand.models(t)
-	models.ModelRead = stageModel{Model: "sonnet", Effort: "high"}
 	if ran := p.run(t, p.modelRead(t, models, nil), p.lifeDeliverer(t, life)); ran != 2 {
 		t.Fatalf("the worker ran %d tasks, want the fleet save's model read and the other's delivery", ran)
 	}
 	starts := stand.starts()
-	if len(starts) != 1 || starts[0].Model != "sonnet" || starts[0].Effort != "high" || !strings.HasSuffix(starts[0].Schema, "/model-read/answer.schema.json") {
-		t.Fatalf("the stand-in started %s, want one model read on sonnet at high", jsonOf(starts))
+	if len(starts) != 1 || starts[0].Agent != store.KindModelReadPrefix+"fleet" || starts[0].Model != "" || starts[0].Effort != "" {
+		t.Fatalf("the stand-in started %s, want one dispatch of the fleet lens's kind naming no model or effort", jsonOf(starts))
 	}
-	if prompt := stand.prompt(starts[0].Key); !strings.Contains(prompt, note) || !strings.Contains(prompt, "Its body") {
-		t.Errorf("the model read's prompt holds neither the note nor the save's text")
+	if inputs := stand.prompt(starts[0].Key); !strings.Contains(inputs, note) || !strings.Contains(inputs, "Its body") {
+		t.Errorf("the model read's inputs hold neither the note nor the save's text")
 	}
 
-	fleet := prompts.ModelRead["fleet"]
+	fleet := standInKinds()[store.KindModelReadPrefix+"fleet"].PromptVersion
 	shown := p.shown(t, "reddit/t3_bb2")
 	i := slices.IndexFunc(shown.Outputs, func(o server.OutputView) bool { return o.Stage == store.StageModelRead })
 	if i < 0 {
@@ -98,16 +95,16 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 	if err := json.Unmarshal(read.Answer, &answer); err != nil || answer.Summary == nil || text(answer.Suggestion) != sentence {
 		t.Errorf("the model read's answer is %s, want its summary and its suggestion", read.Answer)
 	}
-	if read.State != store.OutputDone || read.ProducerVersion != fleet.Version || text(read.Lens) != "fleet" ||
-		text(read.LensVersion) != fleet.Lens.Version || shown.Item.Phase != "read" {
+	if read.State != store.OutputDone || read.ProducerVersion != fleet || text(read.Lens) != "fleet" ||
+		text(read.LensVersion) != fleet || shown.Item.Phase != "read" {
 		t.Errorf("the model read is %s at %s under lens %s %s, and the save is %s; want done at %s under fleet %s, and read",
-			read.State, read.ProducerVersion, text(read.Lens), text(read.LensVersion), shown.Item.Phase, fleet.Version, fleet.Lens.Version)
+			read.State, read.ProducerVersion, text(read.Lens), text(read.LensVersion), shown.Item.Phase, fleet, fleet)
 	}
 	out, err := runCLI(t, "items", "show", "reddit/t3_bb2", "--config", p.config)
-	if err != nil || !strings.Contains(out, "lens fleet v"+fleet.Lens.Version) || !strings.Contains(out, "suggestion "+strconv.Quote(sentence)) {
+	if err != nil || !strings.Contains(out, "lens fleet "+versionWords(fleet)) || !strings.Contains(out, "suggestion "+strconv.Quote(sentence)) {
 		t.Errorf("items show printed %q, %v, want the lens and the suggestion quoted", out, err)
 	}
-	if s := shown.Suggestion; s == nil || s.Sentence != sentence || text(s.Summary) != "A post about setup scripts." || text(s.Lens) != "fleet "+fleet.Lens.Version ||
+	if s := shown.Suggestion; s == nil || s.Sentence != sentence || text(s.Summary) != "A post about setup scripts." || text(s.Lens) != "fleet "+fleet ||
 		text(s.Note) != note {
 		t.Errorf("the save's suggestion is %s, want the sentence and its summary under the fleet lens, beside the note it answered", jsonOf(s))
 	}

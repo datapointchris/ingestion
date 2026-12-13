@@ -48,7 +48,6 @@ import (
 
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/gatetrust"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/store"
 )
 
@@ -760,30 +759,30 @@ func ReadByModel(side, read store.Decision) bool {
 }
 
 // ModelReadDue says whether a replay runs the model read on an item: its
-// newest decisions read it by a model, under a lens whose prompt this build
-// holds, the read waits on no note's draft, no model read's task of it is
-// open, and no done read of that lens's prompt in force over the item's
-// reading parse answers the read's note. A read decision that the item took
-// from its parent is never due, because a model read reads the item's own
-// parse, and a book's chapter holds none.
-func ModelReadDue(side, read store.Decision, outputs []store.Output, open bool) bool {
-	return modelReadDue(side, read, outputs, open, true)
+// newest decisions read it by a model, under a lens whose kind the model read
+// registers, the read waits on no note's draft, no model read's task of it is
+// open, and no done read of that lens's kind's version in force, as templates
+// holds it, over the item's reading parse answers the read's note. A read
+// decision that the item took from its parent is never due, because a model
+// read reads the item's own parse, and a book's chapter holds none.
+func ModelReadDue(templates store.KindTemplates, side, read store.Decision, outputs []store.Output, open bool) bool {
+	return modelReadDue(&templates, side, read, outputs, open)
 }
 
-// modelReadDue is ModelReadDue, where current false counts a done read of any
-// prompt version over any parse under the read's lens, as the read gate does.
-// A new prompt or parse then reads an item again only through a replay, which
+// modelReadDue is ModelReadDue, where a nil templates counts a done read of
+// any version over any parse under the read's lens, as the read gate does. A
+// new version or parse then reads an item again only through a replay, which
 // estimates its tokens first. An output that names no lens counts under every
 // lens.
-func modelReadDue(side, read store.Decision, outputs []store.Output, open, current bool) bool {
+func modelReadDue(templates *store.KindTemplates, side, read store.Decision, outputs []store.Output, open bool) bool {
 	if open || !ReadByModel(side, read) || read.ByParent() || awaitsNote(read, outputs) {
 		return false
 	}
-	p, ok := prompts.ModelRead[text(read.Lens)]
+	kind, ok := store.LensKind(store.StageModelRead, text(read.Lens))
 	note, _ := NoteOf(read, store.NewestDone(outputs, store.StageNote))
 	return ok && !slices.ContainsFunc(outputs, func(o store.Output) bool {
-		return readDoneUnder(read, o) && (!current || (o.ProducerVersion == p.Version && store.ReadsQuotedParse(o, outputs))) &&
-			store.NoteAnswered(o.NoteDigest, note)
+		current := templates == nil || (templates.Current(kind.Name, o.ProducerVersion) && store.ReadsQuotedParse(o, outputs))
+		return readDoneUnder(read, o) && current && store.NoteAnswered(o.NoteDigest, note)
 	})
 }
 
@@ -835,7 +834,7 @@ func reconcileModelRead(ctx context.Context, tx *store.Tx, key string, side, rea
 		return err
 	}
 	_, open, err := tx.OpenTask(ctx, key, store.StageModelRead)
-	if err != nil || !modelReadDue(side, read, outputs, open, false) {
+	if err != nil || !modelReadDue(nil, side, read, outputs, open) {
 		return err
 	}
 	_, err = tx.Enqueue(ctx, store.Task{ItemKey: &key, Stage: store.StageModelRead, Capability: store.StageModelRead})

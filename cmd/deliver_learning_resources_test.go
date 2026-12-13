@@ -376,7 +376,7 @@ func TestABookPlacedAtLearningIsCreatedThereUnderItsKeyAtItsPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
-	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, modelConfig{}, quiet)
+	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, quiet)
 	i := slices.IndexFunc(handlers, func(h worker.Handler) bool {
 		return h.Capability() == store.DeliverCapability(deliver.LearningResources)
 	})
@@ -538,7 +538,7 @@ func TestEachChapterEntersLearningPartOfItsBookOnceTheBookIsThere(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
-	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, modelConfig{}, quiet)
+	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, quiet)
 	learningResources := handlers[slices.IndexFunc(handlers, func(h worker.Handler) bool {
 		return h.Capability() == store.DeliverCapability(deliver.LearningResources)
 	})]
@@ -677,19 +677,22 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 	}
 	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
 	// The first reading leaves chapter 1 out, and every later one describes
-	// each chapter that the prompt quotes.
+	// each chapter that the kind's inputs quote.
 	dispatch := newStandInDispatch(t, p.provider)
 	reading := 0
 	dispatch.set(func(d *standInDispatch) {
 		d.answer = func(prompt string) map[string]any {
 			reading++
+			var inputs struct {
+				Chapters []struct {
+					ID string `json:"id"`
+				} `json:"chapters"`
+			}
+			_ = json.Unmarshal([]byte(prompt), &inputs)
 			each := []map[string]any{}
-			for _, line := range strings.Split(prompt, "\n") {
-				if rest, ok := strings.CutPrefix(line, "[id k"); ok {
-					number, _, _ := strings.Cut(rest, "]")
-					if n, _ := strconv.Atoi(number); n != 1 || reading > 1 {
-						each = append(each, map[string]any{"id": chapterdescriptions.ChapterID(n), "description": "  " + described(n, reading) + "\n"})
-					}
+			for _, c := range inputs.Chapters {
+				if n, _ := strconv.Atoi(strings.TrimPrefix(c.ID, "k")); n != 1 || reading > 1 {
+					each = append(each, map[string]any{"id": c.ID, "description": "  " + described(n, reading) + "\n"})
 				}
 			}
 			return map[string]any{"chapters": each}
@@ -697,7 +700,8 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 	})
 	models := dispatch.models(t)
 	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{},
-		openModelPort(ctx, models, p.provider.URL, quiet), nil, nil, models, quiet)
+		openModelPort(ctx, models, p.provider.URL, quiet), nil, nil, quiet)
+	p.refreshKinds(t, handlers)
 	handler := func(capability string) worker.Handler {
 		i := slices.IndexFunc(handlers, func(h worker.Handler) bool { return h.Capability() == capability })
 		if i < 0 {
@@ -733,14 +737,21 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 		t.Fatalf("the worker ran %d chapter descriptions, want the book's one", ran)
 	}
 	starts := dispatch.starts()
-	if len(starts) != 1 || starts[0].Model != chapterdescriptions.DefaultModel {
-		t.Fatalf("the stage started %+v, want one run on %s", starts, chapterdescriptions.DefaultModel)
+	if len(starts) != 1 || starts[0].Agent != store.KindChapterDescriptions || starts[0].Model != "" {
+		t.Fatalf("the stage started %+v, want one dispatch of %s naming no model", starts, store.KindChapterDescriptions)
 	}
-	prompt := dispatch.prompt(starts[0].Key)
-	for _, quoted := range []string{"[id k2] Chapter 2\n", "- Section 2.1\n", "[PDF page 4]\nChapter 2 opens\n", "[PDF page 5]\nChapter 2 goes on\n"} {
-		if !strings.Contains(prompt, quoted) {
-			t.Errorf("the prompt does not quote %q:\n%s", quoted, prompt)
-		}
+	var inputs struct {
+		Chapters []chapterdescriptions.QuotedChapter `json:"chapters"`
+	}
+	if err := json.Unmarshal([]byte(dispatch.prompt(starts[0].Key)), &inputs); err != nil || len(inputs.Chapters) < 2 {
+		t.Fatalf("the kind's inputs are %s, %v, want each chapter", dispatch.prompt(starts[0].Key), err)
+	}
+	want := chapterdescriptions.QuotedChapter{
+		ID: "k2", Title: "Chapter 2", Headings: []string{"Section 2.1"},
+		Pages: []chapterdescriptions.QuotedPage{{Page: 4, Text: "Chapter 2 opens"}, {Page: 5, Text: "Chapter 2 goes on"}},
+	}
+	if got := inputs.Chapters[1]; got.ID != want.ID || got.Title != want.Title || !slices.Equal(got.Headings, want.Headings) || !slices.Equal(got.Pages, want.Pages) {
+		t.Errorf("the kind's inputs quote chapter 2 as %+v, want %+v", got, want)
 	}
 	if ran := p.run(t, writes); ran != 0 {
 		t.Fatalf("the worker ran %d description writes, want none, as the answer left chapter 1 out and failed", ran)
@@ -787,6 +798,7 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 			t.Errorf("chapter %d holds deliveries %s, want the second reading, written as %q", n, jsonOf(d), written)
 		}
 	}
+	p.refreshKinds(t, handlers)
 	if a := replay(); a.Items != 0 {
 		t.Errorf("the replay found %d books due, want none once every chapter is described", a.Items)
 	}

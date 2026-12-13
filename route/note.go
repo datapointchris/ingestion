@@ -8,12 +8,11 @@ import (
 	"strings"
 
 	"github.com/datapointchris/ingestion/connectors"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/store"
 )
 
 // Draft is what the read gate reads of the note stage's answer, as
-// prompts/note/answer.schema.json holds it: the questions for a model read to
+// note/answer.schema.json holds it: the questions for a model read to
 // answer, why the item was likely saved, and how sure the draft is.
 type Draft struct {
 	Questions  []string `json:"questions"`
@@ -65,15 +64,15 @@ func NoteOf(read store.Decision, draft *store.Output) (*string, bool) {
 func init() { store.ReadAwaitsNote = awaitsNote }
 
 // awaitsNote says whether read waits on the note stage's draft before a model
-// reads the item: it reads by a model under a lens whose note prompt this
-// build holds, it carries no person's note and takes no draft, and the item
+// reads the item: it reads by a model under a lens whose kind the note stage
+// registers, it carries no person's note and takes no draft, and the item
 // holds no done model read under its lens, so an item a model already read
 // under that lens is never drafted.
 func awaitsNote(read store.Decision, outputs []store.Output) bool {
 	if read.Verdict != connectors.ReadModel || read.ByParent() || store.NoteDigest(read.Note) != nil || read.Cause == CauseNoteDraft {
 		return false
 	}
-	if _, ok := prompts.Note[text(read.Lens)]; !ok {
+	if _, ok := store.LensKind(store.StageNote, text(read.Lens)); !ok {
 		return false
 	}
 	return !slices.ContainsFunc(outputs, func(o store.Output) bool { return readDoneUnder(read, o) })

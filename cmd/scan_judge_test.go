@@ -132,12 +132,12 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 	}
 	var judged []dispatchStart
 	for _, s := range stand.starts() {
-		if strings.HasSuffix(s.Schema, "/prompts/scan-judge/answer.schema.json") {
+		if s.Agent == store.KindScanJudge {
 			judged = append(judged, s)
 		}
 	}
-	if len(judged) != 2 || judged[0].Model != "haiku" || judged[0].Effort != "medium" {
-		t.Errorf("the judge dispatched %+v, want two runs on haiku at medium", judged)
+	if len(judged) != 2 || judged[0].Model != "" || judged[0].Effort != "" {
+		t.Errorf("the judge dispatched %+v, want two dispatches of %s naming no model or effort", judged, store.KindScanJudge)
 	}
 	p.advance(scanjudge.ReaderWait)
 	p.run(t, p.qualityGate(t, models))

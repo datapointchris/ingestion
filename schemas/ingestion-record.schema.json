@@ -642,7 +642,7 @@
         "answered_model": {"description": "The model that the run reports answering on.", "type": ["string", "null"]},
         "tokens": {"anyOf": [{"$ref": "#/$defs/tokens"}, {"type": "null"}]},
         "answer": {
-          "description": "The draft, whole, as prompts/prompt-proposal/answer.schema.json holds it: pattern, change, edits and answers. Each edit's before occurs once in prompt_text, and no two overlap, so applying the edits gives the proposed prompt. Null until the draft is done.",
+          "description": "The draft, whole, as the weekly draft's answer schema, https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-quality-prompt-draft/answer.schema.json, holds it: pattern, change, edits and answers. Each edit's before occurs once in prompt_text, and no two overlap, so applying the edits gives the proposed prompt. Null until the draft is done.",
           "type": ["object", "null"]
         },
         "error": {"description": "Why the draft waits or failed.", "type": ["string", "null"]},

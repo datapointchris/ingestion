@@ -35,10 +35,8 @@ import (
 	"github.com/datapointchris/ingestion/lens"
 	"github.com/datapointchris/ingestion/modelport"
 	"github.com/datapointchris/ingestion/modelread"
-	"github.com/datapointchris/ingestion/modelstage"
 	"github.com/datapointchris/ingestion/note"
 	"github.com/datapointchris/ingestion/promptproposal"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/publicweb"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/scan"
@@ -66,7 +64,7 @@ const (
 // read it through contexts. A stage whose work runs in a worker adds its
 // handler here.
 func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliverer, opened openedSources,
-	port modelport.Port, scanner *scan.Scanner, contexts lens.Readers, models modelConfig, log *slog.Logger,
+	port modelport.Port, scanner *scan.Scanner, contexts lens.Readers, log *slog.Logger,
 ) []worker.Handler {
 	handlers := extract.Builtin().Handlers(client, publicweb.NewReader(publicweb.Client()), log)
 	if structure := sections.NewHandler(sections.Program, client, log); structure != nil {
@@ -77,24 +75,21 @@ func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliver
 	}
 	if port != nil {
 		handlers = append(handlers,
-			contents.NewHandler(port, client, modelstage.Settings{Model: models.Contents.Model, Effort: models.Contents.Effort}, log),
-			topics.NewHandler(port, client, modelstage.Settings{Model: models.Topics.Model, Effort: models.Topics.Effort}, log),
-			scanjudge.NewHandler(port, client, scan.RuleTitles(scan.RulesDir),
-				modelstage.Settings{Model: models.ScanJudge.Model, Effort: models.ScanJudge.Effort}, log),
+			contents.NewHandler(port, client, log),
+			topics.NewHandler(port, client, log),
+			scanjudge.NewHandler(port, client, scan.RuleTitles(scan.RulesDir), log),
 			qualitygate.NewHandler(port, client, contexts, log), qualitygate.NewArmHandler(port, client, contexts, log),
-			note.NewHandler(port, client, contexts, modelstage.Settings{Model: models.Note.Model, Effort: models.Note.Effort}, log),
-			modelread.NewHandler(port, client, contexts, modelstage.Settings{Model: models.ModelRead.Model, Effort: models.ModelRead.Effort}, log),
+			note.NewHandler(port, client, contexts, log),
+			modelread.NewHandler(port, client, contexts, log),
 			critique.NewHandler(port, client, contexts, log),
-			promptproposal.NewHandler(port, modelstage.Settings{Model: models.PromptProposal.Model, Effort: models.PromptProposal.Effort}, log),
-			chapterdescriptions.NewHandler(port, client,
-				modelstage.Settings{Model: models.ChapterDescriptions.Model, Effort: models.ChapterDescriptions.Effort}, log))
+			promptproposal.NewHandler(port, log),
+			chapterdescriptions.NewHandler(port, client, log))
 	}
 	if reader, ok := port.(modelport.KindTemplateReader); ok {
 		handlers = append(handlers, kindsrefresh.Handler(reader, log))
 	}
 	if port != nil && len(opened.comments) > 0 {
-		handlers = append(handlers, comments.NewHandler(port, opened.comments,
-			modelstage.Settings{Model: models.Comments.Model, Effort: models.Comments.Effort}, log))
+		handlers = append(handlers, comments.NewHandler(port, opened.comments, log))
 	}
 	for _, name := range slices.Sorted(maps.Keys(deliverers)) {
 		handlers = append(handlers, deliver.Handler(name, deliverers[name]))
@@ -236,7 +231,7 @@ func openLensReaders(ctx context.Context, cfg fileConfig, issuer string, log *sl
 			log.Info("the lens's context reader read the owner's current work", "lens", name, "runes", len([]rune(text)))
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(prompts.Note)) {
+	for _, name := range store.Lenses(store.StageNote) {
 		if _, ok := out[name]; !ok {
 			log.Info("no [lens."+name+".context] table opens a reader, so the note and the model read under the "+name+
 				" lens run without the owner's current work", "lens", name)
@@ -245,22 +240,11 @@ func openLensReaders(ctx context.Context, cfg fileConfig, issuer string, log *sl
 	return out
 }
 
-// logModels logs what each model stage asks its run for, the stage's
-// default where models names neither.
-func logModels(models modelConfig, log *slog.Logger) {
-	asked := func(m stageModel, model, effort string) string {
-		return cmp.Or(m.Model, model) + " at " + cmp.Or(m.Effort, effort)
-	}
-	log.Info("each model stage asks its run for a model at an effort",
-		"contents", asked(models.Contents, contents.DefaultModel, contents.DefaultEffort),
-		"topics", asked(models.Topics, topics.DefaultModel, topics.DefaultEffort),
-		"scan-judge", asked(models.ScanJudge, scanjudge.DefaultModel, scanjudge.DefaultEffort),
-		"quality", "the library row "+store.KindQualityJudge+"'s",
-		"note", asked(models.Note, note.DefaultModel, note.DefaultEffort),
-		"model-read", asked(models.ModelRead, modelread.DefaultModel, modelread.DefaultEffort),
-		"prompt-proposal", asked(models.PromptProposal, promptproposal.DefaultModel, promptproposal.DefaultEffort),
-		"comments", asked(models.Comments, comments.DefaultModel, comments.DefaultEffort),
-		"critique", "each library definition "+store.KindCritiquePrefix+"<category>'s")
+// logModels logs that each model stage asks its run for the model and effort
+// that its kind's library row or definition names, naming each kind.
+func logModels(log *slog.Logger) {
+	log.Info("each model stage asks its run for the model at the effort that its kind's library row names",
+		"kinds", strings.Join(store.RegisteredKinds(), ", "))
 }
 
 // openModelPort opens the adapter that cfg's [model] table names. With none
@@ -444,27 +428,8 @@ var workerRunCmd = &cobra.Command{
 		"  library_dir        the fleet library's checkout, whose render-prompt\n" +
 		"                     renders each kind and reads its version (default\n" +
 		"                     ~/" + modelport.DefaultLibraryDir + ")\n" +
-		"  [model.contents]   what the contents stage asks its run for\n" +
-		"  model              the model (default " + contents.DefaultModel + ")\n" +
-		"  effort             the effort (default " + contents.DefaultEffort + ")\n" +
-		"  [model.topics]     what the topics stage asks its run for\n" +
-		"  model              the model (default " + topics.DefaultModel + ")\n" +
-		"  effort             the effort (default " + topics.DefaultEffort + ")\n" +
-		"  [model.scan-judge] what the judge of the scan's findings asks its run for\n" +
-		"  model              the model (default " + scanjudge.DefaultModel + ")\n" +
-		"  effort             the effort (default " + scanjudge.DefaultEffort + ")\n" +
-		"  [model.note]       what a note's draft asks its run for\n" +
-		"  model              the model (default " + note.DefaultModel + ")\n" +
-		"  effort             the effort (default " + note.DefaultEffort + ")\n" +
-		"  [model.model-read] what the model read asks its run for\n" +
-		"  model              the model (default " + modelread.DefaultModel + ")\n" +
-		"  effort             the effort (default " + modelread.DefaultEffort + ")\n" +
-		"  [model.prompt-proposal]  what a prompt proposal's draft asks its run for\n" +
-		"  model              the model (default " + promptproposal.DefaultModel + ")\n" +
-		"  effort             the effort (default " + promptproposal.DefaultEffort + ")\n" +
-		"  [model.comments]   what the read of a video's top comments asks its run for\n" +
-		"  model              the model (default " + comments.DefaultModel + ")\n" +
-		"  effort             the effort (default " + comments.DefaultEffort + ")\n" +
+		"  Each model stage asks its run for the model and effort that its kind's\n" +
+		"  library row names.\n" +
 		"\n" +
 		"The [model.queue] client needs the scopes\n" +
 		strings.Join(modelport.QueueScopes, " ") + ".\n" +
@@ -560,11 +525,11 @@ func runWorker(cmd *cobra.Command, _ []string) error {
 	deliverers := openDeliverers(ctx, cfg, d.Issuer.Value, run.Log)
 	port := openModelPort(ctx, cfg.Model, d.Issuer.Value, run.Log)
 	if port != nil {
-		logModels(cfg.Model, run.Log)
+		logModels(run.Log)
 	}
 	contexts := openLensReaders(ctx, cfg, d.Issuer.Value, run.Log)
 	client := worker.NewClient(d.API.Value, oauth2.NewClient(ctx, source))
 	opened := openSources(ctx, cfg, d.Issuer.Value, client, run.Log)
-	handlers := workerHandlers(client, deliverers, opened, port, scan.Installed(run.Log), contexts, cfg.Model, run.Log)
+	handlers := workerHandlers(client, deliverers, opened, port, scan.Installed(run.Log), contexts, run.Log)
 	return worker.Run(ctx, client, run, handlers...)
 }

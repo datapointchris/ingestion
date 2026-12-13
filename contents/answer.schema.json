@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/datapointchris/ingestion/prompts/contents/answer.schema.json",
+  "$id": "https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-contents-pages-read/answer.schema.json",
   "title": "The contents stage's answer",
   "description": "Each entry of a book's printed table of contents, in the order it prints them. The store keeps it whole as the output's answer, and serve places each entry on a PDF page and writes the book's contents sections from them. An empty list says the pages held no contents.",
   "type": "object",

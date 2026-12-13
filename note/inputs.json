@@ -1,0 +1,11 @@
+{
+  "title": "string",
+  "url": "string",
+  "media_type": "string",
+  "opening": "string",
+  "truncated": "bool",
+  "shown": "int",
+  "total": "int",
+  "context": "string?",
+  "nonce": "fleet"
+}

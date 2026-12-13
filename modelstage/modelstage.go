@@ -91,6 +91,10 @@ type Stage struct {
 	// KeepKind is Keep for a stage that dispatches a kind. called names the
 	// kind, its version and the headings that its definition allows.
 	KeepKind func(ctx context.Context, task worker.Task, called Called, answer json.RawMessage, out *server.ReportOutput) (logged []any, err error)
+	// Version, where set, is the output's version for task under the kind's
+	// version, as the scan judge names the rules of the scan it judged beside
+	// its kind's. Without it the output's version is the kind's.
+	Version func(task worker.Task, kindVersion string) string
 }
 
 // Called is the kind that a stage's run answered: its name, the version of
@@ -197,7 +201,7 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 	if c.kind != nil && a.Effort != "" {
 		out.Effort = &a.Effort
 	}
-	outputs, out := answeredUnder(c, out, a)
+	outputs, out := answeredUnder(c, out, h.versionOf(task, a.PromptVersion))
 	if a.State == modelport.Failed {
 		reason := a.Failure
 		if a.Detail != "" {
@@ -261,26 +265,40 @@ func (h handler) call(task worker.Task, log *slog.Logger) (call, *worker.Result)
 		log.Info("the task's kind has no template in the store yet, so it waits", "kind", k.Name)
 		return call{}, &worker.Result{Outcome: server.OutcomeRetry, Wait: true, RetryAfter: kindWait, Error: &reason}
 	}
-	return call{version: k.PromptVersion, kind: k}, nil
+	return call{version: h.versionOf(task, k.PromptVersion), kind: k}, nil
 }
 
-// answeredUnder is out under the version that the run answered with, and the
-// output that it replaces. A kind's run carries the version that rendered it.
-// Where that differs from the version that the call was dispatched under, as
-// when the library moved between the read and the run, out takes the run's
-// version, and the output at the dispatched version fails, naming why.
-func answeredUnder(c call, out server.ReportOutput, a *modelport.Answer) ([]server.ReportOutput, server.ReportOutput) {
-	if c.kind == nil || a.PromptVersion == "" || a.PromptVersion == out.ProducerVersion {
+// versionOf is the output's version for task under kindVersion: the stage's
+// Version of it where the stage sets one, and kindVersion otherwise. An empty
+// kindVersion stays empty, because the store held no template of the kind.
+func (h handler) versionOf(task worker.Task, kindVersion string) string {
+	if h.stage.Version == nil || kindVersion == "" {
+		return kindVersion
+	}
+	return h.stage.Version(task, kindVersion)
+}
+
+// answeredUnder is out under answered, the output's version for the version
+// that the run answered with, and the output that it replaces. A kind's run
+// carries the version that rendered it. Where that differs from the version
+// that the call was dispatched under, as when the library moved between the
+// read and the run, out takes the run's version, and the output at the
+// dispatched version fails, naming why. A lens's version follows.
+func answeredUnder(c call, out server.ReportOutput, answered string) ([]server.ReportOutput, server.ReportOutput) {
+	if c.kind == nil || answered == "" || answered == out.ProducerVersion {
 		return nil, out
 	}
 	var replaced []server.ReportOutput
 	if out.ProducerVersion != "" {
 		superseded := out
-		why := "the run answered under version " + a.PromptVersion + ", so its answer is kept under that version"
+		why := "the run answered under version " + answered + ", so its answer is kept under that version"
 		superseded.State, superseded.Error = store.OutputFailed, &why
 		replaced = append(replaced, superseded)
 	}
-	out.ProducerVersion = a.PromptVersion
+	out.ProducerVersion = answered
+	if out.Lens != nil {
+		out.LensVersion = &answered
+	}
 	return replaced, out
 }
 
@@ -329,7 +347,7 @@ func (h handler) request(ctx context.Context, task worker.Task, c call) (modelpo
 		if err != nil {
 			return modelport.Request{}, err
 		}
-		request.Kind, request.Inputs, request.CallID, request.Agent = c.kind.Name, inputs, task.ID, ""
+		request.Kind, request.Inputs, request.CallID, request.Agent, request.Lens = c.kind.Name, inputs, task.ID, "", c.kind.Lens
 		return request, nil
 	}
 	data, err := h.stage.Data(ctx, task)
@@ -375,6 +393,10 @@ func (h handler) output(task worker.Task, c call, model, effort, dispatch string
 	if c.lens != nil {
 		name, version := c.lens.Name, c.lens.Version
 		out.Lens, out.LensVersion = &name, &version
+	}
+	if c.kind != nil && c.kind.Lens != "" {
+		name := c.kind.Lens
+		out.Lens, out.LensVersion = &name, optional(c.version)
 	}
 	return out
 }

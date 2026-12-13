@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/datapointchris/ingestion/prompts/scan-judge/answer.schema.json",
+  "$id": "https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-scan-findings-judge/answer.schema.json",
   "title": "The scan judge's answer",
   "description": "One verdict for each passage that the scan flagged in an item, in the order the prompt quoted them, each named by the id the prompt gave it. verdict is an enum that ingestion matches on, never a value taken from the text. The store keeps the answer with each passage's rule and text beside its verdict.",
   "type": "object",

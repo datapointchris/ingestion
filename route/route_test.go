@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/datapointchris/ingestion/connectors"
+	_ "github.com/datapointchris/ingestion/modelread"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/schemas"
 	"github.com/datapointchris/ingestion/store"
@@ -152,13 +153,13 @@ func TestTheReadGateTakesTheConnectorsRuleElseTheSidesDefault(t *testing.T) {
 	}
 }
 
-// A model read is due under a lens whose prompt the build holds, and under no
-// other.
-func TestAModelReadIsDueOnlyUnderALensWhosePromptTheBuildHolds(t *testing.T) {
+// A model read is due under a lens whose kind the model read registers, and
+// under no other.
+func TestAModelReadIsDueOnlyUnderALensWhoseKindTheModelReadRegisters(t *testing.T) {
 	note := "what would this change?"
 	for lens, want := range map[string]bool{route.LensFleet: true, connectors.SidePersonal: true, "learning": true, "unheld": false} {
 		read := store.Decision{Gate: store.GateRead, Verdict: connectors.ReadModel, DecidedBy: route.ByPerson("ana"), Lens: &lens, Note: &note}
-		if due := route.ModelReadDue(store.Decision{Verdict: connectors.SidePersonal}, read, nil, false); due != want {
+		if due := route.ModelReadDue(store.KindTemplates{}, store.Decision{Verdict: connectors.SidePersonal}, read, nil, false); due != want {
 			t.Errorf("a model read under lens %s is due: %v, want %v", lens, due, want)
 		}
 	}

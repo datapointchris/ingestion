@@ -17,7 +17,6 @@ import (
 	"sync"
 
 	"github.com/datapointchris/ingestion/itemkey"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 )
@@ -85,8 +84,7 @@ func Reads(mediaType string) bool {
 	return slices.Contains(mediaTypes, mediaType)
 }
 
-// Answer is the model's answer, as prompts/comments/answer.schema.json holds
-// it.
+// Answer is the model's answer, as answer.schema.json holds it.
 type Answer struct {
 	Summary   string   `json:"summary"`
 	Praise    []string `json:"praise"`
@@ -97,7 +95,7 @@ type Answer struct {
 // ReadAnswer checks raw against the schema of the prompt in force and
 // decodes it.
 func ReadAnswer(raw json.RawMessage) (Answer, error) {
-	if err := prompts.Comments.Check(raw); err != nil {
+	if err := Kind.Check(raw); err != nil {
 		return Answer{}, err
 	}
 	return DecodeAnswer(raw)
