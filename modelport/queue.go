@@ -2,7 +2,6 @@ package modelport
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,11 +15,6 @@ import (
 	"github.com/datapointchris/ingestion/store"
 )
 
-// DefaultAgent is the agent a queue dispatch names where config names none:
-// one session with no tools that answers a caller's prompt to the caller's
-// schema.
-const DefaultAgent = "outside-text"
-
 // QueueScopes are what the queue adapter's token asks for: the dispatch
 // service's scope that starts and reads a dispatch, the one that reads a
 // run's answer, and the one that reads a kind's template.
@@ -33,27 +27,23 @@ const queueCallTimeout = time.Minute
 
 // queue dispatches each call to an HTTP dispatch service and follows it.
 //
-// A dispatch is POST /api/v1/dispatches/ naming the agent, the inputs prompt
-// and schema, and the model and effort, under the request's Idempotency-Key.
-// The service answers the dispatch, whose finished stamp says its run ended
-// and whose waiting says why the run has not started. GET
+// A dispatch is POST /api/v1/dispatches/ naming the kind as its agent, the
+// kind's inputs, and the model and effort, under the request's
+// Idempotency-Key. The service answers the dispatch, whose finished stamp
+// says its run ended and whose waiting says why the run has not started. GET
 // /api/v1/dispatches/{id}/ reads it again. Once it is finished, GET
 // /api/v1/outside-text-answers/{id} answers the run: succeeded with
 // structured_output, or failed with a failure code. A finished dispatch
 // holding no answer never ran, and its dropped or refused says why.
 type queue struct {
 	api    string
-	agent  string
 	client *http.Client
 }
 
-// NewQueue is the queue adapter, dispatching agent on the service at api
+// NewQueue is the queue adapter, dispatching each kind on the service at api
 // through client, which carries the service's token.
-func NewQueue(api, agent string, client *http.Client) Port {
-	if agent == "" {
-		agent = DefaultAgent
-	}
-	return queue{api: strings.TrimRight(api, "/"), agent: agent, client: client}
+func NewQueue(api string, client *http.Client) Port {
+	return queue{api: strings.TrimRight(api, "/"), client: client}
 }
 
 func (queue) Adapter() string { return AdapterQueue }
@@ -120,18 +110,12 @@ type storedAnswer struct {
 	} `json:"tokens"`
 }
 
-// Start dispatches r: the kind that it names with its inputs, or the agent
-// with the prompt and schema that it carries.
+// Start dispatches the kind that r names, with its inputs.
 func (q queue) Start(ctx context.Context, r Request) (Progress, error) {
-	sent := dispatchBody{Agent: r.Kind, Inputs: r.Inputs, Model: r.Model, Effort: r.Effort}
 	if r.Kind == "" {
-		var schema any
-		if err := json.Unmarshal(r.Schema, &schema); err != nil {
-			return Progress{}, refused("the %s stage's schema is not JSON: %v", r.Stage, err)
-		}
-		sent.Agent, sent.Inputs = cmp.Or(r.Agent, q.agent), map[string]any{"prompt": r.Prompt, "schema": schema}
+		return Progress{}, refused("the %s stage's call names no kind", r.Stage)
 	}
-	body, err := json.Marshal(sent)
+	body, err := json.Marshal(dispatchBody{Agent: r.Kind, Inputs: r.Inputs, Model: r.Model, Effort: r.Effort})
 	if err != nil {
 		return Progress{}, err
 	}

@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -30,11 +29,36 @@ printf '%s\n' '{"type":"system","subtype":"init","model":"claude-haiku-4-5","too
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"session-1","structured_output":{"verdict":"pass"},"usage":{"input_tokens":9,"cache_creation_input_tokens":2900,"cache_read_input_tokens":0,"output_tokens":40},"modelUsage":{"claude-haiku-4-5":{"inputTokens":10,"cacheCreationInputTokens":3000,"cacheReadInputTokens":0,"outputTokens":50}}}'
 `
 
+// standInLibrary writes a library checkout that declares the quality judge's
+// row on haiku at medium effort, its answer schema, and a render-prompt that
+// prints the prompt "Judge this opening." at version sha256:stand-in.
+func standInLibrary(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"agent-inventory.json": `{"agents":[{"agent":"` + store.KindQualityJudge + `","prompt":"agent-prompts/judge/prompt.md",` +
+			`"reads_outside_text":true,"model":"haiku","effort":"medium"}]}`,
+		"agent-prompts/judge/answer.schema.json": `{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://example.com/a.json","type":"object"}`,
+		"render-prompt":                          "#!/bin/sh\ncat > /dev/null\n" + `printf '%s\n' '{"text":"Judge this opening.","version":"sha256:stand-in","sections":[]}'` + "\n",
+	}
+	for name, text := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
 // The claude-cli adapter runs claude -p with no tools, no settings, no
-// session kept and the stage's schema less its $schema and $id, the prompt on
-// stdin and none of the worker's secrets in its environment. It answers the
-// result frame's structured output, its session as the run, the init frame's
-// model and the tokens of every model the session used.
+// session kept, the row's model and effort, and the kind's schema less its
+// $schema and $id, the rendered prompt on stdin and none of the worker's
+// secrets in its environment. It answers the result frame's structured
+// output, its session as the run, the init frame's model, the render's
+// version and the tokens of every model the session used.
 func TestTheClaudeCLIAdapterRunsClaudeWithNoToolsAndReadsItsAnswer(t *testing.T) {
 	home, bin := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(standInClaude), 0o755); err != nil {
@@ -43,15 +67,11 @@ func TestTheClaudeCLIAdapterRunsClaudeWithNoToolsAndReadsItsAnswer(t *testing.T)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", home)
 	t.Setenv("INGESTION_CLIENT_SECRET", "worker-secret")
-	port, err := modelport.NewClaudeCLI("", t.TempDir())
+	port, err := modelport.NewClaudeCLI("", standInLibrary(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := modelport.Request{
-		Subject: "reddit/t3_aa1", Stage: store.StageQuality, PromptVersion: "1-test", Prompt: "Judge this opening.",
-		Schema: json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://example.com/a.json","type":"object"}`),
-		Model:  "haiku", Effort: "medium",
-	}
+	r := modelport.Request{Subject: "reddit/t3_aa1", Stage: store.StageQuality, Kind: store.KindQualityJudge, Inputs: map[string]any{"opening": "A post."}, CallID: "task-1"}
 	progress, err := port.Start(t.Context(), r)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +79,7 @@ func TestTheClaudeCLIAdapterRunsClaudeWithNoToolsAndReadsItsAnswer(t *testing.T)
 
 	argv, _ := os.ReadFile(filepath.Join(home, "argv"))
 	got := strings.Split(strings.TrimSuffix(string(argv), "\x00"), "\x00")
-	if want := modelport.ClaudeArgs(r, `{"type":"object"}`); !slices.Equal(got, want) {
+	if want := modelport.ClaudeArgs(modelport.Request{Model: "haiku", Effort: "medium"}, `{"type":"object"}`); !slices.Equal(got, want) {
 		t.Errorf("claude ran with %q, want %q", got, want)
 	}
 	for _, flag := range []string{"--safe-mode", "--no-session-persistence"} {
@@ -70,8 +90,8 @@ func TestTheClaudeCLIAdapterRunsClaudeWithNoToolsAndReadsItsAnswer(t *testing.T)
 	if i := slices.Index(got, "--tools"); i < 0 || got[i+1] != "" {
 		t.Errorf("claude ran with tools %q, want none", got)
 	}
-	if stdin, _ := os.ReadFile(filepath.Join(home, "stdin")); string(stdin) != r.Prompt {
-		t.Errorf("claude read %q on stdin, want the prompt", stdin)
+	if stdin, _ := os.ReadFile(filepath.Join(home, "stdin")); string(stdin) != "Judge this opening." {
+		t.Errorf("claude read %q on stdin, want the rendered prompt", stdin)
 	}
 	env, _ := os.ReadFile(filepath.Join(home, "env"))
 	if bytes.Contains(env, []byte("worker-secret")) || !bytes.Contains(env, []byte("CLAUDE_CODE_ENABLE_TELEMETRY=0")) {
@@ -80,8 +100,8 @@ func TestTheClaudeCLIAdapterRunsClaudeWithNoToolsAndReadsItsAnswer(t *testing.T)
 
 	a := progress.Answer
 	if a == nil || a.State != modelport.Succeeded || string(a.Output) != `{"verdict":"pass"}` || a.Run != "session-1" || a.Model != "claude-haiku-4-5" ||
-		a.Tokens == nil || *a.Tokens != (store.Tokens{UncachedInput: 10, CacheWrite: 3000, Output: 50}) {
-		t.Errorf("the adapter answered %+v, want the structured output of session-1 on claude-haiku-4-5 with its model's tokens", a)
+		a.PromptVersion != "sha256:stand-in" || a.Tokens == nil || *a.Tokens != (store.Tokens{UncachedInput: 10, CacheWrite: 3000, Output: 50}) {
+		t.Errorf("the adapter answered %+v, want the structured output of session-1 on claude-haiku-4-5 at the render's version with its model's tokens", a)
 	}
 }
 
@@ -97,11 +117,11 @@ func TestTheClaudeCLIAdapterAnswersAUsageLimitAsAWaitForItsReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	port, err := modelport.NewClaudeCLI("", t.TempDir())
+	port, err := modelport.NewClaudeCLI("", standInLibrary(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = port.Start(t.Context(), modelport.Request{Stage: store.StageQuality, Schema: json.RawMessage(`{"type":"object"}`)})
+	_, err = port.Start(t.Context(), modelport.Request{Stage: store.StageQuality, Kind: store.KindQualityJudge})
 	var limit *modelport.LimitError
 	if !errors.As(err, &limit) || limit.Window != "five_hour" || !limit.ResetsAt.Equal(time.Unix(1900000000, 0)) || errors.Is(err, modelport.ErrRefused) {
 		t.Errorf("the adapter answered %v, want the five_hour limit until its reset", err)

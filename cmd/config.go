@@ -133,12 +133,8 @@ type fileConfig struct {
 type modelConfig struct {
 	// Adapter is "queue" or "claude-cli". With none, a worker runs no model
 	// stage.
-	Adapter string `toml:"adapter"`
-	Queue   struct {
-		serviceClient
-		// Agent is the kind of run the dispatch service starts.
-		Agent string `toml:"agent"`
-	} `toml:"queue"`
+	Adapter   string        `toml:"adapter"`
+	Queue     serviceClient `toml:"queue"`
 	ClaudeCLI struct {
 		// Command is the claude binary, by path or by name on PATH.
 		Command string `toml:"command"`

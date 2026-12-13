@@ -51,7 +51,7 @@ func NewHandler(port modelport.Port, client *worker.Client, log *slog.Logger) wo
 			}
 			return Quote(title, task.Chapters, parse.Units).inputs(), nil
 		},
-		KeepKind: func(_ context.Context, task worker.Task, _ modelstage.Called, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
+		Keep: func(_ context.Context, task worker.Task, _ modelstage.Called, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
 			answer, err := ReadAnswer(raw)
 			if err != nil {
 				return nil, err
@@ -63,7 +63,7 @@ func NewHandler(port modelport.Port, client *worker.Client, log *slog.Logger) wo
 			}
 			return []any{"chapters", len(task.Chapters), "stray", stray}, nil
 		},
-	}, modelstage.Settings{}, log)
+	}, log)
 }
 
 // Quoted is what the kind's template quotes of a book.

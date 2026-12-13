@@ -29,10 +29,10 @@ func NewHandler(port modelport.Port, client *worker.Client, contexts lens.Reader
 			data, err := read(ctx, client, contexts, task, log)
 			return data.inputs(), err
 		},
-		KeepKind: func(ctx context.Context, task worker.Task, called modelstage.Called, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
+		Keep: func(ctx context.Context, task worker.Task, called modelstage.Called, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
 			return keep(ctx, client, task, called, raw, out)
 		},
-	}, modelstage.Settings{}, log)
+	}, log)
 }
 
 // promptData is what the kind's template quotes of the item, and the owner's

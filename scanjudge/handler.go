@@ -37,13 +37,13 @@ func NewHandler(port modelport.Port, client *worker.Client, titles map[string]st
 			data, err := read(ctx, client, titles, task)
 			return data.inputs(), err
 		},
-		KeepKind: func(ctx context.Context, task worker.Task, _ modelstage.Called, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
+		Keep: func(ctx context.Context, task worker.Task, _ modelstage.Called, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
 			return keep(ctx, client, titles, task, raw, out)
 		},
 		Version: func(task worker.Task, kindVersion string) string {
 			return store.ScanJudgeVersion(kindVersion, deref(task.ScanRules))
 		},
-	}, modelstage.Settings{}, log)
+	}, log)
 }
 
 // promptData is what the kind's template quotes: the item's key, media type
