@@ -5,8 +5,9 @@
   "description": "What GET /api/v1/tasks answers and `ingestion tasks list --json` prints: the tasks in the states asked for, the most recently changed first, and each worker with its last heartbeat. A task's error can quote outsider text, so the answer carries only whether one is kept.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["tasks", "workers", "workers_hidden"],
+  "required": ["schema_version", "tasks", "workers", "workers_hidden"],
   "properties": {
+    "schema_version": {"const": 1},
     "tasks": {
       "type": "array",
       "items": {

@@ -473,8 +473,9 @@ type TaskView struct {
 // TasksAnswer is what GET /api/v1/tasks answers:
 // schemas/tasks-list.schema.json.
 type TasksAnswer struct {
-	Tasks   []TaskView     `json:"tasks"`
-	Workers []store.Worker `json:"workers"`
+	SchemaVersion int            `json:"schema_version"`
+	Tasks         []TaskView     `json:"tasks"`
+	Workers       []store.Worker `json:"workers"`
 	// WorkersHidden counts the workers not heard from within
 	// WorkersHeardWithin, which the list leaves out unless asked for all.
 	WorkersHidden int `json:"workers_hidden"`
@@ -980,7 +981,7 @@ func (h taskHandlers) list(w http.ResponseWriter, r *http.Request) {
 		h.internal(w, r, "list workers", err)
 		return
 	}
-	answer := TasksAnswer{Tasks: make([]TaskView, 0, len(tasks)), Workers: workers, WorkersHidden: hidden}
+	answer := TasksAnswer{SchemaVersion: 1, Tasks: make([]TaskView, 0, len(tasks)), Workers: workers, WorkersHidden: hidden}
 	if answer.Workers == nil {
 		answer.Workers = []store.Worker{}
 	}

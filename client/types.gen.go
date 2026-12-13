@@ -1503,8 +1503,9 @@ type TaskView struct {
 
 // TasksAnswer TasksAnswer is what GET /api/v1/tasks answers: schemas/tasks-list.schema.json.
 type TasksAnswer struct {
-	Tasks   *[]TaskView `json:"tasks"`
-	Workers *[]Worker   `json:"workers"`
+	SchemaVersion int         `json:"schema_version"`
+	Tasks         *[]TaskView `json:"tasks"`
+	Workers       *[]Worker   `json:"workers"`
 
 	// WorkersHidden WorkersHidden counts the workers not heard from within
 	// WorkersHeardWithin, which the list leaves out unless asked for all.

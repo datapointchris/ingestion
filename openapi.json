@@ -5259,6 +5259,9 @@
       },
       "TasksAnswer": {
         "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
           "tasks": {
             "anyOf": [
               {
@@ -5293,6 +5296,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "schema_version",
           "tasks",
           "workers",
           "workers_hidden"
