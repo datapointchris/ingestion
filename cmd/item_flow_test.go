@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -59,6 +60,9 @@ func (r *traceRecorder) carriesFlow(t *testing.T, stand, flow, key string, route
 	seen := []string{}
 	for _, req := range r.seen {
 		seen = append(seen, req.route)
+		if strings.HasPrefix(req.route, "GET /api/v1/agents/kinds/") {
+			continue
+		}
 		parent := sampledTraceparent.FindStringSubmatch(req.traceparent)
 		carried, _ := baggage.Parse(req.baggage)
 		if len(parent) != 3 || parent[1] != flow || parent[2] == "0000000000000000" || carried.Member(itemflow.KeyBaggage).Value() != key {
@@ -82,9 +86,10 @@ const flowDestinations = "destinations:\n  - name: reading-list\n    side: perso
 
 // A save's quality gate dispatches its run, reads the dispatch while it waits,
 // then reads its answer, whose guess delivers the save to life. A video is
-// delivered to learning and to a playlist through ypl. Every request that the
-// dispatch service, life, learning and ypl answer carries a traceparent whose
-// trace id is its item's flow_id, and baggage naming its item's key.
+// delivered to learning and to a playlist through ypl. Every request for an
+// item that the dispatch service, life, learning and ypl answer carries a
+// traceparent whose trace id is its item's flow_id, and baggage naming its
+// item's key. A kinds-refresh's read of each kind's template is for no item.
 func TestEachDeliveryAndModelRunCarriesItsItemsFlow(t *testing.T) {
 	ctx := t.Context()
 	p := newGatedPipeline(t, lifeSet(t, flowDestinations))
@@ -98,7 +103,7 @@ func TestEachDeliveryAndModelRunCarriesItsItemsFlow(t *testing.T) {
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_bb2", "golang"))})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
-	models := dispatch.models(t, "", "")
+	models := dispatch.models(t)
 	models.Queue.API = dispatchSeen.URL
 	dispatch.set(func(d *standInDispatch) { d.answer, d.hold = answerBy(nil), "queued behind another run" })
 	gate := p.qualityGate(t, models)

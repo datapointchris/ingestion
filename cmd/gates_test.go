@@ -36,7 +36,7 @@ func TestOnlyAPlacementFromReviewIsALabelAndAnArmMovesNothing(t *testing.T) {
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	models := stand.models(t, "", "")
+	models := stand.models(t)
 	p.run(t, p.qualityGate(t, models), p.lifeDeliverer(t, life))
 	for _, key := range []string{"reddit/t3_bb2", "reddit/t3_cc3"} {
 		if shown := p.shown(t, key); shown.Item.Phase != "review" {

@@ -25,7 +25,8 @@
     {"$ref": "#/$defs/gate_trust"},
     {"$ref": "#/$defs/gate_trust_decisions"},
     {"$ref": "#/$defs/prompt_proposals"},
-    {"$ref": "#/$defs/routing_rules"}
+    {"$ref": "#/$defs/routing_rules"},
+    {"$ref": "#/$defs/kind_templates"}
   ],
   "$defs": {
     "item_key": {
@@ -38,7 +39,7 @@
       "enum": ["outside", "owner"]
     },
     "sha256": {"description": "A SHA-256, in lowercase hex.", "type": "string", "pattern": "^[0-9a-f]{64}$"},
-    "stage": {"description": "A stage that writes an output or holds a task. A poll's task fetches a connector's source before any item lands. quality-arm is the quality gate's prompt asked of the model that its task names, as a measurement, and sits on no item's line. note drafts a model read's note where the read carries no person's note. structure profiles a PDF's outline, page labels, creation date, title and fonts. contents is a model's reading of the printed contents pages of a PDF whose outline gave it no sections. scan-judge is a model's judgment of each passage that the scan flagged in an outsider's item, whether it addresses the item's machine reader or is the item's subject matter, or the record that every connector that sighted the item trusts its publisher. topics is a model's split of an owner's memo into one child item per topic. delete removes a landed item from the source of a connector that declares after_landing delete, and sits on no item's line. prompt-proposal drafts a prompt proposal from the quality gate's misses, and sits on no item's line. comments reads what a video's top comments say about it, when a person asks on its review card, and sits on no item's line. critique is a model's critique of an item in review read whole, queued once the item waits there, and sits on no item's line. refresh-metrics reads again, at a source, the metrics of each item in review that a connector of the source sighted, writes them onto those sightings, and sits on no item's line. chapter-descriptions is a model's one-sentence description of each chapter of a delivered book, whose task's subject is the book, and sits on no item's line. deliver-description writes a chapter's description onto the record that its settled delivery made, where that record holds none, and sits on no item's line.", "enum": ["poll", "land", "parse", "structure", "contents", "scan", "scan-judge", "topics", "quality", "quality-arm", "note", "model-read", "deliver", "delete", "prompt-proposal", "refresh-metrics", "comments", "critique", "chapter-descriptions", "deliver-description"]},
+    "stage": {"description": "A stage that writes an output or holds a task. A poll's task fetches a connector's source before any item lands. quality-arm is the quality gate's prompt asked of the model that its task names, as a measurement, and sits on no item's line. note drafts a model read's note where the read carries no person's note. structure profiles a PDF's outline, page labels, creation date, title and fonts. contents is a model's reading of the printed contents pages of a PDF whose outline gave it no sections. scan-judge is a model's judgment of each passage that the scan flagged in an outsider's item, whether it addresses the item's machine reader or is the item's subject matter, or the record that every connector that sighted the item trusts its publisher. topics is a model's split of an owner's memo into one child item per topic. delete removes a landed item from the source of a connector that declares after_landing delete, and sits on no item's line. prompt-proposal drafts a prompt proposal from the quality gate's misses, and sits on no item's line. comments reads what a video's top comments say about it, when a person asks on its review card, and sits on no item's line. critique is a model's critique of an item in review read whole, queued when a person asks on its review card, and sits on no item's line. refresh-metrics reads again, at a source, the metrics of each item in review that a connector of the source sighted, writes them onto those sightings, and sits on no item's line. chapter-descriptions is a model's one-sentence description of each chapter of a delivered book, whose task's subject is the book, and sits on no item's line. deliver-description writes a chapter's description onto the record that its settled delivery made, where that record holds none, and sits on no item's line. kinds-refresh reads from fleet's daemon the template of each fleet kind that a model stage dispatches, so the store holds each kind's version in force, and sits on no item's line.", "enum": ["poll", "land", "parse", "structure", "contents", "scan", "scan-judge", "topics", "quality", "quality-arm", "note", "model-read", "deliver", "delete", "prompt-proposal", "refresh-metrics", "comments", "critique", "chapter-descriptions", "deliver-description", "kinds-refresh"]},
     "timestamp": {"type": "string", "format": "date-time"},
     "presented": {
       "description": "A review card as the person saw it when they decided, so a stated preference reads beside how the card was shown: the sort and grouping in force, its rank under the sort and its position from 1 among the rows shown once the filter and the folds hid theirs, how many rows were shown, the critique's recommendation and score, null where the card showed no critique, and when the card was drawn. The quality gate's quality, fit, verdict and side guess with their confidences are null on every card this build draws, and hold what an older build drew.",
@@ -213,7 +214,7 @@
           }
         },
         "answer": {
-          "description": "A model stage's structured answer, whole, as the stage's schema holds it. The quality gate answers prompts/quality/answer.schema.json: genre, domains, themes, quality, a one-line idea, a verdict and a side, each with its confidence. A model read answers a summary, a suggestion sentence, or both. The structure stage answers a PDF's profile: its pages, each outline entry's level, title and page, its page-label rules, its metadata's creationDate, and the shares of every fifth page set in monospace and in TeX or math fonts.",
+          "description": "A model stage's structured answer, whole, as the stage's schema holds it. The quality gate answers the quality judge's answer schema, https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-quality-judge/answer.schema.json: a category, genre, domains, themes, quality, a one-line idea, a verdict and a side, each with its confidence. A model read answers a summary, a suggestion sentence, or both. The structure stage answers a PDF's profile: its pages, each outline entry's level, title and page, its page-label rules, its metadata's creationDate, and the shares of every fifth page set in monospace and in TeX or math fonts.",
           "type": ["object", "null"]
         },
         "error": {"description": "Why the output failed, such as an extractor's stderr or the run's failure, or why a waiting model stage's dispatch has not started, in the dispatch service's words.", "type": ["string", "null"]}
@@ -371,7 +372,7 @@
     },
     "tasks": {
       "title": "tasks, one row per task",
-      "description": "ingestion.record.id is the task's id. A stage's task names its item, a poll's task names its connector, a prompt-proposal task names its prompt proposal, and a refresh-metrics task names its source.",
+      "description": "ingestion.record.id is the task's id. A stage's task names its item, a poll's task names its connector, a prompt-proposal task names its prompt proposal, a refresh-metrics task names its source, and a kinds-refresh task names fleet as its source.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "item_key", "connector", "destination", "stage", "capability", "state", "attempts", "created_ts", "updated_ts"],
@@ -383,9 +384,9 @@
         "model": {"description": "The model that a measurement arm's task asks its run for, and null for every other task.", "type": ["string", "null"]},
         "sighting_connector": {"description": "The connector whose sighting a delete task removes from that connector's source, and null for every other task. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
         "proposal_id": {"description": "The prompt proposal that a prompt-proposal task drafts, and null for every other task. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
-        "source": {"description": "The source whose metrics a refresh-metrics task reads again, and null for every other task. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
+        "source": {"description": "The source whose metrics a refresh-metrics task reads again, fleet for a kinds-refresh task, and null for every other task. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
         "stage": {"$ref": "#/$defs/stage"},
-        "capability": {"description": "What a worker needs to claim the task: poll:<source> for a poll, parse:<extractor> for a parse, deliver:<deliverer> for a delivery, delete:<source> for a delete and refresh-metrics:<source> for a refresh of metrics.", "type": "string"},
+        "capability": {"description": "What a worker needs to claim the task: poll:<source> for a poll, parse:<extractor> for a parse, deliver:<deliverer> for a delivery, delete:<source> for a delete, refresh-metrics:<source> for a refresh of metrics, and kinds-refresh for a read of the fleet kinds' templates.", "type": "string"},
         "state": {"enum": ["queued", "leased", "done", "failed"]},
         "held_by": {"description": "The connector that holds this queued task: by a person's hold on it, as its cursor's held_ts records, or by its first fill at a model stage. No claim takes it until a person releases the connector.", "type": ["string", "null"]},
         "lease_holder": {"description": "The worker holding the lease.", "type": ["string", "null"]},
@@ -608,7 +609,7 @@
         "side": {"enum": ["personal", "fleet", "unsure"]},
         "side_confidence": {"type": "number", "minimum": 0, "maximum": 1},
         "quality": {"type": "integer", "minimum": 0, "maximum": 10},
-        "genre": {"description": "One of the gate's genres, an enum of prompts/quality/answer.schema.json.", "type": "string"}
+        "genre": {"description": "One of the gate's genres, an enum of the quality judge's answer schema.", "type": "string"}
       }
     },
     "prompt_proposals": {
@@ -624,7 +625,8 @@
         "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
         "prompt": {"description": "The stage whose prompt the draft changes.", "enum": ["quality"]},
         "prompt_version": {"description": "The version of that prompt that the draft changes.", "type": "string"},
-        "prompt_text": {"description": "The template of that prompt at prompt_version, as serve's build held it. The draft quotes it and its edits apply to it, so a worker of another build drafts against the same text.", "type": "string", "minLength": 1},
+        "prompt_text": {"description": "The template of that prompt at prompt_version: the text of the quality judge's template that kind_templates held, or the embedded prompt that serve's build held before the gate dispatched a library kind. The draft quotes it and its edits apply to it, so a worker of another build drafts against the same text.", "type": "string", "minLength": 1},
+        "prompt_source": {"description": "The template's path in the fleet library, which an accepted change edits, and null on a proposal of a prompt that ingestion embedded. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
         "labeled_after": {"description": "The misses were labeled after this time: the labeled_through of the newest done proposal, and null where none is done, so the draft reads every miss before labeled_through.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "labeled_through": {"description": "The misses were labeled at or before this time: the schedule's time that drafted the proposal.", "$ref": "#/$defs/timestamp"},
         "miss_count": {"type": "integer", "minimum": 1},
@@ -669,6 +671,28 @@
         "client_id": {"description": "The client that sent the version.", "type": ["string", "null"]},
         "decided_ts": {"$ref": "#/$defs/timestamp"},
         "match_values": {"description": "The values of match_field that the rule holds for, each matched exactly, and empty where it names no field. Each copies a source's field, such as a channel's name.", "type": "array", "items": {"type": "string"}}
+      }
+    },
+    "kind_templates": {
+      "title": "kind_templates, one row per fleet kind that a model stage dispatches, upserted",
+      "description": "ingestion.record.id is the kind. A worker's kinds-refresh reads each kind's template through the model port: from fleet's daemon at GET /api/v1/agents/kinds/{kind}/template under the queue adapter, and from the library checkout through render-prompt under claude-cli. serve writes a kind's row in the write that ends the lease only where the template differs from the stored row, and stamps every read in the unlogged table kind_reads. A model stage's output of the kind counts as current only under prompt_version, or under the embedded version that ingestion counts as equal to it, while the kind's newest read is within store.KindTemplatesFreshFor. While that read is older, or before the first, every stored answer of the kind counts as current, and a replay of a stage that dispatches the kind refuses.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "inventory_row", "definition", "source", "source_text", "prompt_version", "relabel", "inputs", "sections", "read_commands", "library_commit", "created_ts", "changed_ts"],
+      "properties": {
+        "kind": {"description": "The kind that a model stage dispatches, such as ingestion.quality.judge or ingestion.item.critique.technical.", "type": "string", "pattern": "^ingestion\\.[a-z0-9.-]+$"},
+        "inventory_row": {"description": "The fleet library's inventory row that the kind runs under.", "type": "string"},
+        "definition": {"description": "The definition that the kind's last segment names under a row that covers the kinds under it, and null for a row that runs as itself.", "type": ["string", "null"]},
+        "source": {"description": "The template's path in the fleet library, which a change to the prompt edits.", "type": "string"},
+        "source_text": {"description": "The template's text, where the daemon answered it, and null otherwise. A prompt proposal quotes it.", "type": ["string", "null"]},
+        "prompt_version": {"description": "The version that each answer of the kind carries while the library holds this template: sha256: over the expanded template.", "type": "string"},
+        "relabel": {"description": "The number in the template's frontmatter that moves when stored answers should be redone, and null where it declares none.", "type": ["string", "null"]},
+        "inputs": {"description": "Each input that the row declares, mapped to its type: string, bool or int, ending in ? where a caller may leave it out, or fleet where the library fills it.", "type": "object", "additionalProperties": {"type": "string"}},
+        "sections": {"description": "The headings that an answer may name, in their order, and null where the template names none.", "type": ["array", "null"], "items": {"type": "string"}},
+        "read_commands": {"description": "The commands that the kind's session runs, and null where it runs none.", "type": ["array", "null"], "items": {"type": "string"}},
+        "library_commit": {"description": "The library commit that the template was read at, and empty where the claude-cli adapter read a working tree.", "type": "string"},
+        "created_ts": {"description": "When the store first read the kind.", "$ref": "#/$defs/timestamp"},
+        "changed_ts": {"description": "When a kinds-refresh last read a template that differed from the stored row.", "$ref": "#/$defs/timestamp"}
       }
     }
   }

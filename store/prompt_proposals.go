@@ -19,10 +19,13 @@ type PromptProposal struct {
 	ID string `json:"id"`
 	// Prompt names the stage whose prompt the draft changes, PromptVersion
 	// the version it changes, and PromptText that version's template, so a
-	// worker of another build drafts against the same text.
-	Prompt        string `json:"prompt"`
-	PromptVersion string `json:"prompt_version"`
-	PromptText    string `json:"prompt_text"`
+	// worker of another build drafts against the same text. PromptSource is
+	// the template's path in the library, which an accepted change edits, and
+	// nil on a proposal of an embedded prompt.
+	Prompt        string  `json:"prompt"`
+	PromptVersion string  `json:"prompt_version"`
+	PromptText    string  `json:"prompt_text"`
+	PromptSource  *string `json:"prompt_source"`
 	// LabeledAfter and LabeledThrough bound when each miss was labeled: after
 	// the first, which is nil where no earlier draft is done, and at or before
 	// the second.

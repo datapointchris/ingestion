@@ -2,8 +2,12 @@ package modelport_test
 
 import (
 	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,7 +43,7 @@ func TestTheClaudeCLIAdapterRunsClaudeWithNoToolsAndReadsItsAnswer(t *testing.T)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", home)
 	t.Setenv("INGESTION_CLIENT_SECRET", "worker-secret")
-	port, err := modelport.NewClaudeCLI("")
+	port, err := modelport.NewClaudeCLI("", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +97,7 @@ func TestTheClaudeCLIAdapterAnswersAUsageLimitAsAWaitForItsReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	port, err := modelport.NewClaudeCLI("")
+	port, err := modelport.NewClaudeCLI("", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,5 +105,76 @@ func TestTheClaudeCLIAdapterAnswersAUsageLimitAsAWaitForItsReset(t *testing.T) {
 	var limit *modelport.LimitError
 	if !errors.As(err, &limit) || limit.Window != "five_hour" || !limit.ResetsAt.Equal(time.Unix(1900000000, 0)) || errors.Is(err, modelport.ErrRefused) {
 		t.Errorf("the adapter answered %v, want the five_hour limit until its reset", err)
+	}
+}
+
+// On a desk with the fleet library checked out, the claude-cli adapter renders
+// a kind through the library's render-prompt under isolatedprocess. The
+// prompt on claude's stdin quotes the item between markers that carry the
+// nonce of the call's id, claude runs on the row's model, and the answer
+// carries the render's version and a definition's sections. The adapter's
+// read of the kind's template carries that same version and the template's
+// text, and a kind that the library does not declare answers
+// ErrNoKindTemplate. It skips in short mode and where no checkout is found at
+// $INGESTION_LIBRARY_DIR or the default path.
+func TestTheClaudeCLIAdapterRendersAKindFromTheLibrary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the library's render-prompt")
+	}
+	realHome, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	library := cmp.Or(os.Getenv("INGESTION_LIBRARY_DIR"), filepath.Join(realHome, modelport.DefaultLibraryDir))
+	if _, err := os.Stat(filepath.Join(library, "render-prompt")); err != nil {
+		t.Skipf("no library checkout at %s", library)
+	}
+	home, bin := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(standInClaude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("UV_CACHE_DIR", cmp.Or(os.Getenv("UV_CACHE_DIR"), filepath.Join(realHome, ".cache", "uv")))
+	t.Setenv("UV_PYTHON_INSTALL_DIR", cmp.Or(os.Getenv("UV_PYTHON_INSTALL_DIR"), filepath.Join(realHome, ".local", "share", "uv", "python")))
+	t.Setenv("HOME", home)
+	port, err := modelport.NewClaudeCLI("", library)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("task-1"))
+	nonce := hex.EncodeToString(sum[:])[:12]
+	for _, c := range []struct {
+		kind, quoted, model string
+		inputs              map[string]any
+		sections            bool
+	}{
+		{kind: store.KindQualityJudge, quoted: "opening", model: "haiku", inputs: map[string]any{"opening": "Tracing across services."}},
+		{kind: store.KindCritiquePrefix + "technical", quoted: "text", model: "opus", inputs: map[string]any{"text": "Tracing across services."}, sections: true},
+	} {
+		inputs := map[string]any{"title": "A post", "url": "https://example.com/a", "media_type": "text/html", "truncated": false, "shown": 0, "total": 24}
+		maps.Copy(inputs, c.inputs)
+		progress, err := port.Start(t.Context(), modelport.Request{Subject: "reddit/t3_aa1", Stage: store.StageQuality, Kind: c.kind, Inputs: inputs, CallID: "task-1"})
+		if err != nil {
+			t.Fatalf("%s: %v", c.kind, err)
+		}
+		stdin, _ := os.ReadFile(filepath.Join(home, "stdin"))
+		if !strings.Contains(string(stdin), nonce) || !strings.Contains(string(stdin), "Tracing across services.") {
+			t.Errorf("%s's prompt lacks the nonce %s or the item's %s:\n%s", c.kind, nonce, c.quoted, stdin)
+		}
+		argv, _ := os.ReadFile(filepath.Join(home, "argv"))
+		if c.model != "" && !slices.Contains(strings.Split(string(argv), "\x00"), c.model) {
+			t.Errorf("%s's claude ran with %q, want the row's model %s", c.kind, argv, c.model)
+		}
+		a := progress.Answer
+		if a == nil || !strings.HasPrefix(a.PromptVersion, "sha256:") || (len(a.Sections) > 0) != c.sections {
+			t.Errorf("%s answered %+v, want render-prompt's version, with sections only for a definition", c.kind, a)
+		}
+		template, err := port.(modelport.KindTemplateReader).KindTemplate(t.Context(), c.kind)
+		if err != nil || a == nil || template.PromptVersion != a.PromptVersion || template.SourceText == "" || (len(template.Sections) > 0) != c.sections {
+			t.Errorf("%s's template read %+v, %v, want the render's version, its text, and sections only for a definition", c.kind, template, err)
+		}
+	}
+	if _, err := port.(modelport.KindTemplateReader).KindTemplate(t.Context(), store.KindCritiquePrefix+"poetic"); !errors.Is(err, modelport.ErrNoKindTemplate) {
+		t.Errorf("a definition that the library lacks read %v, want ErrNoKindTemplate", err)
 	}
 }

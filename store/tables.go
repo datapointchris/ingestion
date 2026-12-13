@@ -116,6 +116,10 @@ var Tables = []Table{
 		Name: "routing_rules", Key: []string{"name", "sequence"}, Stamp: []string{"decided_ts"}, JSON: []string{"match_values"},
 		Bool: []string{"retired"}, Writes: Appends,
 	},
+	{
+		Name: "kind_templates", Key: []string{"kind"}, Stamp: []string{"changed_ts"}, JSON: []string{"inputs", "sections", "read_commands"},
+		Kept: []string{"created_ts"}, Writes: Upserts,
+	},
 }
 
 // TableNamed is the table called name, and false where none is.
@@ -164,7 +168,7 @@ func quote(column string) string { return `"` + column + `"` }
 
 // unlogged names the tables the store keeps for itself, which the outbox never
 // ships. Every other table a schema file creates is declared in Tables.
-var unlogged = []string{"outbox_marks", "write_stamp", "output_replacements"}
+var unlogged = []string{"outbox_marks", "write_stamp", "output_replacements", "kind_reads"}
 
 // guard makes the database refuse a write that would hide a version from the
 // outbox: a row stamped other than by the write in flight, which write_stamp

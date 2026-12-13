@@ -142,23 +142,20 @@ type modelConfig struct {
 	ClaudeCLI struct {
 		// Command is the claude binary, by path or by name on PATH.
 		Command string `toml:"command"`
+		// LibraryDir is the fleet library's checkout, whose render-prompt
+		// renders each kind that a model stage dispatches. Empty, it is
+		// modelport.DefaultLibraryDir under the home directory.
+		LibraryDir string `toml:"library_dir"`
 	} `toml:"claude-cli"`
 	Contents       stageModel `toml:"contents"`
 	Topics         stageModel `toml:"topics"`
 	ScanJudge      stageModel `toml:"scan-judge"`
-	Quality        stageModel `toml:"quality"`
 	Note           stageModel `toml:"note"`
 	ModelRead      stageModel `toml:"model-read"`
 	PromptProposal stageModel `toml:"prompt-proposal"`
 	Comments       stageModel `toml:"comments"`
 	// ChapterDescriptions is the chapter descriptions stage's model.
 	ChapterDescriptions stageModel `toml:"chapter-descriptions"`
-	Critique            struct {
-		stageModel
-		// Agent is the dispatch service's agent that runs the critique, one
-		// that holds the read-only commands its prompt names.
-		Agent string `toml:"agent"`
-	} `toml:"critique"`
 }
 
 // stageModel is what one model stage asks its run for.

@@ -22,6 +22,7 @@ import (
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/store"
 )
 
@@ -208,6 +209,12 @@ func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testi
 			Name: "quiet-bakers", Action: store.RuleBlock, MatchConnector: &connector, MatchField: &field, MatchValues: []string{"Sourdough Circle"},
 			ReviewShare: 0.1, DecidedBy: "person:person",
 		}); err != nil {
+			return err
+		}
+		if err := tx.PutKindTemplates(ctx, []store.KindTemplate{{
+			Kind: store.KindQualityJudge, InventoryRow: store.KindQualityJudge, Source: "agent-prompts/ingestion-quality-judge/prompt.md",
+			PromptVersion: qualitygate.JudgeBaseline, Inputs: map[string]string{"title": "string", "nonce": "fleet"}, LibraryCommit: "09c93bc",
+		}}); err != nil {
 			return err
 		}
 		drafted := "drafted"

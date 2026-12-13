@@ -30,6 +30,7 @@ import (
 	"github.com/datapointchris/ingestion/deliver"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/gatetrust"
+	"github.com/datapointchris/ingestion/kindsrefresh"
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/metricsrefresh"
 	"github.com/datapointchris/ingestion/modelread"
@@ -256,6 +257,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: [review.refresh-metrics] %w", path, err)
 	}
+	kinds := kindsrefresh.NewScheduler(st, log)
 	roots := make([]string, 0, len(cfg.Serve.Homes))
 	for root := range cfg.Serve.Homes {
 		roots = append(roots, root)
@@ -280,6 +282,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	wg.Go(func() { scheduler.Run(background) })
 	wg.Go(func() { drafts.Run(background) })
 	wg.Go(func() { refreshes.Run(background) })
+	wg.Go(func() { kinds.Run(background) })
 
 	served := make(chan error, 1)
 	go func() { served <- srv.ListenAndServe() }()

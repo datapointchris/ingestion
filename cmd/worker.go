@@ -31,6 +31,7 @@ import (
 	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/deliver"
 	"github.com/datapointchris/ingestion/extract"
+	"github.com/datapointchris/ingestion/kindsrefresh"
 	"github.com/datapointchris/ingestion/lens"
 	"github.com/datapointchris/ingestion/modelport"
 	"github.com/datapointchris/ingestion/modelread"
@@ -75,20 +76,21 @@ func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliver
 		handlers = append(handlers, scan.NewHandler(scanner, client, log))
 	}
 	if port != nil {
-		quality := modelstage.Settings{Model: models.Quality.Model, Effort: models.Quality.Effort}
 		handlers = append(handlers,
 			contents.NewHandler(port, client, modelstage.Settings{Model: models.Contents.Model, Effort: models.Contents.Effort}, log),
 			topics.NewHandler(port, client, modelstage.Settings{Model: models.Topics.Model, Effort: models.Topics.Effort}, log),
 			scanjudge.NewHandler(port, client, scan.RuleTitles(scan.RulesDir),
 				modelstage.Settings{Model: models.ScanJudge.Model, Effort: models.ScanJudge.Effort}, log),
-			qualitygate.NewHandler(port, client, contexts, quality, log), qualitygate.NewArmHandler(port, client, contexts, quality, log),
+			qualitygate.NewHandler(port, client, contexts, log), qualitygate.NewArmHandler(port, client, contexts, log),
 			note.NewHandler(port, client, contexts, modelstage.Settings{Model: models.Note.Model, Effort: models.Note.Effort}, log),
 			modelread.NewHandler(port, client, contexts, modelstage.Settings{Model: models.ModelRead.Model, Effort: models.ModelRead.Effort}, log),
-			critique.NewHandler(port, client, contexts,
-				modelstage.Settings{Model: models.Critique.Model, Effort: models.Critique.Effort, Agent: models.Critique.Agent}, log),
+			critique.NewHandler(port, client, contexts, log),
 			promptproposal.NewHandler(port, modelstage.Settings{Model: models.PromptProposal.Model, Effort: models.PromptProposal.Effort}, log),
 			chapterdescriptions.NewHandler(port, client,
 				modelstage.Settings{Model: models.ChapterDescriptions.Model, Effort: models.ChapterDescriptions.Effort}, log))
+	}
+	if reader, ok := port.(modelport.KindTemplateReader); ok {
+		handlers = append(handlers, kindsrefresh.Handler(reader, log))
 	}
 	if port != nil && len(opened.comments) > 0 {
 		handlers = append(handlers, comments.NewHandler(port, opened.comments,
@@ -253,13 +255,12 @@ func logModels(models modelConfig, log *slog.Logger) {
 		"contents", asked(models.Contents, contents.DefaultModel, contents.DefaultEffort),
 		"topics", asked(models.Topics, topics.DefaultModel, topics.DefaultEffort),
 		"scan-judge", asked(models.ScanJudge, scanjudge.DefaultModel, scanjudge.DefaultEffort),
-		"quality", asked(models.Quality, qualitygate.DefaultModel, qualitygate.DefaultEffort),
+		"quality", "the library row "+store.KindQualityJudge+"'s",
 		"note", asked(models.Note, note.DefaultModel, note.DefaultEffort),
 		"model-read", asked(models.ModelRead, modelread.DefaultModel, modelread.DefaultEffort),
 		"prompt-proposal", asked(models.PromptProposal, promptproposal.DefaultModel, promptproposal.DefaultEffort),
 		"comments", asked(models.Comments, comments.DefaultModel, comments.DefaultEffort),
-		"critique", asked(models.Critique.stageModel, critique.DefaultModel, critique.DefaultEffort),
-		"critique_agent", cmp.Or(models.Critique.Agent, "the [model.queue] agent"))
+		"critique", "each library definition "+store.KindCritiquePrefix+"<category>'s")
 }
 
 // openModelPort opens the adapter that cfg's [model] table names. With none
@@ -279,7 +280,7 @@ func openModelPort(ctx context.Context, cfg modelConfig, issuer string, log *slo
 			port = modelport.NewQueue(cfg.Queue.API, cmp.Or(cfg.Queue.Agent, modelport.DefaultAgent), client)
 		}
 	case modelport.AdapterClaudeCLI:
-		port, err = modelport.NewClaudeCLI(cfg.ClaudeCLI.Command)
+		port, err = modelport.NewClaudeCLI(cfg.ClaudeCLI.Command, cfg.ClaudeCLI.LibraryDir)
 	default:
 		err = fmt.Errorf("adapter %q is none of %s", cfg.Adapter, strings.Join(modelport.Adapters, ", "))
 	}
@@ -422,8 +423,10 @@ var workerRunCmd = &cobra.Command{
 		sourcesHelp() +
 		"\n" +
 		"It runs each model stage through the adapter that the [model] table names.\n" +
-		"An arm's task asks for the model that its replay named, at the quality\n" +
-		"gate's effort:\n" +
+		"The quality gate and the critique dispatch the fleet library's kinds\n" +
+		store.KindQualityJudge + " and " + store.KindCritiquePrefix + "<category>, whose row or\n" +
+		"definition names the model and effort. An arm's task asks for the model\n" +
+		"that its replay named:\n" +
 		"\n" +
 		"  [model]\n" +
 		"  adapter            queue or claude-cli. With none, the worker claims no\n" +
@@ -438,6 +441,9 @@ var workerRunCmd = &cobra.Command{
 		"                     file's)\n" +
 		"  [model.claude-cli] claude -p on this machine, with no tools and no settings\n" +
 		"  command            the claude binary (default claude, found on PATH)\n" +
+		"  library_dir        the fleet library's checkout, whose render-prompt\n" +
+		"                     renders each kind and reads its version (default\n" +
+		"                     ~/" + modelport.DefaultLibraryDir + ")\n" +
 		"  [model.contents]   what the contents stage asks its run for\n" +
 		"  model              the model (default " + contents.DefaultModel + ")\n" +
 		"  effort             the effort (default " + contents.DefaultEffort + ")\n" +
@@ -447,9 +453,6 @@ var workerRunCmd = &cobra.Command{
 		"  [model.scan-judge] what the judge of the scan's findings asks its run for\n" +
 		"  model              the model (default " + scanjudge.DefaultModel + ")\n" +
 		"  effort             the effort (default " + scanjudge.DefaultEffort + ")\n" +
-		"  [model.quality]    what the quality gate asks its run for\n" +
-		"  model              the model (default " + qualitygate.DefaultModel + ")\n" +
-		"  effort             the effort (default " + qualitygate.DefaultEffort + ")\n" +
 		"  [model.note]       what a note's draft asks its run for\n" +
 		"  model              the model (default " + note.DefaultModel + ")\n" +
 		"  effort             the effort (default " + note.DefaultEffort + ")\n" +
@@ -462,12 +465,6 @@ var workerRunCmd = &cobra.Command{
 		"  [model.comments]   what the read of a video's top comments asks its run for\n" +
 		"  model              the model (default " + comments.DefaultModel + ")\n" +
 		"  effort             the effort (default " + comments.DefaultEffort + ")\n" +
-		"  [model.critique]   what the critique of an item in review asks its run for\n" +
-		"  model              the model (default " + critique.DefaultModel + ")\n" +
-		"  effort             the effort (default " + critique.DefaultEffort + ")\n" +
-		"  agent              the [model.queue] agent that runs it, one holding the\n" +
-		"                     read-only commands its prompt names (default the\n" +
-		"                     [model.queue] agent)\n" +
 		"\n" +
 		"The [model.queue] client needs the scopes\n" +
 		strings.Join(modelport.QueueScopes, " ") + ".\n" +

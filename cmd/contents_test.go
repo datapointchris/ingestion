@@ -111,7 +111,7 @@ func TestABookWithNoOutlineTakesItsSectionsFromItsPrintedContents(t *testing.T) 
 			entry("3 End", "30", 2), entry("Index", "52", 1),
 		}}
 	}
-	models := stand.models(t, "", "")
+	models := stand.models(t)
 	models.Contents = stageModel{Model: "opus", Effort: "high"}
 	reader := p.modelHandler(t, models, contents.Capability)
 	p.run(t, reader)

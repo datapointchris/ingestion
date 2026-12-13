@@ -37,6 +37,7 @@ var (
 	errBadDelivery             = errors.New("the delivery is not one the store records")
 	errArrivalsOutsideDonePoll = errors.New("only a poll that ends done reports arrivals or a cursor")
 	errMetricsOutsideRefresh   = errors.New("only a refresh of a source's metrics reports metrics")
+	errKindsOutsideRefresh     = errors.New("only a kinds-refresh reports kinds")
 	errPageOutsideParse        = errors.New("only an item's parse reports a page that it fetched")
 )
 
@@ -179,6 +180,44 @@ type LeasedTask struct {
 	// a connector of its source sighted, as the claim read them, whose
 	// metrics the task reads again. Every other task carries none.
 	Keys []string `json:"keys,omitempty"`
+	// Kind is the fleet kind that a model stage's task dispatches, where its
+	// stage dispatches one, as the claim read the item. Every other task
+	// carries none.
+	Kind *LeasedKind `json:"kind,omitempty"`
+}
+
+// LeasedKind is the fleet kind that a task dispatches, such as
+// ingestion.item.critique.philosophical, and the template that the store holds
+// of it. PromptVersion and Sections are absent where the store holds no
+// template of the kind, as before the worker's first kinds-refresh.
+type LeasedKind struct {
+	Name string `json:"name"`
+	// Basis is how the stage picked the kind among its kinds, such as the
+	// critique's judge, low-quality or none-named, and absent where the stage
+	// dispatches one kind.
+	Basis         string   `json:"basis,omitempty"`
+	PromptVersion string   `json:"prompt_version,omitempty"`
+	Sections      []string `json:"sections,omitempty"`
+}
+
+// leasedKind is the kind that task dispatches, as its stage registered with
+// store.RegisterKindStage, with the template that templates holds of it, and
+// nil where its stage dispatches none.
+func leasedKind(ctx context.Context, st *store.Store, templates store.KindTemplates, task store.Leased) (*LeasedKind, error) {
+	stage, ok := store.KindStageOf(task.Stage)
+	if !ok || task.ItemKey == nil {
+		return nil, nil
+	}
+	r, err := st.Item(ctx, *task.ItemKey)
+	if err != nil {
+		return nil, err
+	}
+	k := &LeasedKind{}
+	k.Name, k.Basis = stage.Pick(r)
+	if t, held := templates.Of(k.Name); held {
+		k.PromptVersion, k.Sections = t.PromptVersion, t.Sections
+	}
+	return k, nil
 }
 
 // Answers is the note that a model read's task answers: the person's note
@@ -286,6 +325,31 @@ type TaskResult struct {
 	// Page is the page that a parse fetched and kept for an item that held
 	// no bytes, which the service makes the item's bytes.
 	Page *ReportPage `json:"page,omitempty"`
+	// Kinds are the templates that a kinds-refresh read from fleet's daemon,
+	// however it ended. The service keeps each as its kind's version in
+	// force, and stamps the read.
+	Kinds []ReportKindTemplate `json:"kinds,omitempty"`
+}
+
+// ReportKindTemplate is one kind's template as fleet's daemon answered it to
+// a kinds-refresh.
+type ReportKindTemplate struct {
+	Kind string `json:"kind"`
+	// Row is the inventory row that the kind runs under, and Definition the
+	// definition that its last segment names, absent for a row that runs as
+	// itself.
+	Row        string  `json:"row"`
+	Definition *string `json:"definition,omitempty"`
+	// Source is the template's path in the library, and SourceText its text,
+	// where the daemon answered it.
+	Source        string            `json:"source"`
+	SourceText    *string           `json:"source_text,omitempty"`
+	PromptVersion string            `json:"prompt_version"`
+	Relabel       *string           `json:"relabel,omitempty"`
+	Inputs        map[string]string `json:"inputs"`
+	Sections      []string          `json:"sections,omitempty"`
+	ReadCommands  []string          `json:"read_commands,omitempty"`
+	LibraryCommit string            `json:"library_commit"`
 }
 
 // ReportPage is the page that a parse GET at its item's URL, because the item
@@ -577,9 +641,22 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := ClaimAnswer{Tasks: []LeasedTask{}}
+	var templates store.KindTemplates
+	if len(tasks) > 0 {
+		if templates, err = h.store.KindTemplates(r.Context()); err != nil {
+			h.internal(w, r, "read the kinds' templates", err)
+			return
+		}
+	}
 	for _, t := range tasks {
+		kind, err := leasedKind(r.Context(), h.store, templates, t)
+		if err != nil {
+			h.internal(w, r, "read a leased task's kind", err)
+			return
+		}
 		leased := LeasedTask{
-			ID: t.ID, ItemKey: t.ItemKey, FlowID: t.Item.FlowID, Connector: t.Connector, Source: t.Source, Stage: t.Stage, Capability: t.Capability, Attempts: t.Attempts,
+			Kind: kind,
+			ID:   t.ID, ItemKey: t.ItemKey, FlowID: t.Item.FlowID, Connector: t.Connector, Source: t.Source, Stage: t.Stage, Capability: t.Capability, Attempts: t.Attempts,
 			LeaseToken: *t.LeaseToken, LeaseExpiresTS: *t.LeaseExpiresTS, MediaType: t.Item.MediaType, BlobSHA256: t.Item.BlobSHA256,
 			Zone: t.Item.Zone, Title: t.Item.Title, URL: t.Item.URL, LandedTS: t.Item.CreatedTS, Destination: t.Destination,
 			Model: t.Model, ProposalID: t.ProposalID, WaitedSeconds: waited(t.Task), Keys: keysOf[t.ID],
@@ -743,6 +820,22 @@ func (h taskHandlers) report(w http.ResponseWriter, r *http.Request) {
 			}
 			var err error
 			if refreshed, err = connectors.RefreshMetrics(r.Context(), tx, *task.Source, read); err != nil {
+				return err
+			}
+		}
+		if len(body.Kinds) > 0 {
+			if task.Stage != store.StageKindsRefresh {
+				return errKindsOutsideRefresh
+			}
+			rows := make([]store.KindTemplate, len(body.Kinds))
+			for i, k := range body.Kinds {
+				rows[i] = store.KindTemplate{
+					Kind: k.Kind, InventoryRow: k.Row, Definition: k.Definition, Source: k.Source, SourceText: k.SourceText,
+					PromptVersion: k.PromptVersion, Relabel: k.Relabel, Inputs: k.Inputs, Sections: k.Sections,
+					ReadCommands: k.ReadCommands, LibraryCommit: k.LibraryCommit,
+				}
+			}
+			if err := tx.PutKindTemplates(r.Context(), rows); err != nil {
 				return err
 			}
 		}
@@ -1020,7 +1113,7 @@ func (h taskHandlers) leaseRefused(w http.ResponseWriter, r *http.Request, err e
 		Refuse(w, http.StatusUnprocessableEntity, CodeInvalidBody, "task %s delivers nothing, so it reports no delivery", r.PathValue("id"))
 	case errors.Is(err, errBadDelivery):
 		Refuse(w, http.StatusUnprocessableEntity, CodeInvalidBody, "%v", err)
-	case errors.Is(err, errArrivalsOutsideDonePoll), errors.Is(err, errMetricsOutsideRefresh), errors.Is(err, errPageOutsideParse):
+	case errors.Is(err, errArrivalsOutsideDonePoll), errors.Is(err, errMetricsOutsideRefresh), errors.Is(err, errKindsOutsideRefresh), errors.Is(err, errPageOutsideParse):
 		Refuse(w, http.StatusUnprocessableEntity, CodeInvalidBody, "task %s: %v", r.PathValue("id"), err)
 	case errors.Is(err, landing.ErrNoBlob):
 		Refuse(w, http.StatusUnprocessableEntity, CodeInvalidBody, "the page names bytes that the service does not keep: %v", err)

@@ -383,7 +383,7 @@ func TestAnItemPlacedOnASideAloneWaitsForThatSidesDefaultDestination(t *testing.
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
 	key := "reddit/t3_bb2"
-	p.run(t, p.qualityGate(t, stand.models(t, "", "")))
+	p.run(t, p.qualityGate(t, stand.models(t)))
 	if u := p.shown(t, key).Undelivered; u == nil || u.Reason != connectors.UndeliveredNoSideDefault || u.Side != connectors.SidePersonal {
 		t.Fatalf("the guessed save shows undelivered %s, want no-side-default on personal", jsonOf(u))
 	}

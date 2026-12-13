@@ -1,16 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/datapointchris/ingestion/prompts/critique/answer.schema.json",
+  "$id": "https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-item-critique/answer.schema.json",
   "title": "The critique's answer",
-  "description": "What the critique stage answers from an item in review read whole: the category it read the item as, its verdict, that category's sections in order, and a few keywords. The store keeps it whole as the output's answer, which ships as outsider text alone, because a model wrote it over outsider text. category, recommendation and each heading are enums that ingestion writes, never values taken from the text. The stage checks that each heading belongs to the category.",
+  "description": "What one critique answers from an item read whole: its verdict, its definition's sections in order, and a few keywords. The dispatch's kind names the definition, so the answer carries no category. A model wrote it over outsider text, so it ships as outsider text alone. recommendation and each heading are enums, never values taken from the text. fleet refuses an answer whose headings fall outside its definition's sections or out of their order.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["category", "recommendation", "score", "reason", "sections", "tags"],
+  "required": ["recommendation", "score", "reason", "sections", "tags"],
   "properties": {
-    "category": {
-      "description": "What the item is about, which picks the sections that the critique writes.",
-      "enum": ["technical", "argumentative", "informational", "philosophical", "creative", "minimal"]
-    },
     "recommendation": {
       "description": "READ where the item is substantive throughout, SKIM where its value is uneven, SKIP where its signal is too low for the time.",
       "enum": ["READ", "SKIM", "SKIP"]
@@ -28,7 +24,7 @@
       "maxLength": 1000
     },
     "sections": {
-      "description": "The category's sections in its order, each under its heading. A section that its own text says to skip is left out.",
+      "description": "The definition's sections in its order, each under its heading. A section that its own text says to skip is left out.",
       "type": "array",
       "minItems": 1,
       "maxItems": 10,

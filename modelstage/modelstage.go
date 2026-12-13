@@ -83,6 +83,44 @@ type Stage struct {
 	// ErrKeepAgain leaves the output waiting on its dispatch instead. Where
 	// Keep sets out's Answer, the output keeps it in place of the run's.
 	Keep func(ctx context.Context, task worker.Task, prompt prompts.Prompt, answer json.RawMessage, out *server.ReportOutput) (logged []any, err error)
+	// Inputs, set in place of Prompt and Data, makes the stage dispatch the
+	// fleet kind that its task's claim names, with Inputs' values for the
+	// kind's template. It is read only where a call starts, and its errors
+	// end the task as Data's do. The output's version is the kind's.
+	Inputs func(ctx context.Context, task worker.Task) (map[string]any, error)
+	// KeepKind is Keep for a stage that dispatches a kind. called names the
+	// kind, its version and the headings that its definition allows.
+	KeepKind func(ctx context.Context, task worker.Task, called Called, answer json.RawMessage, out *server.ReportOutput) (logged []any, err error)
+}
+
+// Called is the kind that a stage's run answered: its name, the version of
+// its template, and the headings that its definition allows, in order, each
+// as the run reported it or else as the task's claim read it. Basis is how
+// the stage picked the kind, as the claim read it.
+type Called struct {
+	Kind     string
+	Version  string
+	Sections []string
+	Basis    string
+}
+
+// kindWait is how long a task waits for its kind's template before its next
+// claim, about half of kindsrefresh.Every.
+const kindWait = 2 * time.Minute
+
+// KindWaitCeiling is how long in all a task waits for its kind's template
+// before it fails, naming the kind. It outlasts several kinds-refresh tasks'
+// retries, so only a kind that no refresh reads fails a task this way.
+const KindWaitCeiling = time.Hour
+
+// call is one task's call as the handler runs it, through a prompt or a kind.
+type call struct {
+	// version names the output, and is empty for a kind whose template the
+	// store holds none of, under an adapter that renders it itself.
+	version string
+	lens    *prompts.Lens
+	kind    *server.LeasedKind
+	prompt  prompts.Prompt
 }
 
 // NewHandler is the worker handler that runs stage's tasks through port under
@@ -103,11 +141,13 @@ type handler struct {
 
 func (h handler) Capability() string { return h.stage.Name }
 
-// Run answers the stage on the task's item. Where the prompt in force already
-// dispatched a run that has not answered, it reads that run. Where that run
-// failed, the task runs again only once `tasks retry` queues it, and it
-// dispatches again under a key that names the failed dispatch. Each call for
-// an item runs in the item's flow.
+// Run answers the stage on the task's item. Where the prompt or kind in force
+// already dispatched a run that has not answered, it reads that run. Where
+// that run failed, the task runs again only once `tasks retry` queues it, and
+// it dispatches again under a key that names the failed dispatch. A stage
+// that dispatches a kind waits, spending no attempt, while the store holds no
+// template of the kind under the queue adapter. Each call for an item runs in
+// the item's flow.
 func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 	if task.ItemKey != nil {
 		ctx = itemflow.Join(ctx, task.FlowID, *task.ItemKey)
@@ -116,15 +156,14 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 	if task.ProposalID != nil {
 		log = log.With("proposal", *task.ProposalID)
 	}
-	prompt, err := h.stage.Prompt(task)
-	if err != nil {
-		reason := err.Error()
-		log.Warn("the task's item names no prompt this build holds", "error", err)
-		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+	c, stop := h.call(task, log)
+	if stop != nil {
+		return *stop
 	}
-	own := h.own(task, prompt)
+	own := h.own(task, c.version)
 	model, effort := h.model(task), h.settings.Effort
 	var progress modelport.Progress
+	var err error
 	switch {
 	case own != nil && own.State == store.OutputDone:
 		return worker.Result{Outcome: server.OutcomeDone}
@@ -133,18 +172,18 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 		progress, err = h.port.Follow(ctx, *own.DispatchID)
 	default:
 		var request modelport.Request
-		if request, err = h.request(ctx, task, prompt); err == nil {
+		if request, err = h.request(ctx, task, c); err == nil {
 			if own != nil && own.State == store.OutputFailed {
 				request.Replaces = deref(own.DispatchID)
 			}
 			progress, err = h.port.Start(ctx, request)
-			log.Info("the stage sent its call", "dispatch", progress.Dispatch, "answered", progress.Answer != nil, "error", err)
+			log.Info("the stage sent its call", "dispatch", progress.Dispatch, "answered", progress.Answer != nil, "kind", request.Kind, "error", err)
 		}
 	}
 	if err != nil {
-		return h.refusal(task, prompt, own, err, log)
+		return h.refusal(task, c, own, err, log)
 	}
-	out := h.output(task, prompt, model, effort, progress.Dispatch)
+	out := h.output(task, c, model, effort, progress.Dispatch)
 	a := progress.Answer
 	if a == nil {
 		out.State, out.Error = store.OutputWaiting, optional(progress.Waiting)
@@ -155,6 +194,10 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 		return result
 	}
 	out.RunID, out.Tokens, out.AnsweredModel = optional(a.Run), a.Tokens, optional(a.Model)
+	if c.kind != nil && a.Effort != "" {
+		out.Effort = &a.Effort
+	}
+	outputs, out := answeredUnder(c, out, a)
 	if a.State == modelport.Failed {
 		reason := a.Failure
 		if a.Detail != "" {
@@ -163,36 +206,106 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 		out.State, out.Error = store.OutputFailed, &reason
 		failed := fmt.Sprintf("the %s stage's run failed: %s", h.stage.Name, a.Failure)
 		log.Warn("the stage's run failed", "dispatch", progress.Dispatch, "run", a.Run, "failure", a.Failure)
-		return worker.Result{Outcome: server.OutcomeFailed, Error: &failed, Outputs: []server.ReportOutput{out}}
+		return worker.Result{Outcome: server.OutcomeFailed, Error: &failed, Outputs: append(outputs, out)}
 	}
 	kept := out
-	logged, err := h.stage.Keep(ctx, task, prompt, a.Output, &kept)
+	logged, err := h.keep(ctx, task, c, a, &kept)
 	if errors.Is(err, ErrKeepAgain) && progress.Dispatch != "" {
 		reason := err.Error()
 		out.State, out.Error = store.OutputWaiting, &reason
 		log.Warn("the run's answer was not kept yet, so the task reads the same run again", "dispatch", progress.Dispatch, "run", a.Run, "error", err)
-		return worker.Result{Outcome: server.OutcomeRetry, Error: &reason, RetryAfter: followAfter(task.Attempts), Outputs: []server.ReportOutput{out}}
+		return worker.Result{Outcome: server.OutcomeRetry, Error: &reason, RetryAfter: followAfter(task.Attempts), Outputs: append(outputs, out)}
 	}
 	if err != nil {
 		reason := err.Error()
 		out.State, out.Error = store.OutputFailed, &reason
 		log.Warn("the run's answer was not kept, so its output fails", "dispatch", progress.Dispatch, "run", a.Run, "error", err)
-		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason, Outputs: []server.ReportOutput{out}}
+		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason, Outputs: append(outputs, out)}
 	}
 	kept.State = store.OutputDone
 	if kept.Answer == nil {
 		kept.Answer = a.Output
 	}
 	log.Info("the stage's run answered", append([]any{"dispatch", progress.Dispatch, "run", a.Run, "findings", len(kept.Findings)}, logged...)...)
-	return worker.Result{Outcome: server.OutcomeDone, Outputs: []server.ReportOutput{kept}}
+	return worker.Result{Outcome: server.OutcomeDone, Outputs: append(outputs, kept)}
 }
 
-// own is the task's output from prompt that answers the task's note over the
-// parse that the claim named, and nil where it holds none. An output over an
-// older parse is no answer, so the task calls again over the parse named.
-func (h handler) own(task worker.Task, prompt prompts.Prompt) *server.StageOutput {
+// call is the task's call: under the prompt that the stage reads its item
+// under, or under the kind that its claim names. A result instead ends the
+// task: one that names no prompt or kind fails, and one whose kind's template
+// the store does not hold yet waits under the queue adapter, which sends no
+// prompt of its own.
+func (h handler) call(task worker.Task, log *slog.Logger) (call, *worker.Result) {
+	if h.stage.Inputs == nil {
+		prompt, err := h.stage.Prompt(task)
+		if err != nil {
+			reason := err.Error()
+			log.Warn("the task's item names no prompt this build holds", "error", err)
+			return call{}, &worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+		}
+		return call{version: prompt.Version, lens: prompt.Lens, prompt: prompt}, nil
+	}
+	k := task.Kind
+	if k == nil {
+		reason := fmt.Sprintf("the claim of task %s named no kind for the %s stage to dispatch, as a service of an older build claims", task.ID, h.stage.Name)
+		log.Warn("the task names no kind")
+		return call{}, &worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+	}
+	if k.PromptVersion == "" && h.port.Adapter() == modelport.AdapterQueue {
+		if waited := time.Duration(task.WaitedSeconds) * time.Second; waited >= KindWaitCeiling {
+			reason := fmt.Sprintf("the store has held no template of %s for the %s that the task waited, so no kinds-refresh reads it: ingestion tasks list --state failed shows a refresh's failure", k.Name, waited.Round(time.Minute))
+			log.Warn("the task's kind has had no template in the store past the ceiling", "kind", k.Name, "waited", waited)
+			return call{}, &worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+		}
+		reason := fmt.Sprintf("the store holds no template of %s yet, so the task waits for the worker's next kinds-refresh", k.Name)
+		log.Info("the task's kind has no template in the store yet, so it waits", "kind", k.Name)
+		return call{}, &worker.Result{Outcome: server.OutcomeRetry, Wait: true, RetryAfter: kindWait, Error: &reason}
+	}
+	return call{version: k.PromptVersion, kind: k}, nil
+}
+
+// answeredUnder is out under the version that the run answered with, and the
+// output that it replaces. A kind's run carries the version that rendered it.
+// Where that differs from the version that the call was dispatched under, as
+// when the library moved between the read and the run, out takes the run's
+// version, and the output at the dispatched version fails, naming why.
+func answeredUnder(c call, out server.ReportOutput, a *modelport.Answer) ([]server.ReportOutput, server.ReportOutput) {
+	if c.kind == nil || a.PromptVersion == "" || a.PromptVersion == out.ProducerVersion {
+		return nil, out
+	}
+	var replaced []server.ReportOutput
+	if out.ProducerVersion != "" {
+		superseded := out
+		why := "the run answered under version " + a.PromptVersion + ", so its answer is kept under that version"
+		superseded.State, superseded.Error = store.OutputFailed, &why
+		replaced = append(replaced, superseded)
+	}
+	out.ProducerVersion = a.PromptVersion
+	return replaced, out
+}
+
+// keep is the stage's Keep, or its KeepKind for a kind's run.
+func (h handler) keep(ctx context.Context, task worker.Task, c call, a *modelport.Answer, out *server.ReportOutput) ([]any, error) {
+	if c.kind == nil {
+		return h.stage.Keep(ctx, task, c.prompt, a.Output, out)
+	}
+	called := Called{Kind: c.kind.Name, Version: out.ProducerVersion, Sections: c.kind.Sections, Basis: c.kind.Basis}
+	if len(a.Sections) > 0 {
+		called.Sections = a.Sections
+	}
+	return h.stage.KeepKind(ctx, task, called, a.Output, out)
+}
+
+// own is the task's output at version that answers the task's note over the
+// parse that the claim named, and nil where it holds none or version is
+// empty. An output over an older parse is no answer, so the task calls again
+// over the parse named.
+func (h handler) own(task worker.Task, version string) *server.StageOutput {
+	if version == "" {
+		return nil
+	}
 	i := slices.IndexFunc(task.StageOutputs, func(o server.StageOutput) bool {
-		return o.Producer == h.stage.Producer && o.ProducerVersion == prompt.Version && store.NoteAnswered(o.NoteDigest, task.Answers()) &&
+		return o.Producer == h.stage.Producer && o.ProducerVersion == version && store.NoteAnswered(o.NoteDigest, task.Answers()) &&
 			store.SameParse(store.InputOf(o.InputProducer, o.InputVersion), task.Parse)
 	})
 	if i < 0 {
@@ -201,23 +314,32 @@ func (h handler) own(task worker.Task, prompt prompts.Prompt) *server.StageOutpu
 	return &task.StageOutputs[i]
 }
 
-// request is the stage's call on the task's item under prompt.
-func (h handler) request(ctx context.Context, task worker.Task, prompt prompts.Prompt) (modelport.Request, error) {
-	data, err := h.stage.Data(ctx, task)
-	if err != nil {
-		return modelport.Request{}, err
-	}
-	text, err := prompt.Render(data)
-	if err != nil {
-		return modelport.Request{}, fmt.Errorf("%w: %w", modelport.ErrRefused, err)
-	}
+// request is the stage's call on the task's item: its prompt rendered from
+// Data, or its kind with Inputs' values.
+func (h handler) request(ctx context.Context, task worker.Task, c call) (modelport.Request, error) {
 	request := modelport.Request{
-		Subject: subject(task), Stage: h.stage.Name, PromptVersion: prompt.Version, NoteDigest: deref(store.NoteDigest(task.Answers())),
-		Prompt: text, Schema: prompt.Schema, Model: h.model(task), Effort: h.settings.Effort, Agent: h.settings.Agent,
+		Subject: subject(task), Stage: h.stage.Name, PromptVersion: c.version, NoteDigest: deref(store.NoteDigest(task.Answers())),
+		Model: h.model(task), Effort: h.settings.Effort, Agent: h.settings.Agent,
 	}
 	if extractor, version := quoted(task); extractor != nil {
 		request.Parse = *extractor + "@" + *version
 	}
+	if c.kind != nil {
+		inputs, err := h.stage.Inputs(ctx, task)
+		if err != nil {
+			return modelport.Request{}, err
+		}
+		request.Kind, request.Inputs, request.CallID, request.Agent = c.kind.Name, inputs, task.ID, ""
+		return request, nil
+	}
+	data, err := h.stage.Data(ctx, task)
+	if err != nil {
+		return modelport.Request{}, err
+	}
+	if request.Prompt, err = c.prompt.Render(data); err != nil {
+		return modelport.Request{}, fmt.Errorf("%w: %w", modelport.ErrRefused, err)
+	}
+	request.Schema = c.prompt.Schema
 	return request, nil
 }
 
@@ -242,16 +364,16 @@ func (h handler) model(task worker.Task) string {
 	return cmp.Or(deref(task.Model), h.settings.Model)
 }
 
-// output is the output that prompt names for the task's note over the parse
-// that the claim named, asked of model at effort, waiting on dispatch.
-func (h handler) output(task worker.Task, prompt prompts.Prompt, model, effort, dispatch string) server.ReportOutput {
+// output is the output that c names for the task's note over the parse that
+// the claim named, asked of model at effort, waiting on dispatch.
+func (h handler) output(task worker.Task, c call, model, effort, dispatch string) server.ReportOutput {
 	out := server.ReportOutput{
-		Producer: h.stage.Producer, ProducerVersion: prompt.Version, NoteDigest: store.NoteDigest(task.Answers()),
-		Model: &model, Effort: &effort, DispatchID: optional(dispatch),
+		Producer: h.stage.Producer, ProducerVersion: c.version, NoteDigest: store.NoteDigest(task.Answers()),
+		Model: optional(model), Effort: optional(effort), DispatchID: optional(dispatch),
 	}
 	out.InputProducer, out.InputVersion = quoted(task)
-	if prompt.Lens != nil {
-		name, version := prompt.Lens.Name, prompt.Lens.Version
+	if c.lens != nil {
+		name, version := c.lens.Name, c.lens.Version
 		out.Lens, out.LensVersion = &name, &version
 	}
 	return out
@@ -262,7 +384,7 @@ func (h handler) output(task worker.Task, prompt prompts.Prompt, model, effort, 
 // One that sending again meets the same way fails the task, and its output
 // says why, so `tasks retry` sends it again once the cause is fixed. Any other
 // tries again after its backoff.
-func (h handler) refusal(task worker.Task, prompt prompts.Prompt, own *server.StageOutput, err error, log *slog.Logger) worker.Result {
+func (h handler) refusal(task worker.Task, c call, own *server.StageOutput, err error, log *slog.Logger) worker.Result {
 	reason := err.Error()
 	if limit := (*modelport.LimitError)(nil); errors.As(err, &limit) {
 		wait := followMost
@@ -276,12 +398,15 @@ func (h handler) refusal(task worker.Task, prompt prompts.Prompt, own *server.St
 		log.Warn("the stage's call did not go through, and tries again", "error", err)
 		return worker.Result{Outcome: server.OutcomeRetry, Error: &reason, RetryAfter: followAfter(task.Attempts)}
 	}
-	out := h.output(task, prompt, "", "", "")
+	log.Warn("the stage's call was refused", "error", err)
+	if c.version == "" {
+		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+	}
+	out := h.output(task, c, "", "", "")
 	out.Model, out.Effort, out.State, out.Error = nil, nil, store.OutputFailed, &reason
 	if own != nil {
 		out.DispatchID, out.Model, out.Effort = own.DispatchID, own.Model, own.Effort
 	}
-	log.Warn("the stage's call was refused", "error", err)
 	return worker.Result{Outcome: server.OutcomeFailed, Error: &reason, Outputs: []server.ReportOutput{out}}
 }
 

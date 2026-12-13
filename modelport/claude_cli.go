@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,15 +57,18 @@ var claudeLogin = []string{
 	"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS",
 }
 
-// claudeCLI runs each call as claude -p on this host.
+// claudeCLI runs each call as claude -p on this host, rendering a kind's
+// template from the library checkout at library.
 type claudeCLI struct {
 	path    string
+	library string
 	timeout time.Duration
 }
 
 // NewClaudeCLI is the claude-cli adapter, running the claude that command
-// names: a path, or a name looked up on PATH. Empty names claude.
-func NewClaudeCLI(command string) (Port, error) {
+// names: a path, or a name looked up on PATH. Empty names claude. It renders
+// a kind's template from the library checkout at library.
+func NewClaudeCLI(command, library string) (Port, error) {
 	if command == "" {
 		command = "claude"
 	}
@@ -71,7 +76,14 @@ func NewClaudeCLI(command string) (Port, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the claude-cli adapter runs %s, which is not installed here: %w", command, err)
 	}
-	return claudeCLI{path: path, timeout: claudeTimeout}, nil
+	if library == "" || library == "~" || strings.HasPrefix(library, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("the claude-cli adapter reads the library under the home directory, which this process has none of: %w", err)
+		}
+		library = filepath.Join(home, cmp.Or(strings.TrimPrefix(strings.TrimPrefix(library, "~"), "/"), DefaultLibraryDir))
+	}
+	return claudeCLI{path: path, library: library, timeout: claudeTimeout}, nil
 }
 
 func (claudeCLI) Adapter() string { return AdapterClaudeCLI }
@@ -258,12 +270,23 @@ func (r *resultFrame) tokens() *store.Tokens {
 	return &t
 }
 
-// Start runs r through claude and answers the finished run. A run that gave
-// no answer the schema holds is a failed answer, and an error is a run that
-// could not start. A call that the account's usage limit refused is a
-// *LimitError, read before the exit status, because a refused call is no
-// fault of the run and may exit 0 or 1.
+// Start runs r through claude and answers the finished run. A call naming a
+// kind first renders the kind's template from the library, and its answer
+// carries the render's version and sections. A run that gave no answer the
+// schema holds is a failed answer, and an error is a run that could not
+// start. A call that the account's usage limit refused is a *LimitError,
+// read before the exit status, because a refused call is no fault of the run
+// and may exit 0 or 1.
 func (c claudeCLI) Start(ctx context.Context, r Request) (Progress, error) {
+	var call libraryCall
+	if r.Kind != "" {
+		var err error
+		if call, err = renderLibraryKind(ctx, c.library, r.Kind, r.Inputs, r.CallID); err != nil {
+			return Progress{}, err
+		}
+		r.Prompt, r.Schema = call.text, call.schema
+		r.Model, r.Effort = cmp.Or(r.Model, call.model), cmp.Or(r.Effort, call.effort)
+	}
 	schema, err := toolSchema(r.Schema)
 	if err != nil {
 		return Progress{}, refused("the %s stage's %v", r.Stage, err)
@@ -282,7 +305,7 @@ func (c claudeCLI) Start(ctx context.Context, r Request) (Progress, error) {
 	if limit := got.refusal(); limit != nil {
 		return Progress{}, limit
 	}
-	answer := &Answer{State: Failed, Model: got.model}
+	answer := &Answer{State: Failed, Model: got.model, Effort: r.Effort, PromptVersion: call.version, Sections: call.sections}
 	if got.result != nil {
 		answer.Run, answer.Tokens = got.result.SessionID, got.result.tokens()
 	}

@@ -171,7 +171,7 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 		t.Fatal(err)
 	}
 
-	models := stand.models(t, "", "")
+	models := stand.models(t)
 	models.Note = stageModel{Model: "haiku", Effort: "medium"}
 	contexts := p.lensReaders(t, slate.URL, quiet)
 	reader := p.modelRead(t, models, contexts)
@@ -328,7 +328,7 @@ func TestAFailedDraftFailsAFleetSaveOnlyWhileItsReadWaitsOnTheDraft(t *testing.T
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	models := stand.models(t, "", "")
+	models := stand.models(t)
 	drafter, reader := p.noteDrafter(t, models, nil), p.modelRead(t, models, nil)
 	if ran := p.run(t, drafter, reader); ran != 1 || p.shown(t, "reddit/t3_bb2").Item.Phase != "failed" {
 		t.Fatalf("the worker ran %d tasks and the save is %s, want the failed draft alone, and failed", ran, p.shown(t, "reddit/t3_bb2").Item.Phase)

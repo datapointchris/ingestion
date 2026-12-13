@@ -74,7 +74,7 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	models := stand.models(t, "", "")
+	models := stand.models(t)
 	models.ModelRead = stageModel{Model: "sonnet", Effort: "high"}
 	if ran := p.run(t, p.modelRead(t, models, nil), p.lifeDeliverer(t, life)); ran != 2 {
 		t.Fatalf("the worker ran %d tasks, want the fleet save's model read and the other's delivery", ran)

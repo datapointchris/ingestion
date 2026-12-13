@@ -22,10 +22,12 @@ import (
 
 // No save takes a critique as it enters review. r on a save's card queues one, and a second r
 // queues none. A drop withdraws a queued critique, so no call is spent on a decided item. A worker
-// runs the rest on opus at high, under the agent that [model.critique] names, and the card shows
-// the answer.
+// runs the rest as the critique definition that the gate's answer names, sending the item's
+// inputs, the owner's current work among them, and no model of its own, and the card shows the
+// answer.
 func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
+	slate := newStandInSlate(t, p.provider)
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = answerBy(map[string]map[string]any{
 		"bb2": judged(qualitygate.AnswerPass, 0.9, connectors.SideFleet, 0.95),
@@ -33,7 +35,7 @@ func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 	})
 	stand.critique = func(string) map[string]any {
 		return map[string]any{
-			"category": "technical", "recommendation": "SKIM", "score": 6, "reason": "The tracing section is solid and the rest rehashes basics.",
+			"recommendation": "SKIM", "score": 6, "reason": "The tracing section is solid and the rest rehashes basics.",
 			"sections": []map[string]string{{"heading": "Summary", "text": "Tracing across services."}, {"heading": "Tradeoffs", "text": "Sampling loses tails."}},
 			"tags":     []string{"tracing", "sampling", "observability"},
 		}
@@ -41,8 +43,7 @@ func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_aa1", "Cooking"), redditSave("t3_bb2", "golang"), redditSave("t3_dd4", "misc"))})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
-	models := stand.models(t, "sonnet", "high")
-	models.Critique.Agent = "critique-reader"
+	models := stand.models(t)
 	gate := p.qualityGate(t, models)
 	p.run(t, gate)
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
@@ -106,14 +107,17 @@ func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 		t.Fatalf("after the drop of %s the critiques queued are %v, want its own withdrawn", first, got)
 	}
 
-	if ran := p.run(t, p.modelHandler(t, models, critique.Capability)); ran != 1 {
+	if ran := p.run(t, p.modelHandlerOver(t, models, p.lensReaders(t, slate.URL, quiet), critique.Capability)); ran != 1 {
 		t.Fatalf("the critique ran %d tasks, want 1", ran)
 	}
 	starts := slices.DeleteFunc(stand.starts(), func(s dispatchStart) bool {
-		return !strings.HasSuffix(s.Schema, "/prompts/critique/answer.schema.json")
+		return !strings.HasPrefix(s.Agent, store.KindCritiquePrefix)
 	})
-	if len(starts) != 1 || starts[0].Model != critique.DefaultModel || starts[0].Effort != critique.DefaultEffort || starts[0].Agent != "critique-reader" {
-		t.Fatalf("the critique started %s, want one run on %s at %s under critique-reader", jsonOf(starts), critique.DefaultModel, critique.DefaultEffort)
+	if want := store.KindCritiquePrefix + qualitygate.CategoryInformational; len(starts) != 1 || starts[0].Agent != want || starts[0].Model != "" || starts[0].Effort != "" {
+		t.Fatalf("the critique started %s, want one run of %s naming no model or effort", jsonOf(starts), want)
+	}
+	if !strings.Contains(stand.prompt(starts[0].Key), currentWork) {
+		t.Errorf("the critique sent %s, want the owner's current work as its context", stand.prompt(starts[0].Key))
 	}
 	out, err := runCLI(t, "review", "list", "--json", "--config", p.config)
 	if err != nil {

@@ -105,10 +105,12 @@ type Answerer struct {
 	Effort        string
 }
 
-// AnswererOf is what answered the gate's output o.
+// AnswererOf is what answered the gate's output o. Its version is the one
+// that store.CanonicalVersion counts, so the quality judge's first library
+// version keeps the families that its embedded prompt earned.
 func AnswererOf(o store.Output) Answerer {
 	return Answerer{
-		PromptVersion: o.ProducerVersion,
+		PromptVersion: store.CanonicalVersion(store.KindQualityJudge, o.ProducerVersion),
 		Model:         cmp.Or(text(o.AnsweredModel), text(o.Model), DefaultSetting),
 		Effort:        cmp.Or(text(o.Effort), DefaultSetting),
 	}

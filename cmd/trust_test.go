@@ -12,7 +12,6 @@ import (
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/gatetrust"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/route"
@@ -29,7 +28,8 @@ import (
 // the next saves the gate drops, the seeded draw over each answer shows its
 // share in review, and the rest drop as quality-drop with their rows and ideas
 // kept. Thirty agreeing marks on drops answered after the promote climb it to
-// rung 2. Another model's drops all show, because its family starts on rung 0.
+// rung 2. Once the library's row names another model, that model's drops all
+// show, because its family starts on rung 0.
 // A read on a hidden drop disagrees, which returns the promoted family
 // to rung 0, where every drop shows. Placing a hidden drop on a destination
 // disagrees too.
@@ -42,8 +42,8 @@ func TestAGateFamilyEarnsTrustBeforeItHidesAShareOfItsDrops(t *testing.T) {
 		}
 		return judged(qualitygate.AnswerDrop, 0.95, connectors.SidePersonal, 0.4)
 	}
-	gate := p.qualityGate(t, stand.models(t, "haiku", "medium"))
-	answerer := gatetrust.Answerer{PromptVersion: prompts.Quality.Version, Model: "haiku", Effort: "medium"}
+	gate := p.qualityGate(t, stand.models(t))
+	answerer := gatetrust.Answerer{PromptVersion: qualitygate.EmbeddedVersion, Model: "haiku", Effort: "medium"}
 	family := gatetrust.Family("reddit-exports", answerer)
 	land := func(name string, tags []string, ids ...string) []string {
 		saves, keys := make([]string, 0, len(ids)), make([]string, 0, len(ids))
@@ -182,7 +182,8 @@ func TestAGateFamilyEarnsTrustBeforeItHidesAShareOfItsDrops(t *testing.T) {
 	}
 
 	trusted := gate
-	gate = p.qualityGate(t, stand.models(t, "sonnet", "medium"))
+	stand.set(func(d *standInDispatch) { d.rowModel = "sonnet" })
+	gate = p.qualityGate(t, stand.models(t))
 	wouldHide := 0
 	for _, key := range land("another model", nil, ids(300, 8)...) {
 		if seededhash.Fraction(family, answerOf(key)) >= 0.1875 {
@@ -200,6 +201,7 @@ func TestAGateFamilyEarnsTrustBeforeItHidesAShareOfItsDrops(t *testing.T) {
 		t.Errorf("another model's family stands at %s, want rung 0 under sonnet at medium", jsonOf(g))
 	}
 	gate = trusted
+	stand.set(func(d *standInDispatch) { d.rowModel = "" })
 	if a := mark(hidden[0], gatetrust.MarkRead); a.Mark.Agreement != gatetrust.Disagreed {
 		t.Errorf("read on a hidden drop answered %s, want disagreed", jsonOf(a))
 	}

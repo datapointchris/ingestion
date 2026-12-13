@@ -66,7 +66,7 @@ func TestTheStoredRedditExportsDropThroughTheirConnectorAndPassEveryStage(t *tes
 	}
 	stand.note = func(string) map[string]any { return drafted(0.9, "stored") }
 	life := newStandInLife(t, p.provider)
-	models := stand.models(t, "", "")
+	models := stand.models(t)
 	workers := []worker.Handler{
 		p.qualityGate(t, models), p.noteDrafter(t, models, nil), p.modelRead(t, models, nil), p.lifeDeliverer(t, life),
 	}

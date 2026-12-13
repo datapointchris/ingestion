@@ -12,7 +12,6 @@ import (
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/promptproposal"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -26,17 +25,33 @@ func plantedSave(name string) string {
 	return `{"child":` + post + `,"thread":[{"data":{"children":[` + post + `]}},{"data":{"children":[]}}]}`
 }
 
+// qualityTemplateText stands in for the quality judge's template text, which
+// a proposal quotes and its draft's edits apply to.
+const qualityTemplateText = "Judge the item's opening.\n- themes: two to four themes that the item explores\n- idea: the item's idea in one line\n"
+
+// quoteQualityTemplate makes the stand-in answer text as the quality judge's
+// template text.
+func (d *standInDispatch) quoteQualityTemplate(text string) {
+	d.set(func(d *standInDispatch) {
+		judge := d.kinds[store.KindQualityJudge]
+		judge.SourceText = text
+		d.kinds[store.KindQualityJudge] = judge
+	})
+}
+
 // In its first week the gate answers four saves, whose titles, URLs, text,
 // sightings and the gate's own domains, themes, idea and reason all hold the
 // word marker. A person keeps a save the gate would drop, places a fleet guess
 // on a personal destination, and marks a save the gate placed low-quality.
-// The schedule's first time drafts one owner proposal over those three misses
-// and queues one prompt-proposal task. Its run reads none of the planted words, and
+// While the store holds no text of the quality judge's template, a draft
+// writes nothing and says why. Once a kinds-refresh reads the text, the
+// schedule's first time drafts one owner proposal over those three misses,
+// naming the template's library path, and queues one prompt-proposal task. Its run reads none of the planted words, and
 // gates proposals list prints its edit. In the second week the person places
 // an unsure save, which is no miss, so the next time drafts nothing.
 func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T) {
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
-	version := prompts.Quality.Version
+	version := qualitygate.EmbeddedVersion
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = func(prompt string) map[string]any {
 		a := judged(qualitygate.AnswerPass, 0.9, connectors.SidePersonal, 0.9)
@@ -51,7 +66,7 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 		a["domains"], a["themes"], a["idea"], a["reason"] = []string{"markerdomain"}, []string{"marker theme words"}, "Marker idea words.", "Marker reason words."
 		return a
 	}
-	_, rest, found := strings.Cut(prompts.Quality.Text(), "\n- themes:")
+	_, rest, found := strings.Cut(qualityTemplateText, "\n- themes:")
 	if !found {
 		t.Fatal("the quality prompt holds no themes line for the draft to edit")
 	}
@@ -63,7 +78,7 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 			"edits": []map[string]string{{"before": themes, "after": themes + " Name what the item adds."}}, "answers": []int{1, 2, 3},
 		}
 	}
-	models := stand.models(t, "haiku", "medium")
+	models := stand.models(t)
 	gate := p.qualityGate(t, models)
 	drafts, err := promptproposal.NewScheduler(p.st, promptproposal.DefaultSchedule, quiet)
 	if err != nil {
@@ -105,6 +120,14 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 	}
 
 	p.advance(7 * 24 * time.Hour)
+	if drafted, why, err := promptproposal.Draft(t.Context(), p.st, p.st.Now()); err != nil || drafted.ID != "" || why == "" {
+		t.Fatalf("a draft with no template text answered %s, %q, %v, want no proposal and why", jsonOf(drafted), why, err)
+	}
+	if list, _ := proposals(); len(list.Proposals) != 0 {
+		t.Fatalf("a draft with no template text left %s, want no proposal stored", jsonOf(list))
+	}
+	stand.quoteQualityTemplate(qualityTemplateText)
+	p.qualityGate(t, models)
 	if _, err := drafts.Pass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +162,7 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 	}
 	got := list.Proposals[0]
 	if got.Zone != store.Owner || got.State != "done" || got.Prompt != store.StageQuality || got.PromptVersion != version || got.MissCount != 3 ||
+		got.PromptSource == nil || *got.PromptSource != "agent-prompts/ingestion-quality-judge/prompt.md" ||
 		got.LabeledAfter != nil || strings.Contains(strings.ToLower(raw), "marker") {
 		t.Errorf("gates proposals list printed %s, want one done owner proposal on the quality prompt over 3 misses and no planted word", raw)
 	}
@@ -183,7 +207,8 @@ func TestADraftWhoseEditDoesNotApplyRollsItsMissesIntoTheNextWeek(t *testing.T) 
 			"edits": []map[string]string{{"before": "a passage that the prompt does not hold", "after": "anything"}},
 		}
 	}
-	models := stand.models(t, "haiku", "medium")
+	stand.quoteQualityTemplate(qualityTemplateText)
+	models := stand.models(t)
 	gate := p.qualityGate(t, models)
 	drafts, err := promptproposal.NewScheduler(p.st, promptproposal.DefaultSchedule, quiet)
 	if err != nil {
