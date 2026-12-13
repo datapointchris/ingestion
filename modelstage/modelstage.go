@@ -236,9 +236,11 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 
 // call is the task's call: under the prompt that the stage reads its item
 // under, or under the kind that its claim names. A result instead ends the
-// task: one that names no prompt or kind fails, and one whose kind's template
-// the store does not hold yet waits under the queue adapter, which sends no
-// prompt of its own.
+// task. One whose item names no prompt fails. One whose claim names no kind
+// waits, because a worker can start before the service of its own release
+// does. One whose kind's template the store does not hold yet waits under the
+// queue adapter, which sends no prompt of its own. Each wait fails the task
+// once it has waited KindWaitCeiling.
 func (h handler) call(task worker.Task, log *slog.Logger) (call, *worker.Result) {
 	if h.stage.Inputs == nil {
 		prompt, err := h.stage.Prompt(task)
@@ -252,8 +254,12 @@ func (h handler) call(task worker.Task, log *slog.Logger) (call, *worker.Result)
 	k := task.Kind
 	if k == nil {
 		reason := fmt.Sprintf("the claim of task %s named no kind for the %s stage to dispatch, as a service of an older build claims", task.ID, h.stage.Name)
-		log.Warn("the task names no kind")
-		return call{}, &worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+		if waited := time.Duration(task.WaitedSeconds) * time.Second; waited >= KindWaitCeiling {
+			log.Warn("the task's claims have named no kind past the ceiling", "waited", waited)
+			return call{}, &worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+		}
+		log.Info("the task's claim names no kind, so it waits for the service of this release")
+		return call{}, &worker.Result{Outcome: server.OutcomeRetry, Wait: true, RetryAfter: kindWait, Error: &reason}
 	}
 	if k.PromptVersion == "" && h.port.Adapter() == modelport.AdapterQueue {
 		if waited := time.Duration(task.WaitedSeconds) * time.Second; waited >= KindWaitCeiling {
