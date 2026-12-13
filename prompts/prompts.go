@@ -2,6 +2,8 @@
 // holds its answer, one directory per stage. A stage's version is its number
 // and a digest of both files, so any change to either writes its outputs
 // beside the old ones, and a replay runs the new prompt over what is landed.
+// The quality gate and the critique hold no prompt here, because each
+// dispatches a kind whose template the fleet library holds.
 //
 // The model read reads an item through a lens: what it reads the item for,
 // and what it answers where the item's note asks nothing. Each lens is a file
@@ -25,14 +27,12 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-//go:embed quality/prompt.tmpl quality/answer.schema.json
 //go:embed contents/prompt.tmpl contents/answer.schema.json
 //go:embed topics/prompt.tmpl topics/answer.schema.json
 //go:embed model-read/prompt.tmpl model-read/answer.schema.json model-read/lenses/*.tmpl
 //go:embed prompt-proposal/prompt.tmpl prompt-proposal/answer.schema.json
 //go:embed note/prompt.tmpl note/answer.schema.json note/lenses/*.tmpl
 //go:embed comments/prompt.tmpl comments/answer.schema.json
-//go:embed critique/prompt.tmpl critique/answer.schema.json
 //go:embed scan-judge/prompt.tmpl scan-judge/answer.schema.json
 //go:embed chapter-descriptions/prompt.tmpl chapter-descriptions/answer.schema.json
 var files embed.FS
@@ -59,9 +59,6 @@ type Lens struct {
 	Version string
 }
 
-// Quality is the quality gate's prompt.
-var Quality = load("quality", "1", nil)
-
 // Contents is the contents stage's prompt.
 var Contents = load("contents", "1", nil)
 
@@ -75,10 +72,6 @@ var Topics = load("topics", "1", nil)
 
 // Comments is the prompt that reads what a video's top comments say about it.
 var Comments = load("comments", "1", nil)
-
-// Critique is the prompt that critiques an item in review whole, under the
-// category that the model reads it as.
-var Critique = load("critique", "1", nil)
 
 // ScanJudge is the prompt that judges each passage the scan flagged in one
 // item: aimed at the item's machine reader, or the item's own subject matter.

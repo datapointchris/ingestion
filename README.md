@@ -46,6 +46,9 @@ adapter = "claude-cli"
 
 [model.claude-cli]
 command = "claude"  # a path, or a name on PATH
+# The fleet library's checkout, whose render-prompt renders the quality
+# gate's and the critique's templates.
+library_dir = "~/.local/share/terminal-library-fleet"
 
 # What the contents stage asks each run for.
 [model.contents]
@@ -60,11 +63,6 @@ effort = "medium"
 # What the topics stage asks each run for.
 [model.topics]
 model = "sonnet"
-effort = "medium"
-
-# What the quality gate asks each run for.
-[model.quality]
-model = "haiku"
 effort = "medium"
 
 # What the note's draft asks each run for.
@@ -95,6 +93,18 @@ effort = "medium"
 
 With no adapter named, ingestion still lands, parses, scans and routes every item by its rules.
 An item that needs a model then waits at that stage, and its status names the missing setting.
+
+The quality gate and the critique hold no prompt and take no `[model.<stage>]` table. Each
+dispatches a kind whose template, model and effort the fleet library holds:
+`ingestion.quality.judge`, and `ingestion.item.critique.<category>` for the category that the
+gate's answer picked. The `claude-cli` adapter renders the template from the `library_dir`
+checkout with the library's own `render-prompt`. The `queue` adapter sends the kind and the
+item's inputs, and the dispatch service renders it. Under `queue`, a worker's `kinds-refresh`
+task reads each kind's template from the service every five minutes, and serve keeps each
+version in the `kind_templates` table. A stored answer counts as stale only against that version.
+While the table is over an hour old, or empty, no answer counts as stale, and a replay of
+those stages refuses. A task of one of those stages waits, spending no attempt, until the table
+holds its kind.
 
 The `queue` adapter posts each call to a dispatch service as one run of an agent with no tools,
 and reads the run's answer once it ends:
@@ -1213,14 +1223,17 @@ the gate answers. The gate answers such an item too, because each family's trust
 earned from the gate's answers on every item it reads. An item gets that task once. The gate runs on it again only through
 a replay, or through `tasks retry` on its failed task. A worker whose config names a `[model]
 adapter` claims it. It reads the item's media type, title, URL and the opening of its parse, up to
-the bound that `qualitygate`'s `openingRunes` sets. It puts them to the model through the prompt in
-`prompts/quality/prompt.tmpl`.
+the bound that `qualitygate`'s `openingRunes` sets. It sends them as the inputs of the fleet
+library's kind `ingestion.quality.judge`, whose template lives at
+`agent-prompts/ingestion-quality-judge/prompt.md` in the library. The template quotes them
+between two marker lines that carry a code derived from the task's id.
 
-- **The answer holds to `prompts/quality/answer.schema.json`.** It gives a genre, one or two
-  domains, up to four themes, a quality estimate from 1 to 10 and a one-line idea. It ends with a
-  verdict of `pass`, `drop` or `unsure`, one sentence of `reason` on the verdict, and a side of
-  `personal`, `fleet` or `unsure`, each with its confidence. An answer that breaks the schema
-  fails the task rather than being patched.
+- **The answer holds to the kind's answer schema**, which `qualitygate/answer.schema.json` copies
+  byte for byte. It gives a genre, one or two domains, up to four themes, a quality estimate from
+  1 to 10 and a one-line idea. It ends with a verdict of `pass`, `drop` or `unsure`, one sentence
+  of `reason` on the verdict, and a side of `personal`, `fleet` or `unsure`, each with its
+  confidence. It may name the critique definition that reads the item as its `category`. An
+  answer that breaks the schema fails the task rather than being patched.
 - **The gate answers a fit to the owner's current work where it reads one.** A worker whose
   `[lens.fleet.context]` table opens quotes that context in the prompt, and the answer's `fit`
   runs from 0 to 10. With no context read, `fit` is null. The review tab sorts by it.
@@ -1228,9 +1241,11 @@ the bound that `qualitygate`'s `openingRunes` sets. It puts them to the model th
   `unsure`, sends the item to review. A confident drop waits in review as `gate-would-drop` until
   the item's family has earned hiding it, as the next section says. A drop is soft: a dropped item
   keeps its row, its one-line idea and its reason, and `items show` prints them.
-- **The prompt's version is its number and a digest of `prompt.tmpl` and `answer.schema.json`.**
-  A change to either writes the gate's outputs beside the old ones. It also starts a new family
-  for every connector, which shows every drop in review again until it earns trust.
+- **The kind's version is the library's digest of its expanded template.** A change to the
+  template or its schema writes the gate's outputs beside the old ones. It also starts a new
+  family for every connector, which shows every drop in review again until it earns trust. The
+  library's first version counts as the embedded prompt's version `1-f9859abf` that it replaced,
+  so the move kept every family's trust.
 - **Each call is dispatched once.** The worker stores the dispatch in the write that ends its
   lease. Until the run answers, the task goes back with a backoff that doubles up to a cap, so a
   waiting item holds no worker slot. The next claim reads the stored dispatch's run, even on a
@@ -1271,9 +1286,9 @@ release`.
 `schemas/task-retry.schema.json`. It queues a failed task again, prints a queued or leased task as
 it stands, and refuses a done one.
 
-`ingestion items replay --stage quality` runs the prompt in force over scanned items. It skips an
-item that a person placed. It also skips one that holds an answer of that prompt over its reading
-parse. An item that a tag, a rule or a confident guess placed keeps its placement whatever the new
+`ingestion items replay --stage quality` runs the quality judge's version in force over scanned
+items. It skips an item that a person placed. It also skips one that holds an answer of that
+version over its reading parse. An item that a tag, a rule or a confident guess placed keeps its placement whatever the new
 answer says. The replay first prints how many items it would run on, and the median tokens by
 kind of the stage's newest stored runs times that count. It queues only with `--yes`.
 
@@ -1297,10 +1312,10 @@ read as they are, so even a confident drop moves nothing. While the run waits, a
 the item's phase stays where the placement took it. `ingestion gates agreement` then counts how
 often the gate agreed.
 
-`--stage quality-arm --model <model>` asks the gate's prompt of another model, as an arm of a
-measurement. It runs over each labeled item that the gate answered under the prompt in force, and
+`--stage quality-arm --model <model>` asks the gate's kind of another model, as an arm of a
+measurement. It runs over each labeled item that the gate answered under the version in force, and
 that no arm has answered, so each arm answer sits beside the gate's answer to the same prompt.
-The task carries the model, and the worker asks for it at the quality gate's effort. The answer is
+The task carries the model, and the worker asks for it at the effort that the kind's row names. The answer is
 kept at the `quality-arm` stage, which is on no item's line. So it appends no decision, and the
 item's phase, placement and delivery stay as they are. One arm answers an item under each prompt.
 Its estimate is the median of the arm's own stored runs, of any model, so the first arm call
@@ -1782,20 +1797,24 @@ take, with 422 `critique_not_taken` and a message naming why.
   then names both. The fleet lens's context rides beside it, as for the note.
 - **The owner's own words and whole books take none.** A PDF of `sections.WholeFilePages` pages
   or more takes no critique.
-- **One prompt holds six categories, and the model picks one.** They are `technical`,
-  `argumentative`, `informational`, `philosophical`, `creative` and `minimal`. Each names its
-  sections in order, so critiques of one kind compare.
-- **The answer holds to `prompts/critique/answer.schema.json`.** It gives the category, a
-  recommendation of `READ`, `SKIM` or `SKIP`, a score from 1 to 10, a one-sentence reason, the
-  category's sections and 3 to 5 tags. The worker fails an answer with a heading that its
-  category does not name.
-- **It runs on `[model.critique]`.** The model defaults to `claude-opus-5-5`, and the effort to
-  `high`. Its `agent` names the fleet agent that the queue adapter dispatches it under, and
-  defaults to the queue's. That agent may hold read-only commands, such as the owner's learning
-  plan.
+- **The quality gate's answer picks one of six critique definitions.** They are `technical`,
+  `argumentative`, `informational`, `philosophical`, `creative` and `minimal`, and each is a
+  directory under the fleet library's `critique-definitions/`. The critique dispatches the kind
+  `ingestion.item.critique.<category>`, whose definition holds its prompt, its sections in order,
+  its model and its effort. `qualitygate.CategoryOf` picks the category. A quality below 2 gives
+  `minimal`. An item with no gate answer, or whose answer names no category, gives
+  `informational`.
+- **The answer holds to the critique's answer schema**, which `critique/answer.schema.json`
+  copies byte for byte. It gives a recommendation of `READ`, `SKIM` or `SKIP`, a score from 1 to
+  10, a one-sentence reason, the definition's sections and 3 to 5 tags. The worker fails an
+  answer with a heading that its definition does not name. The kept answer names the definition
+  as its `category`.
+- **The definition's row may hold read-only commands**, such as the owner's learning plan, which
+  the run reads where its fleet agent can.
 - **The review list carries how each item's critique stands**, and null where the item takes
   none: `unasked` where nobody asked, `writing`, `unclaimed`, `done` with the answer, or `failed`.
-- **A replay writes a critique of each item in review that holds none of the prompt in force.**
+- **A replay writes a critique of each item in review that holds none of its definition's version
+  in force.**
   `items replay --stage critique --key <key>` runs one, so its tokens are read before the rest.
 - **The stage sits on no item's line.** It moves no phase, places nothing and delivers nothing.
 

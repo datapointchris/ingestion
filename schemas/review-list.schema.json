@@ -58,7 +58,7 @@
             }
           },
           "quality_answer": {
-            "description": "The quality gate's newest done answer, in the shape prompts/quality/answer.schema.json holds. Null where the gate gave none, and under aimed-at-reader. Its idea and themes are a model's reading of the item, so they take the item's zone.",
+            "description": "The quality gate's newest done answer, in the shape that the quality judge's answer schema, https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-quality-judge/answer.schema.json, holds. Null where the gate gave none, and under aimed-at-reader. Its idea and themes are a model's reading of the item, so they take the item's zone.",
             "type": ["object", "null"]
           },
           "note_draft": {
@@ -86,7 +86,7 @@
             }
           },
           "critique": {
-            "description": "How the item's critique stands, which the service queues only once a person asks through POST /api/v1/items/{key}/critique. unasked where the item takes a critique and nobody asked for one, which that route queues. writing while its task or its run has not ended, unclaimed while its task waits and no worker heard from lately claims critique tasks, done with the answer in the shape prompts/critique/answer.schema.json holds, plus read, the shown and total characters of the text, where the prompt quoted only its opening, and failed where its task failed, which that route or `ingestion tasks retry` queues again. Null where the item takes no critique: the owner's own words, an item with no done parse, or a PDF of 50 pages or more. A model wrote the answer over outsider text, so it is outsider text.",
+            "description": "How the item's critique stands, which the service queues only once a person asks through POST /api/v1/items/{key}/critique. unasked where the item takes a critique and nobody asked for one, which that route queues. writing while its task or its run has not ended, unclaimed while its task waits and no worker heard from lately claims critique tasks, done with the answer in the shape that the critique's answer schema, https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-item-critique/answer.schema.json, holds, plus category, the critique definition that read it, and read, the shown and total characters of the text, where the prompt quoted only its opening, and failed where its task failed, which that route or `ingestion tasks retry` queues again. Null where the item takes no critique: the owner's own words, an item with no done parse, or a PDF of 50 pages or more. A model wrote the answer over outsider text, so it is outsider text.",
             "type": ["object", "null"],
             "additionalProperties": false,
             "required": ["state", "answer", "task_id", "error"],

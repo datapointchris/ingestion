@@ -96,7 +96,7 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 	dispatch.read = func(string) map[string]any {
 		return readAnswered("The summary of the video.", "A suggestion for the work.")
 	}
-	models := dispatch.models(t, "", "")
+	models := dispatch.models(t)
 	handlers := yplModelHandlers(t, p, api.URL, models)
 	watch := handlers[store.DeliverCapability(route.WatchDeliverer)]
 	if watch == nil {

@@ -631,6 +631,13 @@ type ItemsAnswer struct {
 	SchemaVersion int           `json:"schema_version"`
 }
 
+// LeasedKind LeasedKind is the fleet kind that a task dispatches, such as ingestion.item.critique.philosophical, and the template that the store holds of it.
+type LeasedKind struct {
+	Name          string    `json:"name"`
+	PromptVersion *string   `json:"prompt_version,omitempty"`
+	Sections      *[]string `json:"sections,omitempty"`
+}
+
 // LeasedProposal LeasedProposal is the prompt proposal that a prompt-proposal task drafts: the prompt it changes, at the version it changes, and the misses labeled after LabeledAfter, through LabeledThrough, as one JSON array.
 type LeasedProposal struct {
 	LabeledAfter   *string `json:"labeled_after"`
@@ -701,10 +708,15 @@ type LeasedTask struct {
 	// Keys Keys are a refresh-metrics task's: the key of each item in review that
 	// a connector of its source sighted, as the claim read them, whose
 	// metrics the task reads again. Every other task carries none.
-	Keys           *[]string `json:"keys,omitempty"`
-	LandedTS       *string   `json:"landed_ts,omitempty"`
-	LeaseExpiresTS string    `json:"lease_expires_ts"`
-	LeaseToken     int       `json:"lease_token"`
+	Keys *[]string `json:"keys,omitempty"`
+
+	// Kind Kind is the fleet kind that a model stage's task dispatches, where its
+	// stage dispatches one, as the claim read the item. Every other task
+	// carries none.
+	Kind           *LeasedKind `json:"kind,omitempty"`
+	LandedTS       *string     `json:"landed_ts,omitempty"`
+	LeaseExpiresTS string      `json:"lease_expires_ts"`
+	LeaseToken     int         `json:"lease_token"`
 
 	// Lens Lens, Note and NoteDraft are a model read's task's: the lens of the
 	// item's newest read decision, the note that a person wrote on it, and
@@ -1052,6 +1064,28 @@ type ReportDelivery struct {
 	Outcome       string  `json:"outcome"`
 }
 
+// ReportKindTemplate ReportKindTemplate is one kind's template as fleet's daemon answered it to a kinds-refresh.
+type ReportKindTemplate struct {
+	Definition    *string            `json:"definition,omitempty"`
+	Inputs        *map[string]string `json:"inputs"`
+	Kind          string             `json:"kind"`
+	LibraryCommit string             `json:"library_commit"`
+	PromptVersion string             `json:"prompt_version"`
+	ReadCommands  *[]string          `json:"read_commands,omitempty"`
+	Relabel       *string            `json:"relabel,omitempty"`
+
+	// Row Row is the inventory row that the kind runs under, and Definition the
+	// definition that its last segment names, absent for a row that runs as
+	// itself.
+	Row      string    `json:"row"`
+	Sections *[]string `json:"sections,omitempty"`
+
+	// Source Source is the template's path in the library, and SourceText its text,
+	// where the daemon answered it.
+	Source     string  `json:"source"`
+	SourceText *string `json:"source_text,omitempty"`
+}
+
 // ReportMetrics ReportMetrics is one item's metrics as a refresh read them again at its source, by name, such as a video's views.
 type ReportMetrics struct {
 	Key     string          `json:"key"`
@@ -1113,9 +1147,14 @@ type ReportRequest struct {
 	Cursor   *string          `json:"cursor,omitempty"`
 
 	// Delivery ReportDelivery is how one write of a deliver task's item ended: its outcome, the destination's id for the record that holds the item, and the destination's answer where the delivery is pending or refused.
-	Delivery *ReportDelivery  `json:"delivery,omitempty"`
-	Error    *string          `json:"error,omitempty"`
-	Metrics  *[]ReportMetrics `json:"metrics,omitempty"`
+	Delivery *ReportDelivery `json:"delivery,omitempty"`
+	Error    *string         `json:"error,omitempty"`
+
+	// Kinds Kinds are the templates that a kinds-refresh read from fleet's daemon,
+	// however it ended. The service keeps each as its kind's version in
+	// force, and stamps the read.
+	Kinds   *[]ReportKindTemplate `json:"kinds,omitempty"`
+	Metrics *[]ReportMetrics      `json:"metrics,omitempty"`
 
 	// Outcome Outcome is OutcomeDone, OutcomeFailed or OutcomeRetry.
 	Outcome string          `json:"outcome"`

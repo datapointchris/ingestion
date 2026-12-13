@@ -130,8 +130,9 @@ var itemsReplayCmd = &cobra.Command{
 		"holds chapters, a new chapter row names the chapter item with the same start\n" +
 		"page and title, and one that matches none makes no item.\n" +
 		"\n" +
-		"A quality replay runs on each scanned item that holds no answer of the prompt\n" +
-		"in force over its reading parse and that no person placed. An answer over an\n" +
+		"A quality replay runs on each scanned item that holds no answer of the\n" +
+		"quality judge's version in force over its reading parse and that no person\n" +
+		"placed. An answer over an\n" +
 		"older parse, such as one a parse replay at a new extractor version passed,\n" +
 		"does not count. An item that a tag, a rule or a confident guess placed keeps\n" +
 		"its placement whatever the answer says. Where the read gate decided an\n" +
@@ -143,9 +144,9 @@ var itemsReplayCmd = &cobra.Command{
 		"delivery and its model read stay as they are. `ingestion gates agreement`\n" +
 		"then counts how often the gate agreed.\n" +
 		"\n" +
-		"--stage quality-arm asks the quality gate's prompt of the model that --model\n" +
-		"names, over each labeled item that the gate answered under that prompt and no\n" +
-		"arm has. Each answer is kept at its own stage and decides nothing, so the\n" +
+		"--stage quality-arm asks the quality gate's kind of the model that --model\n" +
+		"names, over each labeled item that the gate answered under its version in\n" +
+		"force and no arm has. Each answer is kept at its own stage and decides nothing, so the\n" +
 		"item's phase, placement and delivery stay as they are. `ingestion gates\n" +
 		"agreement` prints each arm beside the gate's answers on the same items. Its\n" +
 		"estimate is the median of the arm's own stored runs, of any model.\n" +
@@ -157,9 +158,15 @@ var itemsReplayCmd = &cobra.Command{
 		"call, and the estimate leaves it out.\n" +
 		"\n" +
 		"A critique replay runs on each item in review that takes a critique and holds\n" +
-		"none of the prompt in force over its reading parse, with none queued. An item\n" +
-		"that waited in review before the critique ran takes its first this way. Give\n" +
-		"one --key first, so its tokens are read before the rest are confirmed.\n" +
+		"none over its reading parse of the version in force of the definition that\n" +
+		"the gate's answer names, with none queued. An item that waited in review\n" +
+		"before the critique ran takes its first this way. Give one --key first, so\n" +
+		"its tokens are read before the rest are confirmed.\n" +
+		"\n" +
+		"The quality, quality-arm and critique stages dispatch fleet library kinds,\n" +
+		"whose versions in force a worker's kinds-refresh reads from fleet's daemon\n" +
+		"every few minutes. While the newest read is over an hour old, or none ran,\n" +
+		"a replay of these stages refuses, saying why, and queues nothing.\n" +
 		"\n" +
 		"A chapter-descriptions replay runs on each book whose delivery settled at a\n" +
 		"deliverer that writes descriptions. It skips a book that holds a done answer\n" +

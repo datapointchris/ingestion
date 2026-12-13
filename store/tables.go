@@ -116,6 +116,10 @@ var Tables = []Table{
 		Name: "routing_rules", Key: []string{"name", "sequence"}, Stamp: []string{"decided_ts"}, JSON: []string{"match_values"},
 		Bool: []string{"retired"}, Writes: Appends,
 	},
+	{
+		Name: "kind_templates", Key: []string{"kind"}, Stamp: []string{"read_ts"}, JSON: []string{"inputs", "sections", "read_commands"},
+		Kept: []string{"created_ts"}, Writes: Upserts,
+	},
 }
 
 // TableNamed is the table called name, and false where none is.

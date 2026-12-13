@@ -5,7 +5,9 @@
 -- holds the projection that the draft reads, and miss_count counts it. prompt
 -- names the stage whose prompt the draft changes, prompt_version the version
 -- that the draft changes, and prompt_text that version's template, so a worker
--- of another build drafts against the same text.
+-- of another build drafts against the same text. prompt_source is the
+-- template's path in the library, which an accepted change edits, and null on
+-- a proposal of a prompt that ingestion embedded.
 --
 -- The task's run writes the rest, as a model stage writes an item's output.
 -- producer and producer_version name the drafting prompt. state, dispatch_id,
@@ -19,6 +21,7 @@ CREATE TABLE IF NOT EXISTS prompt_proposals (
     prompt           TEXT NOT NULL,
     prompt_version   TEXT NOT NULL,
     prompt_text      TEXT NOT NULL,
+    prompt_source    TEXT,
     labeled_after    TEXT,
     labeled_through  TEXT NOT NULL,
     miss_count       INTEGER NOT NULL,

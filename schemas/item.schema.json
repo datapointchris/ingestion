@@ -234,7 +234,7 @@
     },
     "suggestion": {"anyOf": [{"$ref": "suggestion.schema.json"}, {"type": "null"}]},
     "quality_answer": {
-      "description": "The quality gate's newest done answer, which GET /api/v1/review serves under the same name, in the shape prompts/quality/answer.schema.json holds. Null where the gate gave none. Its idea and themes are a model's reading of the item, so they take the item's zone.",
+      "description": "The quality gate's newest done answer, which GET /api/v1/review serves under the same name, in the shape that the quality judge's answer schema, https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-quality-judge/answer.schema.json, holds. Null where the gate gave none. Its idea and themes are a model's reading of the item, so they take the item's zone.",
       "type": ["object", "null"]
     },
     "model_read": {

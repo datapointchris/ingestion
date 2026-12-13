@@ -1,8 +1,8 @@
 // Package qualitygate is the model stage that reads an item's title and
 // opening, before anyone reads it whole, and answers its genre, domains,
 // themes, a 1 to 10 quality estimate, a one-line idea, a verdict, one
-// sentence on the verdict and a guess at its side. Its prompt and answer
-// schema are prompts.Quality.
+// sentence on the verdict and a guess at its side. It dispatches the library
+// kind store.KindQualityJudge, whose answer schema and inputs Kind copies.
 //
 // The service queues an item's quality task in the write that ends its scan,
 // on every item that no person placed first. A tag or a rule places first,
@@ -17,7 +17,7 @@
 // reads that decision and the side guess, and gatetrust decides whether a
 // drop shows.
 //
-// The arm asks the same prompt of another model, over items a person placed
+// The arm asks the same kind of another model, over items a person placed
 // from review, and keeps each answer at its own stage. It decides nothing, so
 // `ingestion gates agreement` can set two models' answers side by side.
 package qualitygate
@@ -30,7 +30,6 @@ import (
 
 	"github.com/datapointchris/ingestion/gatetrust"
 	"github.com/datapointchris/ingestion/modelstage"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -43,7 +42,7 @@ const (
 	// asked of the model that the task names, as a measurement.
 	ArmCapability = store.StageQualityArm
 	// Producer names the quality gate's outputs, whose version is the
-	// prompt's.
+	// kind's.
 	Producer = "quality-gate"
 	// DropFloor is the confidence at or above which the model's drop drops
 	// an item. Below it, the item waits in review.
@@ -69,9 +68,13 @@ const (
 	CauseBelowDropFloor = "below-drop-floor"
 )
 
-// Answer is the model's answer, as prompts/quality/answer.schema.json holds
-// it. ReadAnswer reads one that arrives, and DecodeAnswer one that is stored.
+// Answer is the model's answer, as Kind's schema holds it. ReadAnswer reads
+// one that arrives, and DecodeAnswer one that is stored.
 type Answer struct {
+	// Category is the critique definition that the judge reads the item as,
+	// and empty in an answer written before the judge picked one. CategoryOf
+	// reads it.
+	Category          string   `json:"category,omitempty"`
 	Genre             string   `json:"genre"`
 	Domains           []string `json:"domains"`
 	Themes            []string `json:"themes"`
@@ -88,10 +91,10 @@ type Answer struct {
 	Fit *int `json:"fit"`
 }
 
-// ReadAnswer checks raw against the schema of the prompt in force and
-// decodes it. It reads an answer as it arrives from a run of that prompt.
+// ReadAnswer checks raw against Kind's schema and decodes it. It reads an
+// answer as it arrives from a run of the kind.
 func ReadAnswer(raw json.RawMessage) (Answer, error) {
-	if err := prompts.Quality.Check(raw); err != nil {
+	if err := Kind.Check(raw); err != nil {
 		return Answer{}, err
 	}
 	return DecodeAnswer(raw)
@@ -212,57 +215,64 @@ func DecideAfterAnswer(ctx context.Context, tx *store.Tx, task store.Task) error
 	return gatetrust.Reanswered(ctx, tx, key, answerer, connectors)
 }
 
+// isDue is a due check: whether a replay runs a stage on an item, from the
+// item's records, whether a task of the stage is open on it, and the kinds'
+// versions in force.
+type isDue func(t store.KindTemplates, r store.ItemRecords, open bool) bool
+
 // due says whether a replay runs the gate on an item: the gate is unanswered
 // over its reading parse, and no person placed the item.
-func due(r store.ItemRecords, open bool) bool {
+func due(t store.KindTemplates, r store.ItemRecords, open bool) bool {
 	side, sided := r.NewestDecision(store.GateSide)
-	return !r.Item.SkipsQualityGate() && unanswered(r, open) && (!sided || !side.ByPerson())
+	return !r.Item.SkipsQualityGate() && unanswered(t, r, open) && (!sided || !side.ByPerson())
 }
 
 // measurementDue says whether a measurement replay runs the gate on an item:
 // the gate is unanswered, and the item is labeled, as a person placed it after
 // the gates sent it to review. The answer measures the gate against that
 // placement.
-func measurementDue(r store.ItemRecords, open bool) bool {
+func measurementDue(t store.KindTemplates, r store.ItemRecords, open bool) bool {
 	_, labeled := r.ReviewPlacement()
-	return !r.Item.SkipsQualityGate() && unanswered(r, open) && labeled
+	return !r.Item.SkipsQualityGate() && unanswered(t, r, open) && labeled
 }
 
 // armDue says whether the arm runs on an item: the item is labeled, the gate
-// answered it under the prompt in force over its reading parse, and no arm
-// has. So each arm answer sits beside the gate's answer to the same prompt
+// answered it under the version in force over its reading parse, and no arm
+// has. So each arm answer sits beside the gate's answer to the same version
 // over the same text.
-func armDue(r store.ItemRecords, open bool) bool {
+func armDue(t store.KindTemplates, r store.ItemRecords, open bool) bool {
 	if open || !store.ScanCleared(r.Item, r.Outputs) {
 		return false
 	}
 	if _, labeled := r.ReviewPlacement(); !labeled {
 		return false
 	}
-	return answered(r.Outputs, store.StageQuality) && !answered(r.Outputs, store.StageQualityArm)
+	return answered(t, r.Outputs, store.StageQuality) && !answered(t, r.Outputs, store.StageQualityArm)
 }
 
 // unanswered says whether the gate may run on an item: the scan judge cleared
 // its reading parse's scan, no quality task of it is open, and it holds no
-// done answer of the prompt in force over that parse.
-func unanswered(r store.ItemRecords, open bool) bool {
-	return !open && store.ScanCleared(r.Item, r.Outputs) && !answered(r.Outputs, store.StageQuality)
+// done answer of the version in force over that parse.
+func unanswered(t store.KindTemplates, r store.ItemRecords, open bool) bool {
+	return !open && store.ScanCleared(r.Item, r.Outputs) && !answered(t, r.Outputs, store.StageQuality)
 }
 
-// answered says whether outputs hold a done answer at stage of the prompt in
-// force over the item's reading parse. An answer over an older parse does not
-// count, so the gate is due on the item again.
-func answered(outputs []store.Output, stage string) bool {
+// answered says whether outputs hold a done answer at stage of the version in
+// force over the item's reading parse, as t counts the version. An answer over
+// an older parse does not count, so the gate is due on the item again.
+func answered(t store.KindTemplates, outputs []store.Output, stage string) bool {
 	return slices.ContainsFunc(outputs, func(o store.Output) bool {
-		return o.Stage == stage && o.Producer == Producer && o.ProducerVersion == prompts.Quality.Version && o.State == store.OutputDone &&
+		return o.Stage == stage && o.Producer == Producer && t.Current(store.KindQualityJudge, o.ProducerVersion) && o.State == store.OutputDone &&
 			store.ReadsQuotedParse(o, outputs)
 	})
 }
 
 // Replayable is the gate as a replay runs it again, such as with a new
-// prompt, over the items it judges. The replay first answers how many items it
-// would run on and the median tokens by kind of the stage's newest stored
-// runs, times that count, and queues only once a person confirms.
+// version of its kind, over the items it judges. The replay first answers how
+// many items it would run on and the median tokens by kind of the stage's
+// newest stored runs, times that count, and queues only once a person
+// confirms. While the store holds no version of the kind read within the hour,
+// it refuses, saying why.
 //
 // Its PlacedByPerson runs the gate over the labeled items, which the gate
 // otherwise never judges again. Its answer and its decision are kept, and the
@@ -275,23 +285,39 @@ func Replayable(st *store.Store) server.Replayable {
 	return r
 }
 
-// ArmReplayable is the arm as a replay runs it: the gate's prompt, asked of
-// the model that the replay names, over each labeled item that the gate
-// answered under that prompt. Each answer is kept at the arm's own stage
+// ArmReplayable is the arm as a replay runs it: the gate's kind, asked of the
+// model that the replay names, over each labeled item that the gate answered
+// under the version in force. Each answer is kept at the arm's own stage
 // beside the gate's, and appends no decision, so the item's phase, placement
-// and delivery stay as they are. One arm answers an item under each prompt.
+// and delivery stay as they are. One arm answers an item under each version.
 func ArmReplayable(st *store.Store) server.Replayable {
-	return server.Replayable{OnModel: func(model string) server.Replayable {
-		return replayable(st, store.StageQualityArm, &model, armDue)
-	}}
+	return server.Replayable{
+		OnModel: func(model string) server.Replayable {
+			return replayable(st, store.StageQualityArm, &model, armDue)
+		},
+		Stale: stale(st),
+	}
 }
 
-// replayable is a replay at stage over each item that isDue says it runs on,
+// stale is why the store's versions of the kinds are not in force, as a
+// replay asks before it runs.
+func stale(st *store.Store) func(ctx context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		t, err := st.KindTemplates(ctx)
+		return t.Stale(), err
+	}
+}
+
+// replayable is a replay at stage over each item that due says it runs on,
 // each task asking for model where it is set.
-func replayable(st *store.Store, stage string, model *string, isDue func(r store.ItemRecords, open bool) bool) server.Replayable {
+func replayable(st *store.Store, stage string, model *string, due isDue) server.Replayable {
 	return server.Replayable{
 		Capability: func(store.Item) (string, bool) { return stage, true },
 		Queue: func(ctx context.Context, tx *store.Tx, item store.Item) (bool, error) {
+			templates, err := tx.KindTemplates(ctx)
+			if err != nil {
+				return false, err
+			}
 			outputs, err := tx.Outputs(ctx, item.Key)
 			if err != nil {
 				return false, err
@@ -301,14 +327,19 @@ func replayable(st *store.Store, stage string, model *string, isDue func(r store
 				return false, err
 			}
 			_, open, err := tx.OpenTask(ctx, item.Key, stage)
-			if err != nil || !isDue(store.ItemRecords{Item: item, Outputs: outputs, Decisions: decisions}, open) {
+			if err != nil || !due(templates, store.ItemRecords{Item: item, Outputs: outputs, Decisions: decisions}, open) {
 				return false, err
 			}
 			_, err = tx.Enqueue(ctx, store.Task{ItemKey: &item.Key, Stage: stage, Capability: stage, Model: model})
 			return err == nil, err
 		},
 		Estimate: func(ctx context.Context, items []store.Item) (int, *store.Tokens, error) {
-			return modelstage.Estimate(ctx, st, stage, items, isDue)
+			templates, err := st.KindTemplates(ctx)
+			if err != nil {
+				return 0, nil, err
+			}
+			return modelstage.Estimate(ctx, st, stage, items, func(r store.ItemRecords, open bool) bool { return due(templates, r, open) })
 		},
+		Stale: stale(st),
 	}
 }

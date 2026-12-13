@@ -385,7 +385,7 @@ func TestASaveWaitingOnTheGateIsPlacedByARuleOrGuessThatArrivesLater(t *testing.
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	p.run(t, p.qualityGate(t, stand.models(t, "", "")))
+	p.run(t, p.qualityGate(t, stand.models(t)))
 	if n := len(stand.starts()); n != 2 {
 		t.Errorf("the gate sent %d dispatches, want one for each save", n)
 	}
@@ -452,7 +452,7 @@ func TestARatedPlacementOverTheGatesDropTeachesTheGateOnce(t *testing.T) {
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	p.run(t, p.qualityGate(t, stand.models(t, "haiku", "medium")))
+	p.run(t, p.qualityGate(t, stand.models(t)))
 	for _, placed := range [][2]string{{"reddit/t3_aa1", "5"}, {"reddit/t3_bb2", "1"}} {
 		if out, err := runCLI(t, "review", "place", placed[0], "reading-list", "--rating", placed[1], "--config", p.config); err != nil {
 			t.Fatalf("review place %s --rating %s printed %q, %v", placed[0], placed[1], out, err)

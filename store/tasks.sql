@@ -1,7 +1,8 @@
 -- A task is one stage's work on one item, one poll of a connector, the draft
--- of one prompt proposal, or one refresh of a source's metrics, leased by a
--- worker holding its capability. It names exactly one of the four: source
--- names the source whose metrics a refresh-metrics task reads again.
+-- of one prompt proposal, one refresh of a source's metrics, or one read of
+-- the fleet kinds' templates, leased by a worker holding its capability. It
+-- names exactly one of the four: source names the source whose metrics a
+-- refresh-metrics task reads again, or fleet for a kinds-refresh task.
 -- lease_token rises with every claim, so a report under an older token is
 -- refused. held_by names the connector that holds a queued task, by a
 -- person's hold on it or by its first fill at a model stage, which no claim

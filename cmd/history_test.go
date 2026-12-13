@@ -15,7 +15,6 @@ import (
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/gatetrust"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/route"
@@ -34,8 +33,8 @@ func TestTheHistoryTabListsAGateDropAndAPlacementThereOverrulesTheGate(t *testin
 	life := newStandInLife(t, p.provider)
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = func(string) map[string]any { return judged(qualitygate.AnswerDrop, 0.95, connectors.SidePersonal, 0.4) }
-	gate := p.qualityGate(t, stand.models(t, "haiku", "medium"))
-	family := gatetrust.Family("reddit-exports", gatetrust.Answerer{PromptVersion: prompts.Quality.Version, Model: "haiku", Effort: "medium"})
+	gate := p.qualityGate(t, stand.models(t))
+	family := gatetrust.Family("reddit-exports", gatetrust.Answerer{PromptVersion: store.EmbeddedQualityVersion, Model: "haiku", Effort: "medium"})
 	land := func(name string, from, n int) []string {
 		t.Helper()
 		saves, keys := make([]string, n), make([]string, n)

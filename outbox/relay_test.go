@@ -210,6 +210,12 @@ func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testi
 		}); err != nil {
 			return err
 		}
+		if err := tx.PutKindTemplates(ctx, []store.KindTemplate{{
+			Kind: store.KindQualityJudge, InventoryRow: store.KindQualityJudge, Source: "agent-prompts/ingestion-quality-judge/prompt.md",
+			PromptVersion: store.QualityJudgeVersionAt09c93bc, Inputs: map[string]string{"title": "string", "nonce": "fleet"}, LibraryCommit: "09c93bc",
+		}}); err != nil {
+			return err
+		}
 		drafted := "drafted"
 		proposal.State, proposal.RunID = store.OutputDone, &drafted
 		proposal.Answer = json.RawMessage(`{"pattern":"Kept thin tutorials.","change":"Weigh depth.","edits":[{"before":"a","after":"b"}],"answers":[1]}`)

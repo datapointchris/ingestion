@@ -13,12 +13,14 @@
 // serve's Scheduler drafts at each time of its schedule. It projects the
 // misses labeled since the newest done proposal, so a failed draft's misses
 // roll into the next. Where it finds any, it writes a prompt_proposals row
-// that holds them and the prompt's text, and queues one prompt-proposal task.
-// Where it finds none, it drafts nothing. A worker holding a model port runs
+// that holds them, and the text and library path of the quality judge's
+// template as kind_templates holds them. It then queues one prompt-proposal
+// task. Where it finds none, or the store holds no text of the template, it
+// drafts nothing. A worker holding a model port runs
 // the task under modelstage's dispatch-once protocol, and serve keeps the
 // run's answer on the row. Nothing here changes a prompt. A person who
-// accepts a proposal changes the prompt's file, and the build that carries it
-// is a new version.
+// accepts a proposal changes the template's file in the library, and the
+// library commit that carries it is a new version.
 package promptproposal
 
 import (
@@ -217,7 +219,8 @@ func missOf(r store.ItemRecords, o store.Output, a qualitygate.Answer, kind, lab
 // proposal, through through, and queues the task that drafts it. A failed or
 // unfinished draft's misses therefore roll into the next. It answers the
 // proposal, or why it wrote none: a draft is outstanding, a proposal already
-// covers through, or no miss was labeled.
+// covers through, no miss was labeled, or the store holds no text of the
+// quality judge's template.
 func Draft(ctx context.Context, st *store.Store, through time.Time) (store.PromptProposal, string, error) {
 	end := store.Stamp(through)
 	if newest, ok, err := st.NewestPromptProposal(ctx); err != nil {
@@ -257,8 +260,18 @@ func Draft(ctx context.Context, st *store.Store, through time.Time) (store.Promp
 			why = "another write drafted the misses labeled through " + newest.LabeledThrough
 			return nil
 		}
+		templates, err := tx.KindTemplates(ctx)
+		if err != nil {
+			return err
+		}
+		judge, held := templates.Of(store.KindQualityJudge)
+		if !held || judge.SourceText == nil || *judge.SourceText == "" {
+			why = "the store holds no text of the " + store.KindQualityJudge + " template that fleet's daemon answered, so no draft can quote it"
+			return nil
+		}
+		source := judge.Source
 		p := store.PromptProposal{
-			Prompt: store.StageQuality, PromptVersion: prompts.Quality.Version, PromptText: prompts.Quality.Text(),
+			Prompt: store.StageQuality, PromptVersion: store.CanonicalVersion(judge.PromptVersion), PromptText: *judge.SourceText, PromptSource: &source,
 			LabeledThrough: end, MissCount: len(found), Misses: misses, Zone: store.Owner,
 			StageRun: store.StageRun{Producer: Producer, ProducerVersion: prompts.PromptProposal.Version},
 		}

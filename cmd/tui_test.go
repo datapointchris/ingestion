@@ -102,7 +102,7 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 			recommendation, score = "SKIP", 2
 		}
 		return map[string]any{
-			"category": "argumentative", "recommendation": recommendation, "score": score, "reason": "The post asserts more than it shows.",
+			"recommendation": recommendation, "score": score, "reason": "The post asserts more than it shows.",
 			"sections": []map[string]string{{"heading": "Where It Breaks", "text": "It never measures the claim."}},
 			"tags":     []string{"containers", "claims", "go"},
 		}
@@ -110,7 +110,7 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 	p.landExports(t, map[string][]byte{"first": redditExport(hostileSave("t3_bb2", "golang"), redditSave("t3_cc3", "rust"))})
 	p.parse(t, extract.Builtin())
 	p.run(t, findingOne{p.worker})
-	models := stand.models(t, "", "")
+	models := stand.models(t)
 	judge, gate := p.scanJudge(t, models), p.qualityGate(t, models)
 	p.run(t, judge)
 	p.run(t, gate)

@@ -695,7 +695,7 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 			return map[string]any{"chapters": each}
 		}
 	})
-	models := dispatch.models(t, "", "")
+	models := dispatch.models(t)
 	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{},
 		openModelPort(ctx, models, p.provider.URL, quiet), nil, nil, models, quiet)
 	handler := func(capability string) worker.Handler {

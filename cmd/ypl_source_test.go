@@ -387,7 +387,7 @@ func yplHandlers(t *testing.T, p *pipeline, api string) map[string]worker.Handle
 }
 
 // yplModelHandlers is yplHandlers beside each model stage's handler that
-// models opens.
+// models opens, after one kinds-refresh where models opens the queue adapter.
 func yplModelHandlers(t *testing.T, p *pipeline, api string, models modelConfig) map[string]worker.Handler {
 	t.Helper()
 	dir := t.TempDir()
@@ -406,9 +406,11 @@ func yplModelHandlers(t *testing.T, p *pipeline, api string, models modelConfig)
 	}
 	handlers := map[string]worker.Handler{}
 	port := openModelPort(t.Context(), models, p.provider.URL, quiet)
-	for _, h := range workerHandlers(p.worker, nil, openSources(t.Context(), cfg, p.provider.URL, p.worker, quiet), port, nil, nil, models, quiet) {
+	opened := workerHandlers(p.worker, nil, openSources(t.Context(), cfg, p.provider.URL, p.worker, quiet), port, nil, nil, models, quiet)
+	for _, h := range opened {
 		handlers[h.Capability()] = h
 	}
+	p.refreshKinds(t, opened)
 	return handlers
 }
 
@@ -686,7 +688,7 @@ func TestASavedAndUploadedVideoLandsOnceAndItsMetricsRefreshDailyWhileItWaitsInR
 	dispatch := newStandInDispatch(t, p.provider)
 	dispatch.answer = answerBy(nil)
 	p.scanFindingNothing(t)
-	p.run(t, p.qualityGate(t, dispatch.models(t, "", "")))
+	p.run(t, p.qualityGate(t, dispatch.models(t)))
 	if !inReview(t, p, both, route.CausePersonSorts) || !inReview(t, p, saved, route.CausePersonSorts) {
 		t.Fatal("the two videos do not both wait in review for a person to sort them")
 	}

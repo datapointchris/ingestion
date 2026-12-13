@@ -69,13 +69,28 @@ type Request struct {
 	// that holds read-only commands. Empty leaves it to the adapter's own.
 	// The claude-cli adapter runs no agent and ignores it.
 	Agent string
+	// Kind names the fleet kind whose library template the call renders,
+	// such as ingestion.item.critique.philosophical, and Inputs the values
+	// that the template reads. A call naming a kind carries no Prompt or
+	// Schema, because the library holds both. Its PromptVersion is the
+	// version that the store held for the kind when the stage read it, and
+	// empty where it held none.
+	Kind   string
+	Inputs map[string]any
+	// Lens names the lens that the call reads under, where it reads under
+	// one, so a call under another lens is a dispatch of its own.
+	Lens string
+	// CallID names the call for the nonce that a kind's template reads,
+	// under an adapter that renders the template itself.
+	CallID string
 }
 
 // IdempotencyKey names r across every retry, by its subject, stage, prompt
-// version, the note it answers, the parse it quotes, the agent it names and
-// the failed dispatch it replaces. A dispatch service may match a key only
-// while its dispatch runs, so once a run ends, the dispatch id that the stage
-// stored is what keeps it from paying for a second.
+// version, the note it answers, the parse it quotes, the agent or kind it
+// names, the lens it reads under and the failed dispatch it replaces. A
+// dispatch service may match a key only while its dispatch runs, so once a
+// run ends, the dispatch id that the stage stored is what keeps it from
+// paying for a second.
 func (r Request) IdempotencyKey() string {
 	named := r.Subject + "\x00" + r.Stage + "\x00" + r.PromptVersion + "\x00" + r.Replaces
 	if r.NoteDigest != "" {
@@ -86,6 +101,12 @@ func (r Request) IdempotencyKey() string {
 	}
 	if r.Agent != "" {
 		named += "\x00agent\x00" + r.Agent
+	}
+	if r.Kind != "" {
+		named += "\x00kind\x00" + r.Kind
+	}
+	if r.Lens != "" {
+		named += "\x00lens\x00" + r.Lens
 	}
 	sum := sha256.Sum256([]byte(named))
 	return "ingestion-" + r.Stage + "-" + hex.EncodeToString(sum[:16])
@@ -114,9 +135,15 @@ type Answer struct {
 	Failure string
 	Detail  string
 	// Model is the model that answered, where the run says, such as a model
-	// id where the request named an alias.
+	// id where the request named an alias, and Effort the effort it ran at.
 	Model  string
+	Effort string
 	Tokens *store.Tokens
+	// PromptVersion is the version of the kind's template that the run
+	// rendered, and Sections the headings that its definition allows, in
+	// order. Each is empty for a call that sent its own prompt.
+	PromptVersion string
+	Sections      []string
 }
 
 // LimitError is a call that the account's usage limit refused before it ran.

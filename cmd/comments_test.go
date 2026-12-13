@@ -43,7 +43,7 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 			"criticism": []string{"audio drops at ten minutes"}, "tone": "mixed",
 		}
 	}
-	handlers := yplModelHandlers(t, p, api.URL, dispatch.models(t, "", ""))
+	handlers := yplModelHandlers(t, p, api.URL, dispatch.models(t))
 	read := handlers[comments.Capability]
 	if read == nil {
 		t.Fatal("a worker with a [source.ypl] table and a model port holds no comments handler")

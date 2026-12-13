@@ -174,8 +174,8 @@ func TestAPushHandsPsycheTheScannedParseAndStartsNoStage(t *testing.T) {
 		t.Fatal("psyche ran on a parse that no scan has read, or on a link the service did not land")
 	}
 	p.run(t, suggestingScan{p.worker})
-	p.run(t, p.scanJudge(t, stand.models(t, "", "")))
-	p.run(t, p.qualityGate(t, stand.models(t, "", "")))
+	p.run(t, p.scanJudge(t, stand.models(t)))
+	p.run(t, p.qualityGate(t, stand.models(t)))
 	tasks, dispatches := p.count(t, `SELECT count(*) FROM tasks`), len(stand.starts())
 
 	read := func(t *testing.T, args ...string) (string, map[string]any) {
@@ -223,7 +223,7 @@ func TestAPushHandsPsycheTheScannedParseAndStartsNoStage(t *testing.T) {
 	if _, err := runCLI(t, "review", "place", key, "work-inbox", "--note", "what would this change?", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	if ran := p.run(t, p.modelRead(t, stand.models(t, "", ""), nil)); ran != 1 {
+	if ran := p.run(t, p.modelRead(t, stand.models(t), nil)); ran != 1 {
 		t.Fatalf("placing the post with a note ran %d tasks, want its model read", ran)
 	}
 	_, afterRead := read(t, "--enriched")

@@ -2108,6 +2108,28 @@
         ],
         "description": "ItemsAnswer is what GET /api/v1/items answers: schemas/items-list.schema.json."
       },
+      "LeasedKind": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "prompt_version": {
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "description": "LeasedKind is the fleet kind that a task dispatches, such as ingestion.item.critique.philosophical, and the template that the store holds of it."
+      },
       "LeasedProposal": {
         "properties": {
           "prompt": {
@@ -2367,6 +2389,10 @@
             },
             "type": "array",
             "description": "Keys are a refresh-metrics task's: the key of each item in review that\na connector of its source sighted, as the claim read them, whose\nmetrics the task reads again. Every other task carries none."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LeasedKind",
+            "description": "Kind is the fleet kind that a model stage's task dispatches, where its\nstage dispatches one, as the claim read the item. Every other task\ncarries none."
           }
         },
         "additionalProperties": false,
@@ -3448,6 +3474,72 @@
         ],
         "description": "ReportDelivery is how one write of a deliver task's item ended: its outcome, the destination's id for the record that holds the item, and the destination's answer where the delivery is pending or refused."
       },
+      "ReportKindTemplate": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "row": {
+            "type": "string",
+            "description": "Row is the inventory row that the kind runs under, and Definition the\ndefinition that its last segment names, absent for a row that runs as\nitself."
+          },
+          "definition": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "Source is the template's path in the library, and SourceText its text,\nwhere the daemon answered it."
+          },
+          "source_text": {
+            "type": "string"
+          },
+          "prompt_version": {
+            "type": "string"
+          },
+          "relabel": {
+            "type": "string"
+          },
+          "inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "library_commit": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "row",
+          "source",
+          "prompt_version",
+          "inputs",
+          "library_commit"
+        ],
+        "description": "ReportKindTemplate is one kind's template as fleet's daemon answered it to a kinds-refresh."
+      },
       "ReportMetrics": {
         "properties": {
           "key": {
@@ -3654,6 +3746,13 @@
           "page": {
             "$ref": "#/components/schemas/ReportPage",
             "description": "Page is the page that a parse fetched and kept for an item that held\nno bytes, which the service makes the item's bytes."
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/ReportKindTemplate"
+            },
+            "type": "array",
+            "description": "Kinds are the templates that a kinds-refresh read from fleet's daemon,\nhowever it ended. The service keeps each as its kind's version in\nforce, and stamps the read."
           }
         },
         "additionalProperties": false,

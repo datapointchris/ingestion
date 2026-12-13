@@ -197,7 +197,7 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 		answers = answers[1:]
 		return answer
 	}
-	splitter := p.modelHandler(t, stand.models(t, "", ""), topics.Capability)
+	splitter := p.modelHandler(t, stand.models(t), topics.Capability)
 	failed := func(refusal string) string {
 		t.Helper()
 		p.run(t, splitter)

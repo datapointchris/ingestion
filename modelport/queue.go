@@ -22,9 +22,9 @@ import (
 const DefaultAgent = "outside-text"
 
 // QueueScopes are what the queue adapter's token asks for: the dispatch
-// service's scope that starts and reads a dispatch, and the one that reads a
-// run's answer.
-var QueueScopes = []string{"fleet.agents.dispatch", "fleet.outside-text-answers.read"}
+// service's scope that starts and reads a dispatch, the one that reads a
+// run's answer, and the one that reads a kind's template.
+var QueueScopes = []string{"fleet.agents.dispatch", "fleet.outside-text-answers.read", "fleet.agents.kind-templates.read"}
 
 // queueCallTimeout bounds one request to the dispatch service, so a service
 // that never answers holds no worker slot. A call past it tries again after
@@ -81,6 +81,8 @@ type storedAnswer struct {
 	Run              string          `json:"run"`
 	State            string          `json:"state"`
 	Model            string          `json:"model"`
+	Effort           string          `json:"effort"`
+	PromptVersion    string          `json:"prompt_version"`
 	Failure          string          `json:"failure"`
 	FailureDetail    string          `json:"failure_detail"`
 	StructuredOutput json.RawMessage `json:"structured_output"`
@@ -92,14 +94,18 @@ type storedAnswer struct {
 	} `json:"tokens"`
 }
 
+// Start dispatches r: the kind that it names with its inputs, or the agent
+// with the prompt and schema that it carries.
 func (q queue) Start(ctx context.Context, r Request) (Progress, error) {
-	var schema any
-	if err := json.Unmarshal(r.Schema, &schema); err != nil {
-		return Progress{}, refused("the %s stage's schema is not JSON: %v", r.Stage, err)
+	sent := dispatchBody{Agent: r.Kind, Inputs: r.Inputs, Model: r.Model, Effort: r.Effort}
+	if r.Kind == "" {
+		var schema any
+		if err := json.Unmarshal(r.Schema, &schema); err != nil {
+			return Progress{}, refused("the %s stage's schema is not JSON: %v", r.Stage, err)
+		}
+		sent.Agent, sent.Inputs = cmp.Or(r.Agent, q.agent), map[string]any{"prompt": r.Prompt, "schema": schema}
 	}
-	body, err := json.Marshal(dispatchBody{
-		Agent: cmp.Or(r.Agent, q.agent), Inputs: map[string]any{"prompt": r.Prompt, "schema": schema}, Model: r.Model, Effort: r.Effort,
-	})
+	body, err := json.Marshal(sent)
 	if err != nil {
 		return Progress{}, err
 	}
@@ -160,7 +166,9 @@ func (q queue) progress(ctx context.Context, d dispatch) (Progress, error) {
 	if err != nil {
 		return Progress{}, fmt.Errorf("read the answer to dispatch %s: %w", d.ID, err)
 	}
-	answer := &Answer{Run: a.Run, State: a.State, Failure: a.Failure, Detail: a.FailureDetail, Model: a.Model}
+	answer := &Answer{
+		Run: a.Run, State: a.State, Failure: a.Failure, Detail: a.FailureDetail, Model: a.Model, Effort: a.Effort, PromptVersion: a.PromptVersion,
+	}
 	if a.Tokens != nil {
 		answer.Tokens = &store.Tokens{UncachedInput: a.Tokens.Input, CacheWrite: a.Tokens.CacheWrite, CacheRead: a.Tokens.CacheRead, Output: a.Tokens.Output}
 	}

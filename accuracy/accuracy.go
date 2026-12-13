@@ -238,13 +238,13 @@ func Measure(records, drafted []store.ItemRecords, noteFloor float64) Report {
 			q, s := compare(o, label, rated, names)
 			answered = true
 			quality, side = append(quality, q), append(side, s...)
-			gateAnswers[o.ProducerVersion] = [2][]comparison{{q}, s}
+			gateAnswers[store.CanonicalVersion(o.ProducerVersion)] = [2][]comparison{{q}, s}
 		}
 		if !answered {
 			report.Unanswered++
 		}
 		for _, o := range AnswersAt(r.Outputs, store.StageQualityArm) {
-			theGate, ok := gateAnswers[o.ProducerVersion]
+			theGate, ok := gateAnswers[store.CanonicalVersion(o.ProducerVersion)]
 			if !ok {
 				continue
 			}
@@ -373,7 +373,7 @@ func answerOf(o store.Output) (qualitygate.Answer, error) {
 // and its side guess where the label is a side.
 func compare(o store.Output, label, rated string, connectorNames []string) (comparison, []comparison) {
 	a, _ := answerOf(o)
-	base := comparison{label: label, connectors: connectorNames, model: modelOf(o), promptVersion: o.ProducerVersion}
+	base := comparison{label: label, connectors: connectorNames, model: modelOf(o), promptVersion: store.CanonicalVersion(o.ProducerVersion)}
 	verdict, side := Outcomes(a, label)
 	if rated != "" {
 		verdict = qualityOutcome(a.Verdict, rated)

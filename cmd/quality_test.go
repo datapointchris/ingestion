@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,9 +20,12 @@ import (
 	"github.com/datapointchris/goclikit"
 
 	"github.com/datapointchris/ingestion/connectors"
+	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/extract"
+	"github.com/datapointchris/ingestion/kindsrefresh"
 	"github.com/datapointchris/ingestion/lens"
 	"github.com/datapointchris/ingestion/modelport"
+	"github.com/datapointchris/ingestion/modelstage"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/scanjudge"
@@ -45,8 +49,11 @@ const (
 // with hold as its note. Once hold clears, a read finishes it. A dispatch
 // whose schema is the model read's is answered by read, one whose schema is
 // a prompt proposal's draft by draft, one whose schema is the note's by note,
-// one whose schema is the comments stage's by comments, one whose schema is
-// the critique's by critique, and any other by answer.
+// one whose schema is the comments stage's by comments, a critique kind's by
+// critique, and any other by answer. GET /api/v1/agents/kinds/{kind}/template
+// answers each template of kinds. A dispatch of one of those kinds sends its
+// inputs, which the stand-in checks against the kind's declared inputs as
+// fleet does, and its answer carries the template's version.
 type standInDispatch struct {
 	*httptest.Server
 	mu sync.Mutex
@@ -57,13 +64,21 @@ type standInDispatch struct {
 	// answer is the structured output of a run on prompt, read that of a
 	// model read's run, draft that of a prompt proposal's draft, note that
 	// of a note's draft, and comments that of a read of a video's comments.
-	answer     func(prompt string) map[string]any
-	read       func(prompt string) map[string]any
-	draft      func(prompt string) map[string]any
-	note       func(prompt string) map[string]any
-	comments   func(prompt string) map[string]any
-	critique   func(prompt string) map[string]any
-	judge      func(prompt string) map[string]any
+	answer   func(prompt string) map[string]any
+	read     func(prompt string) map[string]any
+	draft    func(prompt string) map[string]any
+	note     func(prompt string) map[string]any
+	comments func(prompt string) map[string]any
+	critique func(prompt string) map[string]any
+	judge    func(prompt string) map[string]any
+	// kinds are the templates that the stand-in holds, by kind. A dispatch
+	// of a kind outside it is refused. rowModel, where set, is the model that
+	// every kind's library row names, as after a change to the row.
+	kinds    map[string]modelport.KindTemplate
+	rowModel string
+	// kindsDown answers each read of a template 503, as a daemon that has
+	// not read its library.
+	kindsDown  bool
 	dispatches map[string]*standInRun
 	byKey      map[string]string
 	started    []dispatchStart
@@ -73,8 +88,11 @@ type standInDispatch struct {
 // standInRun is one dispatch and, once finished, its stored answer.
 type standInRun struct {
 	id, prompt, schema, model, effort string
-	finished                          time.Time
-	answer                            map[string]any
+	// kind and version are the kind that the run dispatched and its
+	// template's version, both empty for a run sent its prompt.
+	kind, version string
+	finished      time.Time
+	answer        map[string]any
 }
 
 // dispatchStart is what one new dispatch asked for, and the $id of its
@@ -87,7 +105,7 @@ func newStandInDispatch(t *testing.T, provider *authtest.Provider) *standInDispa
 	t.Helper()
 	provider.Register(dispatchClient, dispatchSecret, modelport.QueueScopes...)
 	verifier := provider.Verifier(t, "dispatch-cli-", "dispatch-svc-")
-	d := &standInDispatch{dispatches: map[string]*standInRun{}, byKey: map[string]string{}, judge: judgeEach(nil)}
+	d := &standInDispatch{dispatches: map[string]*standInRun{}, byKey: map[string]string{}, judge: judgeEach(nil), kinds: standInKinds()}
 	authorized := func(w http.ResponseWriter, r *http.Request) bool {
 		token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		caller, err := verifier.Verify(r.Context(), token)
@@ -104,16 +122,13 @@ func newStandInDispatch(t *testing.T, provider *authtest.Provider) *standInDispa
 		}
 		key := r.Header.Get("Idempotency-Key")
 		var body struct {
-			Agent  string `json:"agent"`
-			Inputs struct {
-				Prompt string         `json:"prompt"`
-				Schema map[string]any `json:"schema"`
-			} `json:"inputs"`
-			Model  string `json:"model"`
-			Effort string `json:"effort"`
+			Agent  string         `json:"agent"`
+			Inputs map[string]any `json:"inputs"`
+			Model  string         `json:"model"`
+			Effort string         `json:"effort"`
 		}
-		if key == "" || json.NewDecoder(r.Body).Decode(&body) != nil || body.Inputs.Prompt == "" || body.Inputs.Schema == nil {
-			writeDispatch(w, http.StatusBadRequest, map[string]string{"error": "Bad Request", "message": "a dispatch names its key, prompt and schema", "code": "invalid_body"})
+		if key == "" || json.NewDecoder(r.Body).Decode(&body) != nil {
+			writeDispatch(w, http.StatusBadRequest, map[string]string{"error": "Bad Request", "message": "a dispatch names its key and inputs", "code": "invalid_body"})
 			return
 		}
 		d.mu.Lock()
@@ -122,9 +137,25 @@ func newStandInDispatch(t *testing.T, provider *authtest.Provider) *standInDispa
 			writeDispatch(w, http.StatusAccepted, d.view(d.dispatches[id]))
 			return
 		}
-		schema, _ := body.Inputs.Schema["$id"].(string)
-		run := &standInRun{
-			id: fmt.Sprintf("dispatch-%d", len(d.dispatches)+1), prompt: body.Inputs.Prompt, schema: schema, model: body.Model, effort: body.Effort,
+		run := &standInRun{id: fmt.Sprintf("dispatch-%d", len(d.dispatches)+1), model: body.Model, effort: body.Effort}
+		schema := ""
+		if template, ok := d.kinds[body.Agent]; ok {
+			if err := kindCopyOf(body.Agent).CheckInputs(body.Inputs); err != nil {
+				writeDispatch(w, http.StatusBadRequest, map[string]string{"error": "Bad Request", "message": err.Error(), "code": "invalid_body"})
+				return
+			}
+			quoted, _ := json.Marshal(body.Inputs)
+			run.prompt, run.kind, run.version = string(quoted), body.Agent, template.PromptVersion
+			run.model, run.effort = cmp.Or(body.Model, d.rowModel, standInRowModel(body.Agent)), cmp.Or(body.Effort, standInRowEffort(body.Agent))
+		} else {
+			prompt, _ := body.Inputs["prompt"].(string)
+			sent, _ := body.Inputs["schema"].(map[string]any)
+			if prompt == "" || sent == nil || strings.HasPrefix(body.Agent, "ingestion.") {
+				writeDispatch(w, http.StatusBadRequest, map[string]string{"error": "Bad Request", "message": "a dispatch names a kind the service holds, or a prompt and schema", "code": "invalid_body"})
+				return
+			}
+			schema, _ = sent["$id"].(string)
+			run.prompt, run.schema = prompt, schema
 		}
 		d.dispatches[run.id], d.byKey[key] = run, run.id
 		d.started = append(d.started, dispatchStart{Key: key, Agent: body.Agent, Model: body.Model, Effort: body.Effort, Schema: schema})
@@ -159,6 +190,23 @@ func newStandInDispatch(t *testing.T, provider *authtest.Provider) *standInDispa
 		}
 		writeDispatch(w, http.StatusOK, run.answer)
 	})
+	mux.HandleFunc("GET /api/v1/agents/kinds/{kind}/template", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(w, r) {
+			return
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		template, ok := d.kinds[r.PathValue("kind")]
+		if d.kindsDown {
+			writeDispatch(w, http.StatusServiceUnavailable, map[string]string{"error": "Service Unavailable", "message": "the library is not read yet", "code": "library_unread"})
+			return
+		}
+		if !ok {
+			writeDispatch(w, http.StatusNotFound, map[string]string{"error": "Not Found", "message": "no kind " + r.PathValue("kind"), "code": "kind_not_found"})
+			return
+		}
+		writeDispatch(w, http.StatusOK, template)
+	})
 	d.Server = httptest.NewServer(mux)
 	t.Cleanup(d.Close)
 	return d
@@ -175,6 +223,9 @@ func (d *standInDispatch) settle(run *standInRun) {
 		"run": "run-" + strings.TrimPrefix(run.id, "dispatch-"), "model": run.model, "effort": run.effort,
 		"tokens": map[string]int{"input": 12, "cache_write": 3400, "cache_read": 0, "output": 180},
 	}
+	if run.version != "" {
+		run.answer["prompt_version"] = run.version
+	}
 	if d.fail != "" {
 		run.answer["state"], run.answer["failure"], run.answer["failure_detail"] = modelport.Failed, d.fail, "claude exited 1"
 		d.fail = ""
@@ -182,6 +233,8 @@ func (d *standInDispatch) settle(run *standInRun) {
 	}
 	answer := d.answer
 	switch {
+	case strings.HasPrefix(run.kind, store.KindCritiquePrefix):
+		answer = d.critique
 	case strings.HasSuffix(run.schema, "/prompts/model-read/answer.schema.json"):
 		answer = d.read
 	case strings.HasSuffix(run.schema, "/prompts/prompt-proposal/answer.schema.json"):
@@ -190,8 +243,6 @@ func (d *standInDispatch) settle(run *standInRun) {
 		answer = d.note
 	case strings.HasSuffix(run.schema, "/prompts/comments/answer.schema.json"):
 		answer = d.comments
-	case strings.HasSuffix(run.schema, "/prompts/critique/answer.schema.json"):
-		answer = d.critique
 	case strings.HasSuffix(run.schema, "/prompts/scan-judge/answer.schema.json"):
 		answer = d.judge
 	}
@@ -244,15 +295,73 @@ func writeDispatch(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// models is a [model] table that dispatches to d, asking for model and effort.
-func (d *standInDispatch) models(t *testing.T, model, effort string) modelConfig {
+// models is a [model] table that dispatches to d.
+func (d *standInDispatch) models(t *testing.T) modelConfig {
 	t.Helper()
 	t.Setenv(modelSecretEnv, dispatchSecret)
 	var cfg modelConfig
 	cfg.Adapter = modelport.AdapterQueue
 	cfg.Queue.API, cfg.Queue.ClientID = d.URL, dispatchClient
-	cfg.Quality = stageModel{Model: model, Effort: effort}
 	return cfg
+}
+
+// standInKinds are the templates of the quality judge and of each critique
+// definition at the library commit whose versions the store counts as the
+// embedded prompts', each critique definition allowing every heading that
+// its schema lists.
+func standInKinds() map[string]modelport.KindTemplate {
+	kinds := map[string]modelport.KindTemplate{
+		store.KindQualityJudge: {
+			Kind: store.KindQualityJudge, Row: store.KindQualityJudge, Source: "agent-prompts/ingestion-quality-judge/prompt.md",
+			PromptVersion: store.QualityJudgeVersionAt09c93bc, Inputs: qualitygate.Kind.Inputs, LibraryCommit: "09c93bc",
+		},
+	}
+	var schema struct {
+		Properties struct {
+			Sections struct {
+				Items struct {
+					Properties struct {
+						Heading struct {
+							Enum []string `json:"enum"`
+						} `json:"heading"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"sections"`
+		} `json:"properties"`
+	}
+	_ = json.Unmarshal(critique.Kind.Schema, &schema)
+	for kind, version := range store.CritiqueVersionsAt09c93bc {
+		definition := critique.DefinitionOf(kind)
+		kinds[kind] = modelport.KindTemplate{
+			Kind: kind, Row: "ingestion.item.critique", Definition: definition, Source: "critique-definitions/" + definition + "/prompt.md",
+			PromptVersion: version, Inputs: critique.Kind.Inputs, Sections: schema.Properties.Sections.Items.Properties.Heading.Enum, LibraryCommit: "09c93bc",
+		}
+	}
+	return kinds
+}
+
+// kindCopyOf is ingestion's copy of kind's answer schema and inputs.
+func kindCopyOf(kind string) modelstage.KindCopy {
+	if strings.HasPrefix(kind, store.KindCritiquePrefix) {
+		return critique.Kind
+	}
+	return qualitygate.Kind
+}
+
+// standInRowModel and standInRowEffort are what the library's row or
+// definition of kind names.
+func standInRowModel(kind string) string {
+	if strings.HasPrefix(kind, store.KindCritiquePrefix) {
+		return "claude-opus-5-5"
+	}
+	return "haiku"
+}
+
+func standInRowEffort(kind string) string {
+	if strings.HasPrefix(kind, store.KindCritiquePrefix) {
+		return "high"
+	}
+	return "medium"
 }
 
 // qualityGate is the quality handler that a worker opens from models, and nil
@@ -302,11 +411,29 @@ func (p *pipeline) modelHandler(t *testing.T, models modelConfig, capability str
 func (p *pipeline) modelHandlerOver(t *testing.T, models modelConfig, contexts lens.Readers, capability string) worker.Handler {
 	t.Helper()
 	handlers := workerHandlers(p.worker, nil, openedSources{}, openModelPort(t.Context(), models, p.provider.URL, quiet), nil, contexts, models, quiet)
+	if slices.Contains([]string{qualitygate.Capability, qualitygate.ArmCapability, critique.Capability}, capability) {
+		p.refreshKinds(t, handlers)
+	}
 	i := slices.IndexFunc(handlers, func(h worker.Handler) bool { return h.Capability() == capability })
 	if i < 0 {
 		return nil
 	}
 	return handlers[i]
+}
+
+// refreshKinds runs one kinds-refresh through handlers' handler of it, as
+// serve queues one at start, so the store holds each kind's template before a
+// stage dispatches it. It runs none where handlers hold no such handler.
+func (p *pipeline) refreshKinds(t *testing.T, handlers []worker.Handler) {
+	t.Helper()
+	i := slices.IndexFunc(handlers, func(h worker.Handler) bool { return h.Capability() == store.StageKindsRefresh })
+	if i < 0 {
+		return
+	}
+	if _, _, err := kindsrefresh.Queue(t.Context(), p.st); err != nil {
+		t.Fatal(err)
+	}
+	p.run(t, handlers[i])
 }
 
 // answerBy answers the save whose permalink holds each key of answers with
@@ -322,7 +449,7 @@ func answerBy(answers map[string]map[string]any) func(prompt string) map[string]
 	}
 }
 
-// judged is an answer holding to prompts/quality/answer.schema.json.
+// judged is an answer holding to the quality judge's answer schema.
 func judged(verdict string, sure float64, side string, sideSure float64) map[string]any {
 	return map[string]any{
 		"genre": "exploratory", "domains": []string{"software"}, "themes": []string{"a theme"}, "quality": 7,
@@ -334,8 +461,8 @@ func judged(verdict string, sure float64, side string, sideSure float64) map[str
 // A save that no rule names waits at the quality gate. A worker whose config
 // names no model adapter claims no quality task and starts no call, and the
 // save names the setting it lacks. A worker with the queue adapter sends one
-// dispatch per save under the config's model and effort, the save its rule
-// placed first included, whose placement stands and waits on nothing. The
+// dispatch of the quality judge's kind per save, naming no model or effort of
+// its own, the save its rule placed first included, whose placement stands and waits on nothing. The
 // connector's first fill holds the rest until it is released, and shows the
 // first run's tokens. The gate holds a good save's confident fleet guess in
 // review, sends a confident junk one to review as gate-would-drop with its
@@ -373,7 +500,7 @@ func TestTheQualityGateJudgesEverySaveAfterItsRule(t *testing.T) {
 		t.Errorf("the ruled save is %s and shows waiting %s, want its placement waiting on nothing", shown.Item.Phase, jsonOf(shown.Waiting))
 	}
 
-	gate := p.qualityGate(t, stand.models(t, "sonnet", "high"))
+	gate := p.qualityGate(t, stand.models(t))
 	if ran := p.run(t, gate); ran != 1 {
 		t.Fatalf("under the first fill the gate ran %d tasks, want the first alone", ran)
 	}
@@ -394,9 +521,9 @@ func TestTheQualityGateJudgesEverySaveAfterItsRule(t *testing.T) {
 
 	starts := stand.starts()
 	if len(starts) != 4 || slices.ContainsFunc(starts, func(s dispatchStart) bool {
-		return s.Agent != modelport.DefaultAgent || s.Model != "sonnet" || s.Effort != "high"
+		return s.Agent != store.KindQualityJudge || s.Model != "" || s.Effort != ""
 	}) {
-		t.Errorf("the stand-in started %s, want 4 %s dispatches on sonnet at high, one per save", jsonOf(starts), modelport.DefaultAgent)
+		t.Errorf("the stand-in started %s, want 4 dispatches of %s naming no model or effort, one per save", jsonOf(starts), store.KindQualityJudge)
 	}
 	if d, side, _ := p.decisions(t, "reddit/t3_aa1"); side.DecidedBy != "rule:cooking-subreddits" ||
 		!slices.ContainsFunc(d, func(v server.DecisionView) bool { return v.Gate == store.GateQuality }) {
@@ -438,7 +565,7 @@ func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_aa1", "Cooking"), redditSave("t3_bb2", "golang"))})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
-	gate := p.qualityGate(t, stand.models(t, "", ""))
+	gate := p.qualityGate(t, stand.models(t))
 	if ran := p.run(t, gate, p.lifeDeliverer(t, life)); ran != 2 {
 		t.Fatalf("the worker ran %d tasks, want the ruled save's dispatch and its delivery", ran)
 	}
@@ -465,9 +592,9 @@ func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
 		t.Errorf("connectors list shows %s, want reddit-exports with 1 waiting", out)
 	}
 	if s := stand.starts(); len(s) != 2 || slices.ContainsFunc(s, func(d dispatchStart) bool {
-		return d.Model != qualitygate.DefaultModel || d.Effort != qualitygate.DefaultEffort
+		return d.Agent != store.KindQualityJudge || d.Model != "" || d.Effort != ""
 	}) {
-		t.Errorf("the stand-in started %s, want one dispatch per save on %s at %s", jsonOf(s), qualitygate.DefaultModel, qualitygate.DefaultEffort)
+		t.Errorf("the stand-in started %s, want one dispatch of %s per save, naming no model or effort", jsonOf(s), store.KindQualityJudge)
 	}
 
 	// A rule that a later set adds places the held save, which stops waiting
@@ -521,7 +648,7 @@ func TestAModelCallIsSentOnceAndAgainOnlyAfterItsRunFails(t *testing.T) {
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_bb2", "golang"))})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
-	models := stand.models(t, "", "")
+	models := stand.models(t)
 	p.run(t, p.qualityGate(t, models))
 	task := slices.IndexFunc(p.tasks(t), func(v server.TaskView) bool { return v.Stage == store.StageQuality })
 	id := p.tasks(t)[task].ID
@@ -572,7 +699,7 @@ func TestTheQualityGateKeepsTheFitToTheCurrentWork(t *testing.T) {
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_ff1", "golang"))})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
-	gate := p.modelHandlerOver(t, stand.models(t, "", ""), p.lensReaders(t, slate.URL, quiet), qualitygate.Capability)
+	gate := p.modelHandlerOver(t, stand.models(t), p.lensReaders(t, slate.URL, quiet), qualitygate.Capability)
 	p.run(t, gate)
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
@@ -603,7 +730,7 @@ func TestAGateAnswerOverAnOlderParseIsDueAgain(t *testing.T) {
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	gate := p.qualityGate(t, stand.models(t, "", ""))
+	gate := p.qualityGate(t, stand.models(t))
 	if ran := p.run(t, gate); ran != 2 {
 		t.Fatalf("the gate ran %d tasks, want one per save", ran)
 	}

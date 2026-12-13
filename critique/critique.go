@@ -4,25 +4,27 @@
 // one critique task. The store runs AfterPhaseMove in each write that moves an
 // item's phase, which withdraws a queued critique once a placement, an archive
 // or a drop moves the item on. A worker holding a model port runs it through
-// modelstage's dispatch-once protocol, on the fleet agent that
-// [model.critique] agent names. The answer is kept as the output's answer. It
-// sits on no item's line, as comments does.
+// modelstage's dispatch-once protocol. It dispatches the library kind
+// ingestion.item.critique.<category>, where qualitygate.CategoryOf names the
+// category, so the definition holds the prompt, its model and its effort. The
+// answer is kept as the output's answer. It sits on no item's line, as
+// comments does.
 package critique
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/modelstage"
-	"github.com/datapointchris/ingestion/prompts"
+	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/sections"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -31,7 +33,7 @@ import (
 const (
 	// Capability is the capability of every critique task.
 	Capability = store.StageCritique
-	// Producer names the stage's outputs, whose version is the prompt's.
+	// Producer names the stage's outputs, whose version is the kind's.
 	Producer = "critique"
 	// SchemaVersion is the route's answer, schemas/item-critique.schema.json.
 	SchemaVersion = 1
@@ -44,65 +46,31 @@ const (
 	RecommendSkip = "SKIP"
 )
 
-// Headings are each category's sections, in the order the prompt in force
-// names them. Loading panics where the answer's schema names another set.
-var Headings = mustAgree(headingsOf(prompts.Critique.Text()), prompts.Critique.Schema)
+var (
+	//go:embed answer.schema.json
+	answerSchema []byte
+	//go:embed inputs.json
+	declaredInputs []byte
+)
 
-// headingsOf reads each category's "## " headings from the prompt's
-// "===== CATEGORY <name> =====" blocks.
-func headingsOf(text string) map[string][]string {
-	const opens, closes = "===== CATEGORY ", " ENDS ====="
-	out := map[string][]string{}
-	category := ""
-	for line := range strings.Lines(text) {
-		line = strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(line, opens) && strings.HasSuffix(line, closes):
-			category = ""
-		case strings.HasPrefix(line, opens):
-			category = strings.TrimSuffix(strings.TrimPrefix(line, opens), " =====")
-			out[category] = nil
-		case category != "" && strings.HasPrefix(line, "## "):
-			out[category] = append(out[category], strings.TrimPrefix(line, "## "))
-		}
-	}
-	return out
+// Kind is this build's byte copy of the critique's answer schema and of the
+// inputs that its library row declares. Every definition answers that schema.
+// The library's agent-prompts/ingestion-item-critique/ holds the schema, and
+// its agent-inventory.json the row's inputs.
+var Kind = modelstage.MustKindCopy(answerSchema, declaredInputs)
+
+// KindOf is the kind that critiques the item: the definition that
+// qualitygate.CategoryOf names.
+func KindOf(r store.ItemRecords) string {
+	return store.KindCritiquePrefix + qualitygate.CategoryOf(r)
 }
 
-// mustAgree answers headings where schema's category enum names each of its
-// categories and its heading enum each of its headings, and panics otherwise,
-// because the binary carries both files.
-func mustAgree(headings map[string][]string, schema json.RawMessage) map[string][]string {
-	var s struct {
-		Properties struct {
-			Category struct {
-				Enum []string `json:"enum"`
-			} `json:"category"`
-			Sections struct {
-				Items struct {
-					Properties struct {
-						Heading struct {
-							Enum []string `json:"enum"`
-						} `json:"heading"`
-					} `json:"properties"`
-				} `json:"items"`
-			} `json:"sections"`
-		} `json:"properties"`
-	}
-	if err := json.Unmarshal(schema, &s); err != nil {
-		panic(fmt.Sprintf("read the critique's schema: %v", err))
-	}
-	var all []string
-	for _, h := range headings {
-		all = append(all, h...)
-	}
-	categories, named := slices.Sorted(maps.Keys(headings)), slices.Sorted(slices.Values(s.Properties.Category.Enum))
-	enum := slices.Sorted(slices.Values(s.Properties.Sections.Items.Properties.Heading.Enum))
-	if all = slices.Compact(slices.Sorted(slices.Values(all))); !slices.Equal(categories, named) || !slices.Equal(all, enum) {
-		panic(fmt.Sprintf("the critique's prompt names categories %v and headings %v, and its schema %v and %v", categories, all, named, enum))
-	}
-	return headings
+// DefinitionOf is the definition that kind names, its last segment.
+func DefinitionOf(kind string) string {
+	return strings.TrimPrefix(kind, store.KindCritiquePrefix)
 }
+
+func init() { server.RegisterKind(store.StageCritique, KindOf) }
 
 // Section is one of the category's sections as the critique wrote it.
 type Section struct {
@@ -110,9 +78,9 @@ type Section struct {
 	Text    string `json:"text"`
 }
 
-// Answer is the model's answer, as prompts/critique/answer.schema.json holds
-// it. The worker adds Read where the prompt quoted only the opening of the
-// item's text.
+// Answer is the model's answer, as Kind's schema holds it. The worker adds
+// Category, the definition that it dispatched, and Read where the template
+// quoted only the opening of the item's text.
 type Answer struct {
 	Category       string    `json:"category"`
 	Recommendation string    `json:"recommendation"`
@@ -130,10 +98,14 @@ type Read struct {
 	Total int `json:"total"`
 }
 
-// ReadAnswer checks raw against the schema of the prompt in force, decodes
-// it, and checks that each section is one of its category's, once.
-func ReadAnswer(raw json.RawMessage) (Answer, error) {
-	if err := prompts.Critique.Check(raw); err != nil {
+// ReadAnswer checks raw against Kind's schema, decodes it, and checks that
+// each section is one of headings, the sections of the definition that the
+// run answered, once.
+func ReadAnswer(raw json.RawMessage, headings []string) (Answer, error) {
+	if len(headings) == 0 {
+		return Answer{}, errors.New("the critique's kind names no sections, so its answer's headings cannot be checked")
+	}
+	if err := Kind.Check(raw); err != nil {
 		return Answer{}, err
 	}
 	a, err := DecodeAnswer(raw)
@@ -143,8 +115,8 @@ func ReadAnswer(raw json.RawMessage) (Answer, error) {
 	seen := map[string]bool{}
 	for _, s := range a.Sections {
 		switch {
-		case !slices.Contains(Headings[a.Category], s.Heading):
-			return Answer{}, fmt.Errorf("the critique reads the item as %s, whose sections hold no %q", a.Category, s.Heading)
+		case !slices.Contains(headings, s.Heading):
+			return Answer{}, fmt.Errorf("the critique writes a %q section, which is not among its definition's sections %q", s.Heading, headings)
 		case seen[s.Heading]:
 			return Answer{}, fmt.Errorf("the critique writes its %q section twice", s.Heading)
 		}
@@ -192,14 +164,16 @@ func Refusal(r store.ItemRecords) string {
 }
 
 // Due says whether the item waits in review and is due a critique: it takes
-// one, no critique task of it is open, and it holds no done critique of the
-// prompt in force over the parse that the stage quotes now.
-func Due(r store.ItemRecords, open bool) bool {
+// one, no critique task of it is open, and it holds no done critique over the
+// parse that the stage quotes now of the version in force of KindOf's kind,
+// as t counts the version.
+func Due(t store.KindTemplates, r store.ItemRecords, open bool) bool {
 	if r.Phase() != store.PhaseReview || open || !Takes(r) {
 		return false
 	}
+	kind := KindOf(r)
 	return !slices.ContainsFunc(r.Outputs, func(o store.Output) bool {
-		return o.Stage == store.StageCritique && o.ProducerVersion == prompts.Critique.Version && o.State == store.OutputDone &&
+		return o.Stage == store.StageCritique && t.Current(kind, o.ProducerVersion) && o.State == store.OutputDone &&
 			store.ReadsQuotedParse(o, r.Outputs)
 	})
 }
@@ -265,8 +239,12 @@ func request(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.
 		if why := Refusal(records); why != "" {
 			return notTaken{why}
 		}
+		templates, err := tx.KindTemplates(r.Context())
+		if err != nil {
+			return err
+		}
 		switch answer = StateOf(records, claimed); {
-		case answer.State == server.CritiqueUnasked && Due(records, open(records)):
+		case answer.State == server.CritiqueUnasked && Due(templates, records, open(records)):
 			task, err := tx.Enqueue(r.Context(), store.Task{ItemKey: &key, Stage: store.StageCritique, Capability: Capability})
 			if err != nil {
 				return err
@@ -336,24 +314,37 @@ func StateOf(r store.ItemRecords, claimed map[string]bool) *server.ReviewCritiqu
 }
 
 // Replayable is the critique as a replay runs it again, such as with a new
-// prompt, over each item that Due names. The replay first answers how many
-// items it would run on and the median tokens by kind of the stage's newest
-// stored runs, times that count, and queues only once a person confirms. A
-// replay naming one item's key runs one critique, so its tokens are read
-// before the rest are confirmed.
+// version of a definition, over each item that Due names. The replay first
+// answers how many items it would run on and the median tokens by kind of the
+// stage's newest stored runs, times that count, and queues only once a person
+// confirms. A replay naming one item's key runs one critique, so its tokens
+// are read before the rest are confirmed. While the store holds no version of
+// the kinds read within the hour, it refuses, saying why.
 func Replayable(st *store.Store) server.Replayable {
 	return server.Replayable{
 		Capability: func(store.Item) (string, bool) { return Capability, true },
 		Queue: func(ctx context.Context, tx *store.Tx, item store.Item) (bool, error) {
+			templates, err := tx.KindTemplates(ctx)
+			if err != nil {
+				return false, err
+			}
 			r, err := tx.Records(ctx, item.Key)
-			if err != nil || !Due(r, open(r)) {
+			if err != nil || !Due(templates, r, open(r)) {
 				return false, err
 			}
 			_, err = tx.Enqueue(ctx, store.Task{ItemKey: &item.Key, Stage: store.StageCritique, Capability: Capability})
 			return err == nil, err
 		},
 		Estimate: func(ctx context.Context, items []store.Item) (int, *store.Tokens, error) {
-			return modelstage.Estimate(ctx, st, store.StageCritique, items, Due)
+			templates, err := st.KindTemplates(ctx)
+			if err != nil {
+				return 0, nil, err
+			}
+			return modelstage.Estimate(ctx, st, store.StageCritique, items, func(r store.ItemRecords, open bool) bool { return Due(templates, r, open) })
+		},
+		Stale: func(ctx context.Context) (string, error) {
+			templates, err := st.KindTemplates(ctx)
+			return templates.Stale(), err
 		},
 	}
 }

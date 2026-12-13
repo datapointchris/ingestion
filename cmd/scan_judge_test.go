@@ -109,7 +109,7 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 			n, tasks(trusted, store.StageScanJudge), tasks(trusted, store.StageQuality))
 	}
 
-	models := stand.models(t, "", "")
+	models := stand.models(t)
 	qualityAnswers := func(key string) int {
 		return p.count(t, `SELECT count(*) FROM outputs WHERE item_key = ? AND stage = ?`, key, store.StageQuality)
 	}

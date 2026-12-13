@@ -333,7 +333,7 @@ func TestAPersonSortsVideoWaitsWithItsGuessAndASecondSightingGatesItAgain(t *tes
 	p.run(t, poller)
 	p.run(t, captionsStandIn{})
 	p.scanFindingNothing(t)
-	p.run(t, p.qualityGate(t, stand.models(t, "", "")))
+	p.run(t, p.qualityGate(t, stand.models(t)))
 
 	out, err := runCLI(t, "review", "list", "--json", "--config", p.config)
 	if err != nil {
