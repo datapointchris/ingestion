@@ -372,7 +372,12 @@
             ]
           },
           "applied_commit": {
-            "type": "string"
+            "type": "string",
+            "description": "AppliedCommit is the commit of the set in force, and of the newest set\nthat declared an undeclared connector."
+          },
+          "undeclared": {
+            "type": "boolean",
+            "description": "Undeclared is true where the set in force does not declare the\nconnector, because a later set dropped it. Its declaration comes from\nthe newest set that declared it. The scheduler runs it no more, so it is\nnever overdue. Its hold and first fill stay until a person releases them."
           },
           "last_run_ts": {
             "anyOf": [
@@ -527,6 +532,7 @@
           "source",
           "tags",
           "applied_commit",
+          "undeclared",
           "last_run_ts",
           "last_delivery_ts",
           "last_error",

@@ -436,6 +436,10 @@ reddit-exports    drop  5519f33  2026-11-24 23:50 EST      1        0       0   
 
 `ingestion connectors show <name>` adds its source, its tags, its last run, a person's hold and
 its first fill.
+A connector that a later set dropped keeps its cursor, so its hold and its first fill keep their
+tasks queued. `list` adds such a connector while it holds a queued task. Its APPLIED names the
+last set that declared it, and its DUE reads `not in the set in force`. `show` answers any
+connector that an applied set declared. `--json` marks such a connector `undeclared`.
 `--json` on either prints the shape in `schemas/connectors-list.schema.json`. REVIEW counts what
 `ingestion review list` lists, including an item whose parse failed. FAILED counts an item whose
 newest task past its parse failed.
@@ -554,7 +558,8 @@ newest task past its parse failed.
   rest there.** `show` prints that item and its tokens by stage. `ingestion connectors release
   <name>` sends `POST /api/v1/connectors/<name>/release`, which queues every model task the fill
   held. The hold lives in the store, so it survives a restart. A connector that a later set
-  dropped can still be released. An item that two connectors sighted waits while either holds it.
+  dropped can still be released. `list` shows it until then. An item that two connectors sighted
+  waits while either holds it.
 - **`ingestion connectors hold <name>` pauses a connector until `release` returns its work.** It
   sends `POST /api/v1/connectors/<name>/hold`. The scheduler runs no poll or folder scan of a
   held connector. No worker claims its queued poll. No worker claims any queued task of an item

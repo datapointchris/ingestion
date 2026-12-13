@@ -177,6 +177,8 @@ type Connector struct {
 
 // ConnectorView ConnectorView is one applied connector, its counts and its due time.
 type ConnectorView struct {
+	// AppliedCommit AppliedCommit is the commit of the set in force, and of the newest set
+	// that declared an undeclared connector.
 	AppliedCommit string  `json:"applied_commit"`
 	DueAt         string  `json:"due_at"`
 	DueInterval   *string `json:"due_interval"`
@@ -217,7 +219,13 @@ type ConnectorView struct {
 	Schedule     *string   `json:"schedule"`
 	Source       string    `json:"source"`
 	Tags         *[]string `json:"tags"`
-	Waiting      int       `json:"waiting"`
+
+	// Undeclared Undeclared is true where the set in force does not declare the
+	// connector, because a later set dropped it. Its declaration comes from
+	// the newest set that declared it. The scheduler runs it no more, so it is
+	// never overdue. Its hold and first fill stay until a person releases them.
+	Undeclared bool `json:"undeclared"`
+	Waiting    int  `json:"waiting"`
 
 	// Zone Zone is nil for a push connector, whatever the stored set holds, because
 	// the route sets each item's zone by what the push carries: a link lands

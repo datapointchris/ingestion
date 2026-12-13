@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -9,13 +10,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/datapointchris/goapiauth/authtest"
 
 	"github.com/datapointchris/ingestion/connectors"
+	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/landing"
+	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 )
@@ -210,5 +214,73 @@ func TestConnectorsApplyTheExampleSetAndAnInvalidSetChangesNothing(t *testing.T)
 	if !errors.As(err, &refused) || refused.Code != server.CodeInvalidDrop || !strings.Contains(refused.Message, reason) || items != 3 {
 		t.Errorf("dropping an export the bookmarklet did not finish answered %v and left %d items, "+
 			"want it refused naming the bookmarklet's error and the 3 items alone", err, items)
+	}
+}
+
+// A set that drops a connector keeps its first fill's hold. connectors list
+// names the connector, marked not in the set in force with the tasks it
+// holds, and show answers it as the last set that declared it rather than
+// 404. A name that no set declared still answers 404. Once released, the
+// connector holds nothing and leaves the list.
+func TestADroppedConnectorIsListedWhileItsFirstFillHoldsTasks(t *testing.T) {
+	examples := mustAbs(t, "../examples/declarations")
+	p := newGatedPipeline(t, examples)
+	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_aa1", "misc"), redditSave("t3_bb2", "golang"), redditSave("t3_cc3", "funny"))})
+	p.parse(t, extract.Builtin())
+	p.scanFindingNothing(t)
+
+	set, err := connectors.Read(examples, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.Connectors = slices.DeleteFunc(set.Connectors, func(c connectors.Connector) bool { return c.Name == "reddit-exports" })
+	set.RoutingRules = slices.DeleteFunc(set.RoutingRules, func(r connectors.RoutingRule) bool { return r.Match.Connector == "reddit-exports" })
+	replaces := "test"
+	if _, err := connectors.Apply(t.Context(), p.st, set, "drops-reddit-exports", &replaces, "person:test", nil, route.AfterApply(quiet)); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := func() (server.ConnectorView, bool) {
+		t.Helper()
+		out, err := runCLI(t, "connectors", "list", "--json", "--config", p.config)
+		var answer server.ConnectorsAnswer
+		if err != nil || json.Unmarshal([]byte(out), &answer) != nil {
+			t.Fatalf("connectors list --json printed %q, %v", out, err)
+		}
+		holdsTo(t, []byte(out), "connectors-list.schema.json")
+		i := slices.IndexFunc(answer.Connectors, func(c server.ConnectorView) bool { return c.Name == "reddit-exports" })
+		if i < 0 {
+			return server.ConnectorView{}, false
+		}
+		return answer.Connectors[i], true
+	}
+	c, found := listed()
+	if !found || !c.Undeclared || c.AppliedCommit != "test" || c.HeldTasks != 2 || c.Overdue {
+		t.Errorf("connectors list gives the dropped connector %s, want it undeclared, last applied in test, holding 2 tasks and not overdue", jsonOf(c))
+	}
+	out, err := runCLI(t, "connectors", "list", "--config", p.config)
+	if err != nil || !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
+		return strings.Contains(line, "reddit-exports") && strings.Contains(line, "2 tasks") && strings.Contains(line, "not in the set in force")
+	}) {
+		t.Errorf("connectors list printed %q, %v, want reddit-exports marked not in the set in force with its 2 tasks", out, err)
+	}
+
+	out, err = runCLI(t, "connectors", "show", "reddit-exports", "--json", "--config", p.config)
+	var shown server.ConnectorView
+	if err != nil || json.Unmarshal([]byte(out), &shown) != nil || shown.FirstFill == nil {
+		t.Fatalf("connectors show printed %q, %v", out, err)
+	}
+	if !shown.Undeclared || shown.HeldTasks != 2 || shown.FirstFill.State != store.FirstFillHeld {
+		t.Errorf("connectors show gives the dropped connector %s, want it undeclared with its held first fill and 2 tasks", jsonOf(shown))
+	}
+	if _, err := runCLI(t, "connectors", "show", "never-declared", "--config", p.config); err == nil || !strings.Contains(err.Error(), "no set applied has declared") {
+		t.Errorf("connectors show of a name no set declared answered %v, want the 404 naming it", err)
+	}
+
+	if out, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil || !strings.Contains(out, "the 2 tasks") {
+		t.Fatalf("connectors release printed %q, %v, want the 2 tasks it held queued", out, err)
+	}
+	if c, found := listed(); found {
+		t.Errorf("after its release connectors list still gives the dropped connector %s", jsonOf(c))
 	}
 }

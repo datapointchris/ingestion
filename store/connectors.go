@@ -12,6 +12,14 @@ func (s *Store) AppliedDeclarations(ctx context.Context) (Declarations, bool, er
 	return first[Declarations](ctx, s.read, table("declarations"), `1 ORDER BY applied_ts DESC`)
 }
 
+// NewestSetDeclaring reads the newest applied set that declares connector,
+// which is the set in force while it declares connector, and false where no
+// applied set declared it.
+func (s *Store) NewestSetDeclaring(ctx context.Context, connector string) (Declarations, bool, error) {
+	return first[Declarations](ctx, s.read, table("declarations"),
+		`EXISTS (SELECT 1 FROM json_each(declarations.connectors) WHERE json_extract(value, '$.name') = ?) ORDER BY applied_ts DESC`, connector)
+}
+
 // Cursor reads connector's cursor, and false where the store holds none.
 func (s *Store) Cursor(ctx context.Context, connector string) (Cursor, bool, error) {
 	return first[Cursor](ctx, s.read, table("cursors"), `connector = ?`, connector)
@@ -46,8 +54,9 @@ SELECT s.connector,
 FROM sightings s JOIN items i ON i.key = s.item_key
 GROUP BY s.connector`
 
-// ConnectorCounts reads every connector's counts, by its name. A connector
-// that sighted nothing and holds no task is absent.
+// ConnectorCounts reads every connector's counts, by its name, whether or not
+// the set in force declares it. A connector that sighted nothing and holds no
+// task is absent.
 func (s *Store) ConnectorCounts(ctx context.Context) (map[string]ConnectorCounts, error) {
 	rows, err := s.read.QueryContext(ctx, connectorCounts)
 	if err != nil {

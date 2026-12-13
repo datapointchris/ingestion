@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/datapointchris/goapiauth"
 
@@ -107,12 +108,19 @@ type ConnectorView struct {
 	// Zone is nil for a push connector, whatever the stored set holds, because
 	// the route sets each item's zone by what the push carries: a link lands
 	// outside, and a memo as the owner's.
-	Zone           *store.Zone `json:"zone"`
-	Source         string      `json:"source"`
-	Tags           []string    `json:"tags"`
-	AppliedCommit  string      `json:"applied_commit"`
-	LastRunTS      *string     `json:"last_run_ts"`
-	LastDeliveryTS *string     `json:"last_delivery_ts"`
+	Zone   *store.Zone `json:"zone"`
+	Source string      `json:"source"`
+	Tags   []string    `json:"tags"`
+	// AppliedCommit is the commit of the set in force, and of the newest set
+	// that declared an undeclared connector.
+	AppliedCommit string `json:"applied_commit"`
+	// Undeclared is true where the set in force does not declare the
+	// connector, because a later set dropped it. Its declaration comes from
+	// the newest set that declared it. The scheduler runs it no more, so it is
+	// never overdue. Its hold and first fill stay until a person releases them.
+	Undeclared     bool    `json:"undeclared"`
+	LastRunTS      *string `json:"last_run_ts"`
+	LastDeliveryTS *string `json:"last_delivery_ts"`
 	// LastError is why the last run failed, null since one succeeded, and
 	// Failures counts the failed runs since then.
 	LastError   *string `json:"last_error"`
@@ -332,6 +340,8 @@ func (h connectorHandlers) connector(w http.ResponseWriter, r *http.Request) (co
 	return c, commit, true
 }
 
+// list answers each connector in the set in force, and each connector that it
+// does not declare whose hold or first fill holds a queued task, by name.
 func (h connectorHandlers) list(w http.ResponseWriter, r *http.Request) {
 	set, commit, ok := h.applied(w, r)
 	if !ok {
@@ -346,38 +356,66 @@ func (h connectorHandlers) list(w http.ResponseWriter, r *http.Request) {
 	if commit != "" {
 		answer.AppliedCommit = &commit
 	}
-	sorted := slices.Clone(set.Connectors)
-	slices.SortFunc(sorted, func(a, b connectors.Connector) int { return strings.Compare(a.Name, b.Name) })
-	for _, c := range sorted {
-		view, ok := h.view(w, r, c, commit, counts[c.Name])
+	for _, c := range set.Connectors {
+		cur, ok := h.appliedCursor(w, r, c.Name)
 		if !ok {
 			return
 		}
-		answer.Connectors = append(answer.Connectors, view)
+		answer.Connectors = append(answer.Connectors, connectorView(c, commit, cur, counts[c.Name], h.cfg.Store.Now()))
 	}
+	for name, n := range counts {
+		if _, declared := set.Connector(name); declared || n.HeldTasks == 0 {
+			continue
+		}
+		c, lastCommit, cur, found, err := h.undeclared(r, name)
+		if err != nil {
+			h.internal(w, r, "read a connector that the set in force does not declare", err)
+			return
+		}
+		if found && (cur.HeldTS != nil || cur.FirstFill == store.FirstFillHeld) {
+			answer.Connectors = append(answer.Connectors, asUndeclared(connectorView(c, lastCommit, cur, n, h.cfg.Store.Now())))
+		}
+	}
+	slices.SortFunc(answer.Connectors, func(a, b ConnectorView) int { return strings.Compare(a.Name, b.Name) })
 	JSON(w, http.StatusOK, answer)
 }
 
+// show answers the connector the path names: as the set in force declares it,
+// or as the newest set that declared it where the set in force does not. A
+// name that no applied set declared answers 404.
 func (h connectorHandlers) show(w http.ResponseWriter, r *http.Request) {
-	c, commit, ok := h.connector(w, r)
+	name := r.PathValue("name")
+	set, commit, ok := h.applied(w, r)
 	if !ok {
 		return
+	}
+	c, declared := set.Connector(name)
+	var cur store.Cursor
+	if declared {
+		if cur, ok = h.appliedCursor(w, r, name); !ok {
+			return
+		}
+	} else {
+		var err error
+		if c, commit, cur, ok, err = h.undeclared(r, name); err != nil {
+			h.internal(w, r, "read a connector that the set in force does not declare", err)
+			return
+		}
+		if !ok {
+			Refuse(w, http.StatusNotFound, CodeConnectorNotFound, "no set applied has declared a connector %s", name)
+			return
+		}
 	}
 	counts, err := h.cfg.Store.ConnectorCounts(r.Context())
 	if err != nil {
 		h.internal(w, r, "count the connector's items", err)
 		return
 	}
-	view, ok := h.view(w, r, c, commit, counts[c.Name])
-	if !ok {
-		return
+	view := connectorView(c, commit, cur, counts[name], h.cfg.Store.Now())
+	if !declared {
+		view = asUndeclared(view)
 	}
-	cur, _, err := h.cfg.Store.Cursor(r.Context(), c.Name)
-	if err != nil {
-		h.internal(w, r, "read the connector's cursor", err)
-		return
-	}
-	fill := &FirstFillView{State: cur.FirstFill, ItemKey: cur.FirstFillItemKey, Held: counts[c.Name].Held, Tokens: map[string]store.Tokens{}}
+	fill := &FirstFillView{State: cur.FirstFill, ItemKey: cur.FirstFillItemKey, Held: counts[name].Held, Tokens: map[string]store.Tokens{}}
 	if cur.FirstFillItemKey != nil {
 		outputs, err := h.cfg.Store.Outputs(r.Context(), *cur.FirstFillItemKey)
 		if err != nil {
@@ -400,21 +438,54 @@ func (h connectorHandlers) show(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, view)
 }
 
-func (h connectorHandlers) view(w http.ResponseWriter, r *http.Request, c connectors.Connector, commit string, n store.ConnectorCounts) (ConnectorView, bool) {
-	cur, ok, err := h.cfg.Store.Cursor(r.Context(), c.Name)
+// appliedCursor reads the cursor of a connector that the set in force
+// declares, which every apply makes, and refuses with 500 where it is missing.
+func (h connectorHandlers) appliedCursor(w http.ResponseWriter, r *http.Request, name string) (store.Cursor, bool) {
+	cur, ok, err := h.cfg.Store.Cursor(r.Context(), name)
+	if err == nil && !ok {
+		err = errors.New("connector " + name + " is applied and holds no cursor")
+	}
 	if err != nil {
 		h.internal(w, r, "read a connector's cursor", err)
-		return ConnectorView{}, false
+		return cur, false
 	}
-	if !ok {
-		h.internal(w, r, "read a connector's cursor", errors.New("connector "+c.Name+" is applied and holds no cursor"))
-		return ConnectorView{}, false
+	return cur, true
+}
+
+// undeclared reads a connector that the set in force does not declare: its
+// declaration in the newest applied set that holds one, that set's commit,
+// and its cursor. It answers false where no cursor or applied set names it.
+func (h connectorHandlers) undeclared(r *http.Request, name string) (connectors.Connector, string, store.Cursor, bool, error) {
+	cur, ok, err := h.cfg.Store.Cursor(r.Context(), name)
+	if err != nil || !ok {
+		return connectors.Connector{}, "", cur, false, err
 	}
+	declared, ok, err := h.cfg.Store.NewestSetDeclaring(r.Context(), name)
+	if err != nil || !ok {
+		return connectors.Connector{}, "", cur, false, err
+	}
+	set, err := connectors.Decode(declared)
+	if err != nil {
+		return connectors.Connector{}, "", cur, false, err
+	}
+	c, found := set.Connector(name)
+	return c, declared.Commit, cur, found, nil
+}
+
+// asUndeclared marks v as a connector that the set in force does not declare.
+// The scheduler runs no such connector, so it is never overdue.
+func asUndeclared(v ConnectorView) ConnectorView {
+	v.Undeclared, v.Overdue, v.OverdueSince = true, false, nil
+	return v
+}
+
+// connectorView is c as commit declares it, with its cursor and counts.
+func connectorView(c connectors.Connector, commit string, cur store.Cursor, n store.ConnectorCounts, now time.Time) ConnectorView {
 	tags := c.Tags
 	if tags == nil {
 		tags = []string{}
 	}
-	since, overdue := connectors.OverdueSince(c, cur, h.cfg.Store.Now())
+	since, overdue := connectors.OverdueSince(c, cur, now)
 	var zone *store.Zone
 	if c.Zone != "" && c.Mode != connectors.ModePush {
 		zone = &c.Zone
@@ -427,7 +498,7 @@ func (h connectorHandlers) view(w http.ResponseWriter, r *http.Request, c connec
 		Schedule: optional(c.Schedule), DueInterval: optional(c.DueInterval), Freshness: optional(c.Freshness),
 		DueAt: cur.DueAt, Overdue: overdue, OverdueSince: optional(since), FinishedTS: finishedTS(c, cur),
 		HeldTS: cur.HeldTS, HoldDecidedBy: cur.HoldDecidedBy, HeldTasks: n.HeldTasks,
-	}, true
+	}
 }
 
 // finishedTS is when c finished, and nil where it has not.

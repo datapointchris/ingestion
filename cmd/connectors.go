@@ -73,7 +73,12 @@ var connectorsListCmd = &cobra.Command{
 		"failed, the queued tasks it holds, and when the scheduler next makes it due.\n" +
 		"HELD reads held where a person holds the connector, and counts the tasks that\n" +
 		"its hold and its first fill keep from the workers. A connector whose due time\n" +
-		"passed with no delivery reads overdue.",
+		"passed with no delivery reads overdue.\n" +
+		"\n" +
+		"A connector that a later set dropped is listed too while its hold or its first\n" +
+		"fill keeps queued tasks from the workers. Its APPLIED is the last set that\n" +
+		"declared it, and its DUE reads not in the set in force, because the scheduler\n" +
+		"runs it no more. `connectors release` returns the tasks it holds.",
 	Example: "  ingestion connectors list\n" +
 		"  ingestion connectors list --json",
 	Args: cobra.NoArgs,
@@ -88,7 +93,10 @@ var connectorsShowCmd = &cobra.Command{
 		"A connector's first fill runs the first of its items to reach a model stage\n" +
 		"through those stages. It holds every later one there until a person releases\n" +
 		"it, so that item's tokens can be read before the rest are spent. Every held\n" +
-		"item still lands, parses and scans.",
+		"item still lands, parses and scans.\n" +
+		"\n" +
+		"Where a later set dropped the connector, show reads its declaration from the\n" +
+		"last set that declared it, and its first line reads not in the set in force.",
 	Example: "  ingestion connectors show reddit-exports",
 	Args:    cobra.ExactArgs(1),
 	RunE:    runConnectorsShow,
@@ -355,6 +363,8 @@ func writeConnectors(w io.Writer, applied *string, list []server.ConnectorView, 
 	_ = table.Flush()
 }
 
+const notInForce = "not in the set in force"
+
 // heldText is how many queued tasks c holds, marked held where a person holds
 // it, and a dash where it holds nothing.
 func heldText(c server.ConnectorView) string {
@@ -369,8 +379,12 @@ func heldText(c server.ConnectorView) string {
 
 // dueText is when c is due as a person reads it: its schedule or interval,
 // any runs failed in a row, then the next due time, or how long it is overdue.
-// A connector scheduled once that finished reads when it finished.
+// A connector scheduled once that finished reads when it finished, and one
+// that the set in force does not declare reads so, since nothing runs it.
 func dueText(c server.ConnectorView, now time.Time) string {
+	if c.Undeclared {
+		return notInForce
+	}
 	if c.FinishedTS != nil {
 		return "once · finished " + shortTime(*c.FinishedTS)
 	}
@@ -431,7 +445,11 @@ func writeConnector(w io.Writer, c server.ConnectorView, now time.Time) {
 	if c.Zone != nil {
 		zone = string(*c.Zone)
 	}
-	_, _ = fmt.Fprintf(w, "%s   %s   applied %s   zone %s   due %s\n", c.Name, c.Mode, shortCommit(c.AppliedCommit), zone, dueText(c, now))
+	if c.Undeclared {
+		_, _ = fmt.Fprintf(w, "%s   %s   %s, last declared in %s   zone %s\n", c.Name, c.Mode, notInForce, shortCommit(c.AppliedCommit), zone)
+	} else {
+		_, _ = fmt.Fprintf(w, "%s   %s   applied %s   zone %s   due %s\n", c.Name, c.Mode, shortCommit(c.AppliedCommit), zone, dueText(c, now))
+	}
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	row := func(label, format string, args ...any) {
 		_, _ = fmt.Fprintf(table, "  %s\t"+format+"\n", append([]any{label}, args...)...)
