@@ -633,6 +633,10 @@ type ItemsAnswer struct {
 
 // LeasedKind LeasedKind is the fleet kind that a task dispatches, such as ingestion.item.critique.philosophical, and the template that the store holds of it.
 type LeasedKind struct {
+	// Basis Basis is how the stage picked the kind among its kinds, such as the
+	// critique's judge, low-quality or none-named, and absent where the stage
+	// dispatches one kind.
+	Basis         *string   `json:"basis,omitempty"`
 	Name          string    `json:"name"`
 	PromptVersion *string   `json:"prompt_version,omitempty"`
 	Sections      *[]string `json:"sections,omitempty"`

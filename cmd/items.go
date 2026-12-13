@@ -159,14 +159,15 @@ var itemsReplayCmd = &cobra.Command{
 		"\n" +
 		"A critique replay runs on each item in review that takes a critique and holds\n" +
 		"none over its reading parse of the version in force of the definition that\n" +
-		"the gate's answer names, with none queued. An item that waited in review\n" +
+		"qualitygate.CategoryOf picks, with none queued. An item that waited in review\n" +
 		"before the critique ran takes its first this way. Give one --key first, so\n" +
 		"its tokens are read before the rest are confirmed.\n" +
 		"\n" +
 		"The quality, quality-arm and critique stages dispatch fleet library kinds,\n" +
-		"whose versions in force a worker's kinds-refresh reads from fleet's daemon\n" +
-		"every few minutes. While the newest read is over an hour old, or none ran,\n" +
-		"a replay of these stages refuses, saying why, and queues nothing.\n" +
+		"whose versions in force a worker's kinds-refresh reads through its adapter\n" +
+		"every few minutes. While a kind's newest read is older than " + shortDuration(store.KindTemplatesFreshFor) + ", or\n" +
+		"none ran, a replay of a stage that dispatches it refuses, naming the kind,\n" +
+		"and queues nothing.\n" +
 		"\n" +
 		"A chapter-descriptions replay runs on each book whose delivery settled at a\n" +
 		"deliverer that writes descriptions. It skips a book that holds a done answer\n" +

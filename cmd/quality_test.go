@@ -313,7 +313,7 @@ func standInKinds() map[string]modelport.KindTemplate {
 	kinds := map[string]modelport.KindTemplate{
 		store.KindQualityJudge: {
 			Kind: store.KindQualityJudge, Row: store.KindQualityJudge, Source: "agent-prompts/ingestion-quality-judge/prompt.md",
-			PromptVersion: store.QualityJudgeVersionAt09c93bc, Inputs: qualitygate.Kind.Inputs, LibraryCommit: "09c93bc",
+			PromptVersion: qualitygate.JudgeBaseline, Inputs: qualitygate.Kind.Inputs, LibraryCommit: "09c93bc",
 		},
 	}
 	var schema struct {
@@ -330,7 +330,7 @@ func standInKinds() map[string]modelport.KindTemplate {
 		} `json:"properties"`
 	}
 	_ = json.Unmarshal(critique.Kind.Schema, &schema)
-	for kind, version := range store.CritiqueVersionsAt09c93bc {
+	for kind, version := range critique.Baselines {
 		definition := critique.DefinitionOf(kind)
 		kinds[kind] = modelport.KindTemplate{
 			Kind: kind, Row: "ingestion.item.critique", Definition: definition, Source: "critique-definitions/" + definition + "/prompt.md",

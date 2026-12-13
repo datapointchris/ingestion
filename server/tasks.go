@@ -191,29 +191,20 @@ type LeasedTask struct {
 // of it. PromptVersion and Sections are absent where the store holds no
 // template of the kind, as before the worker's first kinds-refresh.
 type LeasedKind struct {
-	Name          string   `json:"name"`
+	Name string `json:"name"`
+	// Basis is how the stage picked the kind among its kinds, such as the
+	// critique's judge, low-quality or none-named, and absent where the stage
+	// dispatches one kind.
+	Basis         string   `json:"basis,omitempty"`
 	PromptVersion string   `json:"prompt_version,omitempty"`
 	Sections      []string `json:"sections,omitempty"`
 }
 
-// stageKinds maps each stage whose task dispatches a fleet kind to the kind that
-// it dispatches for an item, as a stage registers it with RegisterKind.
-var stageKinds = map[string]func(store.ItemRecords) string{}
-
-// RegisterKind names the fleet kind that stage's task dispatches for an item,
-// as kindOf reads it from the item's records. A stage registers once, from
-// its package's init.
-func RegisterKind(stage string, kindOf func(store.ItemRecords) string) {
-	if _, held := stageKinds[stage]; held {
-		panic("stage " + stage + " registers its kind twice")
-	}
-	stageKinds[stage] = kindOf
-}
-
-// leasedKind is the kind that task dispatches, with the template that
-// templates holds of it, and nil where its stage dispatches none.
+// leasedKind is the kind that task dispatches, as its stage registered with
+// store.RegisterKindStage, with the template that templates holds of it, and
+// nil where its stage dispatches none.
 func leasedKind(ctx context.Context, st *store.Store, templates store.KindTemplates, task store.Leased) (*LeasedKind, error) {
-	kindOf, ok := stageKinds[task.Stage]
+	stage, ok := store.KindStageOf(task.Stage)
 	if !ok || task.ItemKey == nil {
 		return nil, nil
 	}
@@ -221,7 +212,8 @@ func leasedKind(ctx context.Context, st *store.Store, templates store.KindTempla
 	if err != nil {
 		return nil, err
 	}
-	k := &LeasedKind{Name: kindOf(r)}
+	k := &LeasedKind{}
+	k.Name, k.Basis = stage.Pick(r)
 	if t, held := templates.Of(k.Name); held {
 		k.PromptVersion, k.Sections = t.PromptVersion, t.Sections
 	}

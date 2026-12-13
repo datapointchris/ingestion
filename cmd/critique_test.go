@@ -23,9 +23,11 @@ import (
 // No save takes a critique as it enters review. r on a save's card queues one, and a second r
 // queues none. A drop withdraws a queued critique, so no call is spent on a decided item. A worker
 // runs the rest as the critique definition that the gate's answer names, sending the item's
-// inputs and no model of its own, and the card shows the answer.
+// inputs, the owner's current work among them, and no model of its own, and the card shows the
+// answer.
 func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
+	slate := newStandInSlate(t, p.provider)
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = answerBy(map[string]map[string]any{
 		"bb2": judged(qualitygate.AnswerPass, 0.9, connectors.SideFleet, 0.95),
@@ -105,7 +107,7 @@ func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 		t.Fatalf("after the drop of %s the critiques queued are %v, want its own withdrawn", first, got)
 	}
 
-	if ran := p.run(t, p.modelHandler(t, models, critique.Capability)); ran != 1 {
+	if ran := p.run(t, p.modelHandlerOver(t, models, p.lensReaders(t, slate.URL, quiet), critique.Capability)); ran != 1 {
 		t.Fatalf("the critique ran %d tasks, want 1", ran)
 	}
 	starts := slices.DeleteFunc(stand.starts(), func(s dispatchStart) bool {
@@ -113,6 +115,9 @@ func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 	})
 	if want := store.KindCritiquePrefix + qualitygate.CategoryInformational; len(starts) != 1 || starts[0].Agent != want || starts[0].Model != "" || starts[0].Effort != "" {
 		t.Fatalf("the critique started %s, want one run of %s naming no model or effort", jsonOf(starts), want)
+	}
+	if !strings.Contains(stand.prompt(starts[0].Key), currentWork) {
+		t.Errorf("the critique sent %s, want the owner's current work as its context", stand.prompt(starts[0].Key))
 	}
 	out, err := runCLI(t, "review", "list", "--json", "--config", p.config)
 	if err != nil {

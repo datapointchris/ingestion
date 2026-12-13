@@ -271,7 +271,7 @@ func Draft(ctx context.Context, st *store.Store, through time.Time) (store.Promp
 		}
 		source := judge.Source
 		p := store.PromptProposal{
-			Prompt: store.StageQuality, PromptVersion: store.CanonicalVersion(judge.PromptVersion), PromptText: *judge.SourceText, PromptSource: &source,
+			Prompt: store.StageQuality, PromptVersion: store.CanonicalVersion(store.KindQualityJudge, judge.PromptVersion), PromptText: *judge.SourceText, PromptSource: &source,
 			LabeledThrough: end, MissCount: len(found), Misses: misses, Zone: store.Owner,
 			StageRun: store.StageRun{Producer: Producer, ProducerVersion: prompts.PromptProposal.Version},
 		}

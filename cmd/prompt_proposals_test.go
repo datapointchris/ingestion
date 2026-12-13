@@ -51,7 +51,7 @@ func (d *standInDispatch) quoteQualityTemplate(text string) {
 // an unsure save, which is no miss, so the next time drafts nothing.
 func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T) {
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
-	version := store.EmbeddedQualityVersion
+	version := qualitygate.EmbeddedVersion
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = func(prompt string) map[string]any {
 		a := judged(qualitygate.AnswerPass, 0.9, connectors.SidePersonal, 0.9)
@@ -120,8 +120,11 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 	}
 
 	p.advance(7 * 24 * time.Hour)
-	if _, why, err := promptproposal.Draft(t.Context(), p.st, p.st.Now()); err != nil || !strings.Contains(why, "holds no text") {
-		t.Fatalf("a draft with no template text answered %q, %v, want it to say that the store holds none", why, err)
+	if drafted, why, err := promptproposal.Draft(t.Context(), p.st, p.st.Now()); err != nil || drafted.ID != "" || why == "" {
+		t.Fatalf("a draft with no template text answered %s, %q, %v, want no proposal and why", jsonOf(drafted), why, err)
+	}
+	if list, _ := proposals(); len(list.Proposals) != 0 {
+		t.Fatalf("a draft with no template text left %s, want no proposal stored", jsonOf(list))
 	}
 	stand.quoteQualityTemplate(qualityTemplateText)
 	p.qualityGate(t, models)

@@ -59,10 +59,11 @@ var (
 // its agent-inventory.json the row's inputs.
 var Kind = modelstage.MustKindCopy(answerSchema, declaredInputs)
 
-// KindOf is the kind that critiques the item: the definition that
-// qualitygate.CategoryOf names.
-func KindOf(r store.ItemRecords) string {
-	return store.KindCritiquePrefix + qualitygate.CategoryOf(r)
+// KindOf is the kind that critiques the item, the definition that
+// qualitygate.CategoryOf names, and the basis of that pick.
+func KindOf(r store.ItemRecords) (kind, basis string) {
+	category, basis := qualitygate.CategoryOf(r)
+	return store.KindCritiquePrefix + category, basis
 }
 
 // DefinitionOf is the definition that kind names, its last segment.
@@ -70,7 +71,32 @@ func DefinitionOf(kind string) string {
 	return strings.TrimPrefix(kind, store.KindCritiquePrefix)
 }
 
-func init() { server.RegisterKind(store.StageCritique, KindOf) }
+// EmbeddedVersion is the critique's prompt before the library held it, as
+// prompts/critique digested it at ee3f7d2.
+const EmbeddedVersion = "1-fa47d44d"
+
+// Baselines is render-prompt's version of each definition's template at
+// library 09c93bc, by kind. Each definition's text there equals library
+// c8024d7's, the seed that copied it from EmbeddedVersion's prompt.
+var Baselines = map[string]string{
+	store.KindCritiquePrefix + "argumentative": "sha256:c0cc7d11c7e81d490b2cf579b35c54cb6738956d597f691e1de5d7ac5d7bb829",
+	store.KindCritiquePrefix + "creative":      "sha256:1cb3fc4a55db190ef97386617c80dfd45e684196b5fafbe9d546d7e58ccace75",
+	store.KindCritiquePrefix + "informational": "sha256:aeea665a9786006320d27b8f61d5dad56a295cd924bd48e386ab7c2443660e88",
+	store.KindCritiquePrefix + "minimal":       "sha256:4a13bcab49e1abbdb5b929898b04e07ea651956103a06b1610e78fe365f5d291",
+	store.KindCritiquePrefix + "philosophical": "sha256:1d35f87c5045b6c2a0f8d876a3ad9cd888b7b58b9c8619c2eeac8dce164d8cfb",
+	store.KindCritiquePrefix + "technical":     "sha256:451fea06236bcaabae5ee2ace0ca0f893d020385f8646a1718999d9c903b268e",
+}
+
+// init declares the critique's kinds: one per category of the judge's answer
+// schema, each counting its baseline as EmbeddedVersion where it has one.
+func init() {
+	kinds := make([]store.LibraryKind, len(qualitygate.Categories))
+	for i, c := range qualitygate.Categories {
+		name := store.KindCritiquePrefix + c
+		kinds[i] = store.LibraryKind{Name: name, Embedded: EmbeddedVersion, Baseline: Baselines[name]}
+	}
+	store.RegisterKindStage(store.StageCritique, store.KindStage{Kinds: kinds, Pick: KindOf})
+}
 
 // Section is one of the category's sections as the critique wrote it.
 type Section struct {
@@ -79,10 +105,12 @@ type Section struct {
 }
 
 // Answer is the model's answer, as Kind's schema holds it. The worker adds
-// Category, the definition that it dispatched, and Read where the template
-// quoted only the opening of the item's text.
+// Category, the definition that it dispatched, CategoryBasis, how
+// qualitygate.CategoryOf picked it, and Read where the template quoted only
+// the opening of the item's text.
 type Answer struct {
 	Category       string    `json:"category"`
+	CategoryBasis  string    `json:"category_basis,omitempty"`
 	Recommendation string    `json:"recommendation"`
 	Score          int       `json:"score"`
 	Reason         string    `json:"reason"`
@@ -171,7 +199,7 @@ func Due(t store.KindTemplates, r store.ItemRecords, open bool) bool {
 	if r.Phase() != store.PhaseReview || open || !Takes(r) {
 		return false
 	}
-	kind := KindOf(r)
+	kind, _ := KindOf(r)
 	return !slices.ContainsFunc(r.Outputs, func(o store.Output) bool {
 		return o.Stage == store.StageCritique && t.Current(kind, o.ProducerVersion) && o.State == store.OutputDone &&
 			store.ReadsQuotedParse(o, r.Outputs)
@@ -318,8 +346,9 @@ func StateOf(r store.ItemRecords, claimed map[string]bool) *server.ReviewCritiqu
 // answers how many items it would run on and the median tokens by kind of the
 // stage's newest stored runs, times that count, and queues only once a person
 // confirms. A replay naming one item's key runs one critique, so its tokens
-// are read before the rest are confirmed. While the store holds no version of
-// the kinds read within the hour, it refuses, saying why.
+// are read before the rest are confirmed. While the store's version of any of
+// its kinds is older than store.KindTemplatesFreshFor, the replay route
+// refuses, saying why.
 func Replayable(st *store.Store) server.Replayable {
 	return server.Replayable{
 		Capability: func(store.Item) (string, bool) { return Capability, true },
@@ -341,10 +370,6 @@ func Replayable(st *store.Store) server.Replayable {
 				return 0, nil, err
 			}
 			return modelstage.Estimate(ctx, st, store.StageCritique, items, func(r store.ItemRecords, open bool) bool { return Due(templates, r, open) })
-		},
-		Stale: func(ctx context.Context) (string, error) {
-			templates, err := st.KindTemplates(ctx)
-			return templates.Stale(), err
 		},
 	}
 }

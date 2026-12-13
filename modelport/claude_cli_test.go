@@ -112,9 +112,11 @@ func TestTheClaudeCLIAdapterAnswersAUsageLimitAsAWaitForItsReset(t *testing.T) {
 // a kind through the library's render-prompt under isolatedprocess. The
 // prompt on claude's stdin quotes the item between markers that carry the
 // nonce of the call's id, claude runs on the row's model, and the answer
-// carries the render's version and a definition's sections. It skips in short
-// mode and where no checkout is found at $INGESTION_LIBRARY_DIR or the
-// default path.
+// carries the render's version and a definition's sections. The adapter's
+// read of the kind's template carries that same version and the template's
+// text, and a kind that the library does not declare answers
+// ErrNoKindTemplate. It skips in short mode and where no checkout is found at
+// $INGESTION_LIBRARY_DIR or the default path.
 func TestTheClaudeCLIAdapterRendersAKindFromTheLibrary(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the library's render-prompt")
@@ -147,7 +149,7 @@ func TestTheClaudeCLIAdapterRendersAKindFromTheLibrary(t *testing.T) {
 		sections            bool
 	}{
 		{kind: store.KindQualityJudge, quoted: "opening", model: "haiku", inputs: map[string]any{"opening": "Tracing across services."}},
-		{kind: store.KindCritiquePrefix + "technical", quoted: "text", inputs: map[string]any{"text": "Tracing across services."}, sections: true},
+		{kind: store.KindCritiquePrefix + "technical", quoted: "text", model: "opus", inputs: map[string]any{"text": "Tracing across services."}, sections: true},
 	} {
 		inputs := map[string]any{"title": "A post", "url": "https://example.com/a", "media_type": "text/html", "truncated": false, "shown": 0, "total": 24}
 		maps.Copy(inputs, c.inputs)
@@ -167,5 +169,12 @@ func TestTheClaudeCLIAdapterRendersAKindFromTheLibrary(t *testing.T) {
 		if a == nil || !strings.HasPrefix(a.PromptVersion, "sha256:") || (len(a.Sections) > 0) != c.sections {
 			t.Errorf("%s answered %+v, want render-prompt's version, with sections only for a definition", c.kind, a)
 		}
+		template, err := port.(modelport.KindTemplateReader).KindTemplate(t.Context(), c.kind)
+		if err != nil || a == nil || template.PromptVersion != a.PromptVersion || template.SourceText == "" || (len(template.Sections) > 0) != c.sections {
+			t.Errorf("%s's template read %+v, %v, want the render's version, its text, and sections only for a definition", c.kind, template, err)
+		}
+	}
+	if _, err := port.(modelport.KindTemplateReader).KindTemplate(t.Context(), store.KindCritiquePrefix+"poetic"); !errors.Is(err, modelport.ErrNoKindTemplate) {
+		t.Errorf("a definition that the library lacks read %v, want ErrNoKindTemplate", err)
 	}
 }

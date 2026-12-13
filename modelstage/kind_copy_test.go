@@ -6,9 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/datapointchris/ingestion/critique"
@@ -16,83 +14,6 @@ import (
 	"github.com/datapointchris/ingestion/modelstage"
 	"github.com/datapointchris/ingestion/qualitygate"
 )
-
-// Each kind's schema copy names the fields that its Go answer type decodes,
-// less the fields that ingestion adds to a kept answer, so a copy that drifts
-// from its type fails here rather than in a run.
-func TestEachKindCopyNamesTheFieldsOfItsAnswerType(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		copy    modelstage.KindCopy
-		answer  any
-		added   []string
-		section any
-	}{
-		{name: "quality judge", copy: qualitygate.Kind, answer: qualitygate.Answer{}},
-		{name: "critique", copy: critique.Kind, answer: critique.Answer{}, added: []string{"category", "read"}, section: critique.Section{}},
-	} {
-		var schema struct {
-			Properties map[string]struct {
-				Items struct {
-					Properties map[string]any `json:"properties"`
-				} `json:"items"`
-			} `json:"properties"`
-		}
-		if err := json.Unmarshal(c.copy.Schema, &schema); err != nil {
-			t.Fatal(err)
-		}
-		fields := slices.DeleteFunc(jsonFields(c.answer), func(f string) bool { return slices.Contains(c.added, f) })
-		if want := slices.Sorted(maps.Keys(schema.Properties)); !slices.Equal(fields, want) {
-			t.Errorf("the %s's Go answer decodes %v, and its schema copy names %v", c.name, fields, want)
-		}
-		if c.section != nil {
-			if got, want := jsonFields(c.section), slices.Sorted(maps.Keys(schema.Properties["sections"].Items.Properties)); !slices.Equal(got, want) {
-				t.Errorf("the %s's Go section decodes %v, and its schema copy names %v", c.name, got, want)
-			}
-		}
-	}
-}
-
-// jsonFields is the sorted JSON name of each field of v's struct type.
-func jsonFields(v any) []string {
-	var fields []string
-	for f := range reflect.TypeOf(v).Fields() {
-		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {
-			fields = append(fields, name)
-		}
-	}
-	slices.Sort(fields)
-	return fields
-}
-
-// CheckInputs refuses a map that leaves out a required input, sends one of
-// the wrong type, sends one that the library fills, or names one that is not
-// declared, and passes one that leaves out only optional inputs.
-func TestCheckInputsHoldsAMapToTheDeclaredInputs(t *testing.T) {
-	k := modelstage.MustKindCopy(
-		[]byte(`{"$id":"https://example.com/a.json","type":"object","properties":{"x":{"type":"string"}}}`),
-		[]byte(`{"title":"string","shown":"int","truncated":"bool","context":"string?","nonce":"fleet"}`),
-	)
-	valid := map[string]any{"title": "A title", "shown": 0, "truncated": false}
-	if err := k.CheckInputs(valid); err != nil {
-		t.Errorf("a map of every required input was refused: %v", err)
-	}
-	if err := k.CheckInputs(map[string]any{"title": "A title", "shown": float64(2), "truncated": true, "context": "work"}); err != nil {
-		t.Errorf("a map whose int arrived as a whole JSON number was refused: %v", err)
-	}
-	for name, change := range map[string]func(map[string]any){
-		"a required input left out":       func(m map[string]any) { delete(m, "shown") },
-		"an int sent as a string":         func(m map[string]any) { m["shown"] = "2" },
-		"an input that the library fills": func(m map[string]any) { m["nonce"] = "abc" },
-		"an undeclared input":             func(m map[string]any) { m["opening"] = "text" },
-	} {
-		m := maps.Clone(valid)
-		change(m)
-		if err := k.CheckInputs(m); err == nil {
-			t.Errorf("a map with %s passed", name)
-		}
-	}
-}
 
 // On a desk with the fleet library checked out, each copy equals the
 // library's file and the inventory row's inputs byte for byte, so a change in

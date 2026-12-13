@@ -1,8 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"fmt"
+	"maps"
+	"reflect"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -13,64 +18,81 @@ const (
 	KindCritiquePrefix = "ingestion.item.critique."
 )
 
-// StageKindsRefresh reads each kind's template from fleet's daemon, so the store holds the version
-// in force of each kind that a model stage dispatches. Its task names KindsRefreshSource as its
-// source, and sits on no item's line.
+// StageKindsRefresh reads each kind's template from the model port, so the store holds the
+// version in force of each kind that a model stage dispatches. Its task names KindsRefreshSource
+// as its source, and sits on no item's line.
 const StageKindsRefresh = "kinds-refresh"
 
-// KindsRefreshSource is the source that a kinds-refresh task names: fleet's daemon, which answers
-// each kind's template.
+// KindsRefreshSource is the source that a kinds-refresh task names: the fleet library, whose
+// templates fleet's daemon or a library checkout answers.
 const KindsRefreshSource = "fleet"
 
-// KindTemplatesFreshFor is how long after the newest read the table's versions count as in force.
-// Past it, or before the first read, no due check counts an answer stale.
+// KindTemplatesFreshFor is how long after a kind's newest read its version counts as in force.
+// Past it, or before the kind's first read, no due check counts an answer of the kind stale.
 const KindTemplatesFreshFor = time.Hour
 
-// The embedded versions that a library kind's first version counts as, by the ingestion commit
-// whose prompt they digest. Every reader keyed on a version counts each pair as one version, so
-// moving a stage's prompt into the library makes no stored answer stale on its own. A later
-// change to a template moves its version past these, and the stored answers are due again.
-const (
-	// EmbeddedCritiqueVersion is prompts/critique at ee3f7d2, the text at 7f14dbc's parent.
-	EmbeddedCritiqueVersion = "1-fa47d44d"
-	// EmbeddedQualityVersion is prompts/quality at bde2d2e.
-	EmbeddedQualityVersion = "1-f9859abf"
-	// QualityJudgeVersionAt09c93bc is render-prompt's version of the quality judge's template at
-	// library 09c93bc, its first library commit.
-	QualityJudgeVersionAt09c93bc = "sha256:4b654e8e6141f8e6aef3f2e2426a143b7eaf6e7b00b0934cc3abfe671de835b1"
-)
-
-// CritiqueVersionsAt09c93bc is render-prompt's version of each critique definition's template at
-// library 09c93bc, by kind. Each definition's text there equals library c8024d7's, the seed that
-// copied it from EmbeddedCritiqueVersion's prompt.
-var CritiqueVersionsAt09c93bc = map[string]string{
-	KindCritiquePrefix + "argumentative": "sha256:c0cc7d11c7e81d490b2cf579b35c54cb6738956d597f691e1de5d7ac5d7bb829",
-	KindCritiquePrefix + "creative":      "sha256:1cb3fc4a55db190ef97386617c80dfd45e684196b5fafbe9d546d7e58ccace75",
-	KindCritiquePrefix + "informational": "sha256:aeea665a9786006320d27b8f61d5dad56a295cd924bd48e386ab7c2443660e88",
-	KindCritiquePrefix + "minimal":       "sha256:4a13bcab49e1abbdb5b929898b04e07ea651956103a06b1610e78fe365f5d291",
-	KindCritiquePrefix + "philosophical": "sha256:1d35f87c5045b6c2a0f8d876a3ad9cd888b7b58b9c8619c2eeac8dce164d8cfb",
-	KindCritiquePrefix + "technical":     "sha256:451fea06236bcaabae5ee2ace0ca0f893d020385f8646a1718999d9c903b268e",
+// KindStage is how one model stage dispatches library kinds: each kind that it may dispatch, and
+// the kind that it dispatches for an item.
+type KindStage struct {
+	Kinds []LibraryKind
+	// Pick is the kind that the stage dispatches for an item, and the basis of the pick where the
+	// stage chooses among its kinds, such as the critique's category basis.
+	Pick func(ItemRecords) (kind, basis string)
 }
 
-// equivalentLibraryVersions maps each embedded version to the library version that each kind
-// counts as the same.
-var equivalentLibraryVersions = map[string]map[string]string{
-	EmbeddedCritiqueVersion: CritiqueVersionsAt09c93bc,
-	EmbeddedQualityVersion:  {KindQualityJudge: QualityJudgeVersionAt09c93bc},
+// LibraryKind is one kind that a stage may dispatch. Embedded and Baseline are the stage's
+// version before the library held its prompt and the library's first version of the kind's
+// template, which every reader keyed on a version counts as one version. Both are empty for a
+// kind that replaced no embedded prompt.
+type LibraryKind struct {
+	Name, Embedded, Baseline string
 }
 
-// CanonicalVersion is the quality gate's version as a reader keyed on it counts it: the embedded
-// version for the quality judge's first library version, and v as it is otherwise. Gate trust's
-// families, accuracy by version and a prompt proposal's misses read it, so each counts the move as
-// one version.
-func CanonicalVersion(v string) string {
-	if v == QualityJudgeVersionAt09c93bc {
-		return EmbeddedQualityVersion
+// kindStages is each stage that dispatches library kinds, as its package registers it.
+var kindStages = map[string]KindStage{}
+
+// RegisterKindStage declares the kinds that stage dispatches. A stage registers once, from its
+// package's init.
+func RegisterKindStage(stage string, k KindStage) {
+	if _, held := kindStages[stage]; held {
+		panic("stage " + stage + " registers its kinds twice")
 	}
-	return v
+	kindStages[stage] = k
 }
 
-// KindTemplate is one kind's template as fleet's daemon last answered it, and kind_templates
+// KindStageOf is how stage dispatches library kinds, and false where it dispatches none.
+func KindStageOf(stage string) (KindStage, bool) {
+	k, ok := kindStages[stage]
+	return k, ok
+}
+
+// RegisteredKinds is each kind that a registered stage may dispatch, sorted, each once.
+func RegisteredKinds() []string {
+	seen := map[string]bool{}
+	for _, s := range kindStages {
+		for _, k := range s.Kinds {
+			seen[k.Name] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+// CanonicalVersion is version as a reader keyed on kind's version counts it: the embedded version
+// where version is the kind's baseline, and version as it is otherwise. Gate trust's families,
+// accuracy by version and a prompt proposal's misses read it, so answers of either version share
+// one family.
+func CanonicalVersion(kind, version string) string {
+	for _, s := range kindStages {
+		for _, k := range s.Kinds {
+			if k.Name == kind && k.Baseline != "" && version == k.Baseline {
+				return k.Embedded
+			}
+		}
+	}
+	return version
+}
+
+// KindTemplate is one kind's template as the model port last answered it, and kind_templates
 // holds it.
 type KindTemplate struct {
 	Kind string `json:"kind"`
@@ -79,7 +101,7 @@ type KindTemplate struct {
 	InventoryRow string  `json:"inventory_row"`
 	Definition   *string `json:"definition"`
 	// Source is the template's path in the library, which a change to the prompt edits, and
-	// SourceText its text, where the daemon answered it.
+	// SourceText its text, where the port answered it.
 	Source     string  `json:"source"`
 	SourceText *string `json:"source_text"`
 	// PromptVersion is the version that each answer of the kind carries while the library holds
@@ -91,16 +113,17 @@ type KindTemplate struct {
 	ReadCommands  []string          `json:"read_commands"`
 	LibraryCommit string            `json:"library_commit"`
 	CreatedTS     string            `json:"created_ts"`
-	ReadTS        string            `json:"read_ts"`
+	// ChangedTS is the write that stored this template, which moves only where a read answered
+	// something other than the row held.
+	ChangedTS string `json:"changed_ts"`
+	// ReadTS is the kind's newest read, from kind_reads, which the outbox never ships.
+	ReadTS string `json:"-"`
 }
 
 // KindTemplates is every row of kind_templates, as one read saw them.
 type KindTemplates struct {
 	Rows []KindTemplate
-	// Fresh says that the newest read is within KindTemplatesFreshFor.
-	Fresh bool
-	// NewestReadTS is the newest row's read_ts, and empty before the first read.
-	NewestReadTS string
+	at   time.Time
 }
 
 // Of is kind's row, and false where the table holds none.
@@ -112,42 +135,80 @@ func (k KindTemplates) Of(kind string) (KindTemplate, bool) {
 	return k.Rows[i], true
 }
 
+// fresh says that kind's newest read is within KindTemplatesFreshFor.
+func (k KindTemplates) fresh(row KindTemplate) bool {
+	read, err := time.Parse(StampLayout, row.ReadTS)
+	return err == nil && k.at.Sub(read) <= KindTemplatesFreshFor
+}
+
 // Current says whether an answer of kind written under version counts as current. Where the
-// table is stale or holds no row of kind, every answer counts, because a wrong fallback would
-// replay every item. Otherwise the answer counts where its version is the row's, or an embedded
-// version that the row's version counts as the same.
+// kind's row is missing or its newest read is stale, every answer counts, because a wrong
+// fallback would replay every item. Otherwise the answer counts where CanonicalVersion counts its
+// version as the row's.
 func (k KindTemplates) Current(kind, version string) bool {
 	row, ok := k.Of(kind)
-	if !k.Fresh || !ok {
+	if !ok || !k.fresh(row) {
 		return true
 	}
-	return version == row.PromptVersion || equivalentLibraryVersions[version][kind] == row.PromptVersion
+	return CanonicalVersion(kind, version) == CanonicalVersion(kind, row.PromptVersion)
 }
 
-// Stale is why the table's versions are not in force, and empty where they are.
-func (k KindTemplates) Stale() string {
-	switch {
-	case k.NewestReadTS == "":
-		return "ingestion has never read a version of the kinds that its model stages dispatch, so no stored answer counts as stale: the worker's kinds-refresh task reads them from fleet's daemon"
-	case !k.Fresh:
-		return "ingestion last read the versions of the kinds that its model stages dispatch at " + k.NewestReadTS +
-			", over an hour ago, so no stored answer counts as stale: the worker's kinds-refresh task reads them again from fleet's daemon"
+// Stale is why the versions of kinds are not all in force, naming each kind that was never read
+// or whose newest read is stale, and empty where every one is fresh.
+func (k KindTemplates) Stale(kinds []string) string {
+	var never, old []string
+	for _, kind := range kinds {
+		row, ok := k.Of(kind)
+		switch {
+		case !ok || row.ReadTS == "":
+			never = append(never, kind)
+		case !k.fresh(row):
+			old = append(old, kind+" at "+row.ReadTS)
+		}
 	}
-	return ""
+	var parts []string
+	if len(never) > 0 {
+		parts = append(parts, "ingestion has never read a version of "+strings.Join(never, ", "))
+	}
+	if len(old) > 0 {
+		parts = append(parts, fmt.Sprintf("ingestion last read %s, longer ago than %s", strings.Join(old, ", "), KindTemplatesFreshFor))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, ", and ") + ", so no stored answer of those kinds counts as stale until the worker's kinds-refresh task reads them"
 }
 
-// PutKindTemplates writes each row that a kinds-refresh read, stamping its read.
+// PutKindTemplates stamps each kind's read, and writes each row whose template differs from its
+// stored row.
 func (t *Tx) PutKindTemplates(ctx context.Context, rows []KindTemplate) error {
+	stored, err := t.KindTemplates(ctx)
+	if err != nil {
+		return err
+	}
 	for _, r := range rows {
-		r.CreatedTS, r.ReadTS = t.stamp(), t.stamp()
 		if r.Inputs == nil {
 			r.Inputs = map[string]string{}
 		}
-		if err := t.put(ctx, table("kind_templates"), r); err != nil {
-			return err
+		if held, ok := stored.Of(r.Kind); !ok || !sameTemplate(held, r) {
+			r.CreatedTS, r.ChangedTS = cmp.Or(held.CreatedTS, t.stamp()), t.stamp()
+			if err := t.put(ctx, table("kind_templates"), r); err != nil {
+				return err
+			}
+		}
+		if _, err := t.tx.ExecContext(ctx, `INSERT INTO kind_reads (kind, read_ts) VALUES (?, ?)
+			ON CONFLICT (kind) DO UPDATE SET read_ts = excluded.read_ts`, r.Kind, t.stamp()); err != nil {
+			return fmt.Errorf("stamp the read of %s: %w", r.Kind, err)
 		}
 	}
 	return nil
+}
+
+// sameTemplate says whether a and b hold one template, whatever their stamps.
+func sameTemplate(a, b KindTemplate) bool {
+	a.CreatedTS, a.ChangedTS, a.ReadTS = "", "", ""
+	b.CreatedTS, b.ChangedTS, b.ReadTS = "", "", ""
+	return reflect.DeepEqual(a, b)
 }
 
 // KindTemplates reads every kind's template, fresh as of the transaction's stamp.
@@ -156,7 +217,7 @@ func (t *Tx) KindTemplates(ctx context.Context) (KindTemplates, error) {
 	if err != nil {
 		return KindTemplates{}, err
 	}
-	return kindTemplatesAt(rows, t.at), nil
+	return withReads(ctx, t.tx, rows, t.at)
 }
 
 // KindTemplates reads every kind's template, fresh as of now.
@@ -165,22 +226,35 @@ func (s *Store) KindTemplates(ctx context.Context) (KindTemplates, error) {
 	if err != nil {
 		return KindTemplates{}, err
 	}
-	return kindTemplatesAt(rows, s.Now()), nil
+	return withReads(ctx, s.read, rows, s.Now())
 }
 
-func kindTemplatesAt(rows []KindTemplate, now time.Time) KindTemplates {
-	k := KindTemplates{Rows: rows}
-	for _, r := range rows {
-		k.NewestReadTS = max(k.NewestReadTS, r.ReadTS)
+// withReads is rows with each kind's newest read from kind_reads, fresh as of now.
+func withReads(ctx context.Context, db querier, rows []KindTemplate, now time.Time) (KindTemplates, error) {
+	result, err := db.QueryContext(ctx, `SELECT kind, read_ts FROM kind_reads`)
+	if err != nil {
+		return KindTemplates{}, fmt.Errorf("read kind_reads: %w", err)
 	}
-	if read, err := time.Parse(StampLayout, k.NewestReadTS); err == nil {
-		k.Fresh = now.Sub(read) <= KindTemplatesFreshFor
+	defer func() { _ = result.Close() }()
+	reads := map[string]string{}
+	for result.Next() {
+		var kind, read string
+		if err := result.Scan(&kind, &read); err != nil {
+			return KindTemplates{}, fmt.Errorf("read kind_reads: %w", err)
+		}
+		reads[kind] = read
 	}
-	return k
+	if err := result.Err(); err != nil {
+		return KindTemplates{}, fmt.Errorf("read kind_reads: %w", err)
+	}
+	for i := range rows {
+		rows[i].ReadTS = reads[rows[i].Kind]
+	}
+	return KindTemplates{Rows: rows, at: now}, nil
 }
 
-// KindsRefreshTask is the task that reads each kind's template from fleet's daemon, which a
-// worker holding the capability kinds-refresh claims.
+// KindsRefreshTask is the task that reads each kind's template, which a worker holding the
+// capability kinds-refresh claims.
 func KindsRefreshTask() Task {
 	source := KindsRefreshSource
 	return Task{Source: &source, Stage: StageKindsRefresh, Capability: StageKindsRefresh}

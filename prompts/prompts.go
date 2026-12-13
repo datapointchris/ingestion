@@ -2,8 +2,6 @@
 // holds its answer, one directory per stage. A stage's version is its number
 // and a digest of both files, so any change to either writes its outputs
 // beside the old ones, and a replay runs the new prompt over what is landed.
-// The quality gate and the critique hold no prompt here, because each
-// dispatches a kind whose template the fleet library holds.
 //
 // The model read reads an item through a lens: what it reads the item for,
 // and what it answers where the item's note asks nothing. Each lens is a file

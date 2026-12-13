@@ -442,7 +442,8 @@ var workerRunCmd = &cobra.Command{
 		"  [model.claude-cli] claude -p on this machine, with no tools and no settings\n" +
 		"  command            the claude binary (default claude, found on PATH)\n" +
 		"  library_dir        the fleet library's checkout, whose render-prompt\n" +
-		"                     renders each kind (default ~/" + modelport.DefaultLibraryDir + ")\n" +
+		"                     renders each kind and reads its version (default\n" +
+		"                     ~/" + modelport.DefaultLibraryDir + ")\n" +
 		"  [model.contents]   what the contents stage asks its run for\n" +
 		"  model              the model (default " + contents.DefaultModel + ")\n" +
 		"  effort             the effort (default " + contents.DefaultEffort + ")\n" +

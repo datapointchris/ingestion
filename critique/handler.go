@@ -102,8 +102,8 @@ func keep(ctx context.Context, client *worker.Client, task worker.Task, called m
 	if err != nil {
 		return nil, fmt.Errorf("read the parse that the critique read: %w: %w", modelstage.ErrKeepAgain, err)
 	}
-	a.Category = DefinitionOf(called.Kind)
-	logged := []any{"category", a.Category, "recommendation", a.Recommendation, "score", a.Score, "sections", len(a.Sections)}
+	a.Category, a.CategoryBasis = DefinitionOf(called.Kind), called.Basis
+	logged := []any{"category", a.Category, "category_basis", a.CategoryBasis, "recommendation", a.Recommendation, "score", a.Score, "sections", len(a.Sections)}
 	if _, read := cut(parse.Units); read.Shown < read.Total {
 		a.Read = &read
 		logged = append(logged, "shown", read.Shown, "total", read.Total)

@@ -43,7 +43,7 @@ func TestAGateFamilyEarnsTrustBeforeItHidesAShareOfItsDrops(t *testing.T) {
 		return judged(qualitygate.AnswerDrop, 0.95, connectors.SidePersonal, 0.4)
 	}
 	gate := p.qualityGate(t, stand.models(t))
-	answerer := gatetrust.Answerer{PromptVersion: store.EmbeddedQualityVersion, Model: "haiku", Effort: "medium"}
+	answerer := gatetrust.Answerer{PromptVersion: qualitygate.EmbeddedVersion, Model: "haiku", Effort: "medium"}
 	family := gatetrust.Family("reddit-exports", answerer)
 	land := func(name string, tags []string, ids ...string) []string {
 		saves, keys := make([]string, 0, len(ids)), make([]string, 0, len(ids))

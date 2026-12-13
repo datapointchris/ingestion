@@ -22,6 +22,7 @@ import (
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/store"
 )
 
@@ -212,7 +213,7 @@ func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testi
 		}
 		if err := tx.PutKindTemplates(ctx, []store.KindTemplate{{
 			Kind: store.KindQualityJudge, InventoryRow: store.KindQualityJudge, Source: "agent-prompts/ingestion-quality-judge/prompt.md",
-			PromptVersion: store.QualityJudgeVersionAt09c93bc, Inputs: map[string]string{"title": "string", "nonce": "fleet"}, LibraryCommit: "09c93bc",
+			PromptVersion: qualitygate.JudgeBaseline, Inputs: map[string]string{"title": "string", "nonce": "fleet"}, LibraryCommit: "09c93bc",
 		}}); err != nil {
 			return err
 		}

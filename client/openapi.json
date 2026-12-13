@@ -2113,6 +2113,10 @@
           "name": {
             "type": "string"
           },
+          "basis": {
+            "type": "string",
+            "description": "Basis is how the stage picked the kind among its kinds, such as the\ncritique's judge, low-quality or none-named, and absent where the stage\ndispatches one kind."
+          },
           "prompt_version": {
             "type": "string"
           },

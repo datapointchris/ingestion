@@ -68,8 +68,9 @@ func (k KindCopy) Check(answer json.RawMessage) error {
 }
 
 // CheckInputs says why values break the declared inputs, and nil where they
-// hold: each input the caller sends is present unless optional, of its type,
-// and no value names an input that is undeclared or that the library fills.
+// hold: each input the caller sends is present unless optional, of its type
+// or null where optional, and no value names an input that is undeclared or
+// that the library fills.
 func (k KindCopy) CheckInputs(values map[string]any) error {
 	var problems []string
 	for _, name := range slices.Sorted(maps.Keys(k.Inputs)) {
@@ -81,6 +82,7 @@ func (k KindCopy) CheckInputs(values map[string]any) error {
 		case kind == "fleet":
 		case !sent && !optional:
 			problems = append(problems, name+" is missing")
+		case sent && value == nil && optional:
 		case sent && !holds(base, value):
 			problems = append(problems, fmt.Sprintf("%s is %T, not %s", name, value, base))
 		}

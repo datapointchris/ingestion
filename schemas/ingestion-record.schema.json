@@ -675,10 +675,10 @@
     },
     "kind_templates": {
       "title": "kind_templates, one row per fleet kind that a model stage dispatches, upserted",
-      "description": "ingestion.record.id is the kind. A worker's kinds-refresh reads each kind's template from fleet's daemon, at GET /api/v1/agents/kinds/{kind}/template, and serve upserts each one in the write that ends the lease, stamping read_ts. A model stage's output of the kind counts as current only under prompt_version, or under the embedded version that ingestion counts as equal to it, while the newest read_ts is within an hour. Past that hour, or before the first read, every stored answer counts as current, and a replay of the stage refuses.",
+      "description": "ingestion.record.id is the kind. A worker's kinds-refresh reads each kind's template through the model port: from fleet's daemon at GET /api/v1/agents/kinds/{kind}/template under the queue adapter, and from the library checkout through render-prompt under claude-cli. serve writes a kind's row in the write that ends the lease only where the template differs from the stored row, and stamps every read in the unlogged table kind_reads. A model stage's output of the kind counts as current only under prompt_version, or under the embedded version that ingestion counts as equal to it, while the kind's newest read is within store.KindTemplatesFreshFor. While that read is older, or before the first, every stored answer of the kind counts as current, and a replay of a stage that dispatches the kind refuses.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "inventory_row", "definition", "source", "source_text", "prompt_version", "relabel", "inputs", "sections", "read_commands", "library_commit", "created_ts", "read_ts"],
+      "required": ["kind", "inventory_row", "definition", "source", "source_text", "prompt_version", "relabel", "inputs", "sections", "read_commands", "library_commit", "created_ts", "changed_ts"],
       "properties": {
         "kind": {"description": "The kind that a model stage dispatches, such as ingestion.quality.judge or ingestion.item.critique.technical.", "type": "string", "pattern": "^ingestion\\.[a-z0-9.-]+$"},
         "inventory_row": {"description": "The fleet library's inventory row that the kind runs under.", "type": "string"},
@@ -690,9 +690,9 @@
         "inputs": {"description": "Each input that the row declares, mapped to its type: string, bool or int, ending in ? where a caller may leave it out, or fleet where the library fills it.", "type": "object", "additionalProperties": {"type": "string"}},
         "sections": {"description": "The headings that an answer may name, in their order, and null where the template names none.", "type": ["array", "null"], "items": {"type": "string"}},
         "read_commands": {"description": "The commands that the kind's session runs, and null where it runs none.", "type": ["array", "null"], "items": {"type": "string"}},
-        "library_commit": {"description": "The library commit that the daemon read the template at.", "type": "string"},
+        "library_commit": {"description": "The library commit that the template was read at, and empty where the claude-cli adapter read a working tree.", "type": "string"},
         "created_ts": {"description": "When the store first read the kind.", "$ref": "#/$defs/timestamp"},
-        "read_ts": {"description": "When the newest kinds-refresh read the kind.", "$ref": "#/$defs/timestamp"}
+        "changed_ts": {"description": "When a kinds-refresh last read a template that differed from the stored row.", "$ref": "#/$defs/timestamp"}
       }
     }
   }

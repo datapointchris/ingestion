@@ -95,16 +95,23 @@ type Stage struct {
 
 // Called is the kind that a stage's run answered: its name, the version of
 // its template, and the headings that its definition allows, in order, each
-// as the run reported it or else as the task's claim read it.
+// as the run reported it or else as the task's claim read it. Basis is how
+// the stage picked the kind, as the claim read it.
 type Called struct {
 	Kind     string
 	Version  string
 	Sections []string
+	Basis    string
 }
 
 // kindWait is how long a task waits for its kind's template before its next
-// claim, about half the time between kinds-refresh tasks.
+// claim, about half of kindsrefresh.Every.
 const kindWait = 2 * time.Minute
+
+// KindWaitCeiling is how long in all a task waits for its kind's template
+// before it fails, naming the kind. It outlasts several kinds-refresh tasks'
+// retries, so only a kind that no refresh reads fails a task this way.
+const KindWaitCeiling = time.Hour
 
 // call is one task's call as the handler runs it, through a prompt or a kind.
 type call struct {
@@ -245,6 +252,11 @@ func (h handler) call(task worker.Task, log *slog.Logger) (call, *worker.Result)
 		return call{}, &worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
 	}
 	if k.PromptVersion == "" && h.port.Adapter() == modelport.AdapterQueue {
+		if waited := time.Duration(task.WaitedSeconds) * time.Second; waited >= KindWaitCeiling {
+			reason := fmt.Sprintf("the store has held no template of %s for the %s that the task waited, so no kinds-refresh reads it: ingestion tasks list --state failed shows a refresh's failure", k.Name, waited.Round(time.Minute))
+			log.Warn("the task's kind has had no template in the store past the ceiling", "kind", k.Name, "waited", waited)
+			return call{}, &worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+		}
 		reason := fmt.Sprintf("the store holds no template of %s yet, so the task waits for the worker's next kinds-refresh", k.Name)
 		log.Info("the task's kind has no template in the store yet, so it waits", "kind", k.Name)
 		return call{}, &worker.Result{Outcome: server.OutcomeRetry, Wait: true, RetryAfter: kindWait, Error: &reason}
@@ -277,7 +289,7 @@ func (h handler) keep(ctx context.Context, task worker.Task, c call, a *modelpor
 	if c.kind == nil {
 		return h.stage.Keep(ctx, task, c.prompt, a.Output, out)
 	}
-	called := Called{Kind: c.kind.Name, Version: out.ProducerVersion, Sections: c.kind.Sections}
+	called := Called{Kind: c.kind.Name, Version: out.ProducerVersion, Sections: c.kind.Sections, Basis: c.kind.Basis}
 	if len(a.Sections) > 0 {
 		called.Sections = a.Sections
 	}

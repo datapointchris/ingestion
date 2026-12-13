@@ -110,7 +110,7 @@ type Answerer struct {
 // version keeps the families that its embedded prompt earned.
 func AnswererOf(o store.Output) Answerer {
 	return Answerer{
-		PromptVersion: store.CanonicalVersion(o.ProducerVersion),
+		PromptVersion: store.CanonicalVersion(store.KindQualityJudge, o.ProducerVersion),
 		Model:         cmp.Or(text(o.AnsweredModel), text(o.Model), DefaultSetting),
 		Effort:        cmp.Or(text(o.Effort), DefaultSetting),
 	}

@@ -34,7 +34,7 @@ func TestTheHistoryTabListsAGateDropAndAPlacementThereOverrulesTheGate(t *testin
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = func(string) map[string]any { return judged(qualitygate.AnswerDrop, 0.95, connectors.SidePersonal, 0.4) }
 	gate := p.qualityGate(t, stand.models(t))
-	family := gatetrust.Family("reddit-exports", gatetrust.Answerer{PromptVersion: store.EmbeddedQualityVersion, Model: "haiku", Effort: "medium"})
+	family := gatetrust.Family("reddit-exports", gatetrust.Answerer{PromptVersion: qualitygate.EmbeddedVersion, Model: "haiku", Effort: "medium"})
 	land := func(name string, from, n int) []string {
 		t.Helper()
 		saves, keys := make([]string, n), make([]string, n)

@@ -94,17 +94,22 @@ effort = "medium"
 With no adapter named, ingestion still lands, parses, scans and routes every item by its rules.
 An item that needs a model then waits at that stage, and its status names the missing setting.
 
-The quality gate and the critique hold no prompt and take no `[model.<stage>]` table. Each
-dispatches a kind whose template, model and effort the fleet library holds:
-`ingestion.quality.judge`, and `ingestion.item.critique.<category>` for the category that the
-gate's answer picked. The `claude-cli` adapter renders the template from the `library_dir`
-checkout with the library's own `render-prompt`. The `queue` adapter sends the kind and the
-item's inputs, and the dispatch service renders it. Under `queue`, a worker's `kinds-refresh`
-task reads each kind's template from the service every five minutes, and serve keeps each
-version in the `kind_templates` table. A stored answer counts as stale only against that version.
-While the table is over an hour old, or empty, no answer counts as stale, and a replay of
-those stages refuses. A task of one of those stages waits, spending no attempt, until the table
-holds its kind.
+The quality gate and the critique each dispatch a kind whose template, model and effort the
+fleet library holds: `ingestion.quality.judge`, and `ingestion.item.critique.<category>` for the
+category that `qualitygate.CategoryOf` picks. The `claude-cli` adapter renders the template from
+the `library_dir` checkout with the library's own `render-prompt`. The `queue` adapter sends the
+kind and the item's inputs, and the dispatch service renders it.
+
+A worker's `kinds-refresh` task regularly reads each kind's template through its adapter: from
+the dispatch service under `queue`, and from the `library_dir` checkout under `claude-cli`.
+
+- **serve keeps each kind's template in `kind_templates`.** It writes a kind's row only where
+  the template changed, and stamps every read in the unlogged `kind_reads` table.
+- **A stored answer counts as stale only against its kind's stored version.** While a kind's
+  newest read is stale, or no read of it has landed, no answer of that kind counts as stale. A
+  replay of a stage that dispatches the kind then refuses, naming each such kind.
+- **Under `queue`, a task waits until the store holds its kind's version.** The wait spends no
+  attempt. Past `modelstage.KindWaitCeiling`, the task fails, naming the kind.
 
 The `queue` adapter posts each call to a dispatch service as one run of an agent with no tools,
 and reads the run's answer once it ends:
@@ -1224,8 +1229,8 @@ earned from the gate's answers on every item it reads. An item gets that task on
 a replay, or through `tasks retry` on its failed task. A worker whose config names a `[model]
 adapter` claims it. It reads the item's media type, title, URL and the opening of its parse, up to
 the bound that `qualitygate`'s `openingRunes` sets. It sends them as the inputs of the fleet
-library's kind `ingestion.quality.judge`, whose template lives at
-`agent-prompts/ingestion-quality-judge/prompt.md` in the library. The template quotes them
+library's kind `ingestion.quality.judge`, whose template's library path `kind_templates.source`
+records. The template quotes them
 between two marker lines that carry a code derived from the task's id.
 
 - **The answer holds to the kind's answer schema**, which `qualitygate/answer.schema.json` copies
@@ -1243,9 +1248,9 @@ between two marker lines that carry a code derived from the task's id.
   keeps its row, its one-line idea and its reason, and `items show` prints them.
 - **The kind's version is the library's digest of its expanded template.** A change to the
   template or its schema writes the gate's outputs beside the old ones. It also starts a new
-  family for every connector, which shows every drop in review again until it earns trust. The
-  library's first version counts as the embedded prompt's version `1-f9859abf` that it replaced,
-  so the move kept every family's trust.
+  family for every connector, which shows every drop in review again until it earns trust.
+  The judge's first library version counts as the same version as the embedded prompt's,
+  `qualitygate.EmbeddedVersion`, so answers of either share a family.
 - **Each call is dispatched once.** The worker stores the dispatch in the write that ends its
   lease. Until the run answers, the task goes back with a backoff that doubles up to a cap, so a
   waiting item holds no worker slot. The next claim reads the stored dispatch's run, even on a
@@ -1797,18 +1802,19 @@ take, with 422 `critique_not_taken` and a message naming why.
   then names both. The fleet lens's context rides beside it, as for the note.
 - **The owner's own words and whole books take none.** A PDF of `sections.WholeFilePages` pages
   or more takes no critique.
-- **The quality gate's answer picks one of six critique definitions.** They are `technical`,
-  `argumentative`, `informational`, `philosophical`, `creative` and `minimal`, and each is a
-  directory under the fleet library's `critique-definitions/`. The critique dispatches the kind
-  `ingestion.item.critique.<category>`, whose definition holds its prompt, its sections in order,
-  its model and its effort. `qualitygate.CategoryOf` picks the category. A quality below 2 gives
-  `minimal`. An item with no gate answer, or whose answer names no category, gives
-  `informational`.
+- **`qualitygate.CategoryOf` picks the critique definition from the gate's newest answer.** It
+  takes the answer's `category` where the answer names one. A quality below 2 gives `minimal`.
+  Any other answer, or no gate answer, gives `informational`. The categories are the `category`
+  enum of `qualitygate/answer.schema.json`, one per critique definition in the library. The
+  critique dispatches the kind `ingestion.item.critique.<category>`, whose definition holds its
+  prompt, its sections in order, its model and its effort.
 - **The answer holds to the critique's answer schema**, which `critique/answer.schema.json`
   copies byte for byte. It gives a recommendation of `READ`, `SKIM` or `SKIP`, a score from 1 to
   10, a one-sentence reason, the definition's sections and 3 to 5 tags. The worker fails an
   answer with a heading that its definition does not name. The kept answer names the definition
-  as its `category`.
+  as its `category`. Its `category_basis` says how `CategoryOf` picked it: `judge` where the
+  gate's answer named it, `low-quality` for `minimal` below quality 2, and `none-named` for
+  `informational` where no answer named one.
 - **The definition's row may hold read-only commands**, such as the owner's learning plan, which
   the run reads where its fleet agent can.
 - **The review list carries how each item's critique stands**, and null where the item takes

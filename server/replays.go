@@ -38,8 +38,8 @@ const (
 	// CodeModelMissing is a replay of a measurement arm that names no model.
 	CodeModelMissing = "model_missing"
 	// CodeKindVersionsStale is a replay of a stage that dispatches a fleet
-	// kind, while the store holds no version of its kinds read within the
-	// hour, so no stored answer counts as stale.
+	// kind, while the store's version of one of its kinds is older than
+	// store.KindTemplatesFreshFor, so no stored answer of it counts as stale.
 	CodeKindVersionsStale = "kind_versions_stale"
 )
 
@@ -103,10 +103,6 @@ type Replayable struct {
 	// model that a request names. A request to such a stage names its model,
 	// and one to any other stage names none.
 	OnModel func(model string) Replayable
-	// Stale, where it is set, is why the stage's due check counts no stored
-	// answer stale now, and empty where it does. A replay of the stage then
-	// refuses, saying why, and queues nothing.
-	Stale func(ctx context.Context) (string, error)
 }
 
 // ReplayRoutes is the route for a person to run one of stages again over
@@ -143,14 +139,14 @@ func (h replayHandlers) replay(w http.ResponseWriter, r *http.Request) {
 		Refuse(w, http.StatusUnprocessableEntity, CodeStageNotReplayable, "the service holds no replay of the %s stage, so nothing was queued", body.Stage)
 		return
 	}
-	if stage.Stale != nil {
-		why, err := stage.Stale(r.Context())
+	if kinds, ok := store.KindStageOf(body.Stage); ok {
+		templates, err := h.store.KindTemplates(r.Context())
 		if err != nil {
 			h.log.ErrorContext(r.Context(), "read whether a replay's versions are in force", "error", err, "stage", body.Stage)
 			Refuse(w, http.StatusInternalServerError, CodeInternal, "the server could not read the versions of the stage's kinds")
 			return
 		}
-		if why != "" {
+		if why := templates.Stale(kindNames(kinds)); why != "" {
 			Refuse(w, http.StatusUnprocessableEntity, CodeKindVersionsStale, "the %s stage replays nothing: %s", body.Stage, why)
 			return
 		}
@@ -312,4 +308,13 @@ func requester(caller goapiauth.Identity) string {
 		return store.DecidedByPerson(caller.Subject)
 	}
 	return store.DecidedByPerson(caller.ClientID)
+}
+
+// kindNames is the name of each kind that k may dispatch.
+func kindNames(k store.KindStage) []string {
+	names := make([]string, len(k.Kinds))
+	for i, kind := range k.Kinds {
+		names[i] = kind.Name
+	}
+	return names
 }

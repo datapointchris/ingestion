@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -21,8 +22,8 @@ import (
 // stale. Once the daemon answers, the refresh stores the quality judge's
 // version, and the gate answers each save under it. A daemon that lists no
 // critique kind holds a critique's task in a wait that spends no attempt,
-// until a later refresh reads the critique kinds and moves the table's stamp.
-// A new version of the quality judge makes each answer due again. Once the
+// until a later refresh reads the critique kinds. That refresh stamps the
+// unchanged judge's read and leaves its row as it was. A new version of the quality judge makes each answer due again. Once the
 // daemon goes down for over an hour, a replay refuses again, naming the last
 // read.
 func TestAKindsRefreshStoresEachVersionThatTheDueChecksCountBy(t *testing.T) {
@@ -69,13 +70,14 @@ func TestAKindsRefreshStoresEachVersionThatTheDueChecksCountBy(t *testing.T) {
 		}
 		return answer, err
 	}
-	readTS := func() string {
+	judgeRead := func() store.KindTemplate {
 		t.Helper()
 		templates, err := p.st.KindTemplates(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return templates.NewestReadTS
+		judge, _ := templates.Of(store.KindQualityJudge)
+		return judge
 	}
 
 	if _, err := scheduler.Pass(ctx); err != nil {
@@ -84,15 +86,15 @@ func TestAKindsRefreshStoresEachVersionThatTheDueChecksCountBy(t *testing.T) {
 	if ran := p.run(t, refresh); ran != 1 {
 		t.Fatalf("the worker ran %d kinds-refreshes, want the one that serve queued", ran)
 	}
-	if _, err := replay(store.StageQuality); err == nil || !strings.Contains(err.Error(), "never read a version") {
-		t.Fatalf("a quality replay before any template was read answered %v, want a refusal saying none was read", err)
+	if _, err := replay(store.StageQuality); !refusedAsStale(err) {
+		t.Fatalf("a quality replay before any template was read answered %v, want it refused as stale", err)
 	}
 
 	stand.set(func(d *standInDispatch) { d.kindsDown = false })
 	p.advance(2 * time.Minute)
 	p.run(t, refresh)
-	first := readTS()
-	if templates, _ := p.st.KindTemplates(ctx); len(templates.Rows) != 1 || templates.Rows[0].PromptVersion != store.QualityJudgeVersionAt09c93bc {
+	first := judgeRead()
+	if templates, _ := p.st.KindTemplates(ctx); len(templates.Rows) != 1 || templates.Rows[0].PromptVersion != qualitygate.JudgeBaseline {
 		t.Fatalf("after the refresh the store holds %s, want the quality judge's version alone", jsonOf(templates.Rows))
 	}
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_bb2", "golang"), redditSave("t3_dd4", "misc"))})
@@ -126,8 +128,9 @@ func TestAKindsRefreshStoresEachVersionThatTheDueChecksCountBy(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.run(t, refresh)
-	if second := readTS(); second <= first {
-		t.Errorf("a later refresh left the table's newest read at %s, want it past %s", second, first)
+	if second := judgeRead(); second.ReadTS <= first.ReadTS || second.ChangedTS != first.ChangedTS {
+		t.Errorf("a later refresh of the unchanged judge stamped its read %s and its change %s, want the read past %s and the change still %s",
+			second.ReadTS, second.ChangedTS, first.ReadTS, first.ChangedTS)
 	}
 	if templates, _ := p.st.KindTemplates(ctx); len(templates.Rows) != 1+len(critiqueKinds) {
 		t.Errorf("after the later refresh the store holds %d templates, want the quality judge's and %d critique definitions'", len(templates.Rows), len(critiqueKinds))
@@ -160,9 +163,18 @@ func TestAKindsRefreshStoresEachVersionThatTheDueChecksCountBy(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.run(t, refresh)
+	last := judgeRead().ReadTS
 	for _, stage := range []string{store.StageQuality, store.StageCritique} {
-		if _, err := replay(stage); err == nil || !strings.Contains(err.Error(), "over an hour ago") {
-			t.Errorf("a %s replay with the daemon down for two hours answered %v, want a refusal naming the last read", stage, err)
+		var refused *refusal
+		if _, err := replay(stage); !refusedAsStale(err) || !errors.As(err, &refused) || !strings.Contains(refused.Message, last) {
+			t.Errorf("a %s replay with the daemon down for two hours answered %v, want it refused as stale naming the read at %s", stage, err, last)
 		}
 	}
+}
+
+// refusedAsStale says err is the service's refusal of a replay whose kinds'
+// versions are stale.
+func refusedAsStale(err error) bool {
+	var refused *refusal
+	return errors.As(err, &refused) && refused.Code == server.CodeKindVersionsStale
 }

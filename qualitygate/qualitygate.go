@@ -72,8 +72,7 @@ const (
 // one that arrives, and DecodeAnswer one that is stored.
 type Answer struct {
 	// Category is the critique definition that the judge reads the item as,
-	// and empty in an answer written before the judge picked one. CategoryOf
-	// reads it.
+	// and empty where the answer names none. CategoryOf reads it.
 	Category          string   `json:"category,omitempty"`
 	Genre             string   `json:"genre"`
 	Domains           []string `json:"domains"`
@@ -271,8 +270,8 @@ func answered(t store.KindTemplates, outputs []store.Output, stage string) bool 
 // version of its kind, over the items it judges. The replay first answers how
 // many items it would run on and the median tokens by kind of the stage's
 // newest stored runs, times that count, and queues only once a person
-// confirms. While the store holds no version of the kind read within the hour,
-// it refuses, saying why.
+// confirms. While the store's version of the kind is older than
+// store.KindTemplatesFreshFor, the replay route refuses, saying why.
 //
 // Its PlacedByPerson runs the gate over the labeled items, which the gate
 // otherwise never judges again. Its answer and its decision are kept, and the
@@ -295,16 +294,6 @@ func ArmReplayable(st *store.Store) server.Replayable {
 		OnModel: func(model string) server.Replayable {
 			return replayable(st, store.StageQualityArm, &model, armDue)
 		},
-		Stale: stale(st),
-	}
-}
-
-// stale is why the store's versions of the kinds are not in force, as a
-// replay asks before it runs.
-func stale(st *store.Store) func(ctx context.Context) (string, error) {
-	return func(ctx context.Context) (string, error) {
-		t, err := st.KindTemplates(ctx)
-		return t.Stale(), err
 	}
 }
 
@@ -340,6 +329,5 @@ func replayable(st *store.Store, stage string, model *string, due isDue) server.
 			}
 			return modelstage.Estimate(ctx, st, stage, items, func(r store.ItemRecords, open bool) bool { return due(templates, r, open) })
 		},
-		Stale: stale(st),
 	}
 }
