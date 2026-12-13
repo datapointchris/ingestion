@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/datapointchris/ingestion/prompts/comments/answer.schema.json",
+  "$id": "https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-comments-summarize/answer.schema.json",
   "title": "What a video's top comments say about it",
   "description": "What the comments stage answers from a video's title and its top comments, when a person asks on the video's review card. The store keeps it whole as the output's answer, which ships as outsider text alone, because a model wrote it over strangers' comments. tone is an enum that ingestion writes, never a value taken from the text.",
   "type": "object",

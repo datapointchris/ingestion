@@ -96,7 +96,7 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 	commentRuns := func() []dispatchStart {
 		var started []dispatchStart
 		for _, s := range dispatch.starts() {
-			if strings.HasSuffix(s.Schema, "/prompts/comments/answer.schema.json") {
+			if s.Agent == store.KindComments {
 				started = append(started, s)
 			}
 		}
@@ -121,11 +121,11 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 	p.run(t, read)
 	p.run(t, read)
 	started := commentRuns()
-	if len(started) != 1 || started[0].Model != comments.DefaultModel || len(stand.commentReads) != 2 {
-		t.Fatalf("the read started %+v after %d reads of ypl's comments, want one run on %s after two reads", started, len(stand.commentReads), comments.DefaultModel)
+	if len(started) != 1 || len(stand.commentReads) != 2 {
+		t.Fatalf("the read started %+v after %d reads of ypl's comments, want one run after two reads", started, len(stand.commentReads))
 	}
-	if prompt := dispatch.prompt(started[0].Key); !strings.Contains(prompt, "The audio drops out at ten minutes.") || !strings.Contains(prompt, "Test video with comments") {
-		t.Errorf("the prompt quotes neither the video's title nor its comments:\n%s", prompt)
+	if inputs := dispatch.prompt(started[0].Key); !strings.Contains(inputs, "The audio drops out at ten minutes.") || !strings.Contains(inputs, "Test video with comments") {
+		t.Errorf("the kind's inputs carry neither the video's title nor its comments:\n%s", inputs)
 	}
 	var kept string
 	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT answer FROM outputs WHERE item_key = ? AND stage = ? AND state = ?`,

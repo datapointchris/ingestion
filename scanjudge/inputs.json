@@ -1,0 +1,7 @@
+{
+  "key": "string",
+  "media_type": "string",
+  "title": "string",
+  "findings": "list",
+  "nonce": "fleet"
+}

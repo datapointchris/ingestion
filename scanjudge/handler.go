@@ -3,8 +3,6 @@ package scanjudge
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,84 +13,79 @@ import (
 
 	"github.com/datapointchris/ingestion/modelport"
 	"github.com/datapointchris/ingestion/modelstage"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/scan"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/worker"
 )
 
-const (
-	// DefaultModel and DefaultEffort are what the judge's run is asked for
-	// where config names neither.
-	DefaultModel  = "haiku"
-	DefaultEffort = "medium"
-	// PassageBytes is how much of the parse's joined text the prompt quotes
-	// on each side of a flagged span.
-	PassageBytes = 300
-)
+// PassageBytes is how much of the parse's joined text the kind's template
+// quotes on each side of a flagged span.
+const PassageBytes = 300
 
 // NewHandler is the worker handler that runs the judge through port under
 // modelstage's dispatch-once protocol. It reads each task's parse and the
 // findings of the scan that its claim named through client, and names each
-// rule by its title in titles, else by its id.
-func NewHandler(port modelport.Port, client *worker.Client, titles map[string]string, settings modelstage.Settings, log *slog.Logger) worker.Handler {
-	settings.Model, settings.Effort = cmp.Or(settings.Model, DefaultModel), cmp.Or(settings.Effort, DefaultEffort)
+// rule by its title in titles, else by its id. The kind's library row names
+// its model and effort. Each output's version names the rules of the scan it
+// judged beside the kind's, so the judgment of a scan by new rules writes
+// beside the old one.
+func NewHandler(port modelport.Port, client *worker.Client, titles map[string]string, log *slog.Logger) worker.Handler {
 	return modelstage.NewHandler(port, modelstage.Stage{
 		Name: Capability, Producer: Producer,
-		Prompt: Prompt,
-		Data: func(ctx context.Context, task worker.Task) (any, error) {
-			return read(ctx, client, titles, task)
+		Inputs: func(ctx context.Context, task worker.Task) (map[string]any, error) {
+			data, err := read(ctx, client, titles, task)
+			return data.inputs(), err
 		},
-		Keep: func(ctx context.Context, task worker.Task, _ prompts.Prompt, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
+		KeepKind: func(ctx context.Context, task worker.Task, _ modelstage.Called, raw json.RawMessage, out *server.ReportOutput) ([]any, error) {
 			return keep(ctx, client, titles, task, raw, out)
 		},
-	}, settings, log)
+		Version: func(task worker.Task, kindVersion string) string {
+			return store.ScanJudgeVersion(kindVersion, deref(task.ScanRules))
+		},
+	}, modelstage.Settings{}, log)
 }
 
-// Prompt is the judge's prompt over the findings of the scan that task's
-// claim named, versioned with the rules that made them, so the judgment of a
-// scan by new rules writes beside the old one.
-func Prompt(task worker.Task) (prompts.Prompt, error) {
-	if task.ScanRules == nil {
-		return prompts.Prompt{}, fmt.Errorf("the claim of the %s task %s named no scan of the item's parse", task.Stage, task.ID)
-	}
-	p := prompts.ScanJudge
-	p.Version = store.ScanJudgeVersion(p.Version, *task.ScanRules)
-	return p, nil
+// promptData is what the kind's template quotes: the item's key, media type
+// and title, and each flagged passage. The library's renderer fills the code
+// on the two markers that bound the item.
+type promptData struct {
+	Key, MediaType, Title string
+	Findings              []Passage
 }
 
-// PromptData is what the prompt quotes: the item's key, media type and title,
-// each flagged passage, and Nonce, the code on the two markers that bound the
-// item.
-type PromptData struct {
-	Nonce, Key, MediaType, Title string
-	Findings                     []Passage
+// inputs is d as the kind's declared inputs name it.
+func (d promptData) inputs() map[string]any {
+	return map[string]any{"key": d.Key, "media_type": d.MediaType, "title": d.Title, "findings": d.Findings}
 }
 
-// Passage is one flagged span as the prompt quotes it. ID names it in the
-// answer, RuleID is the rule that flagged it and Rule how the prompt names
-// that rule. Passage is the span, marked ⟦like this⟧, with the text around it
-// on one line.
+// Passage is one flagged span as the kind's template quotes it. ID names it in
+// the answer, RuleID is the rule that flagged it and Rule how the template
+// names that rule. Passage is the span, marked ⟦like this⟧, with the text
+// around it on one line. The template reads no RuleID.
 type Passage struct {
-	ID, RuleID, Rule, Passage string
+	ID      string `json:"id"`
+	RuleID  string `json:"-"`
+	Rule    string `json:"rule"`
+	Passage string `json:"passage"`
 }
 
-// read is the task's item as the prompt quotes it. It refuses an item whose
-// scan holds no threat finding that its parse places, because a judgment of
-// nothing would clear the item.
-func read(ctx context.Context, client *worker.Client, titles map[string]string, task worker.Task) (PromptData, error) {
+// read is the task's item as the kind's template quotes it. It refuses an item
+// whose scan holds no threat finding that its parse places, because a
+// judgment of nothing would clear the item.
+func read(ctx context.Context, client *worker.Client, titles map[string]string, task worker.Task) (promptData, error) {
+	if task.ScanRules == nil {
+		return promptData{}, fmt.Errorf("the claim of the %s task %s named no scan of the item's parse", task.Stage, task.ID)
+	}
 	parse, err := client.ScannedParse(ctx, task)
 	if err != nil {
-		return PromptData{}, fmt.Errorf("read the scanned parse: %w", err)
+		return promptData{}, fmt.Errorf("read the scanned parse: %w", err)
 	}
 	passages := Passages(parse.Units, parse.Findings, titles)
 	if len(passages) == 0 {
-		return PromptData{}, fmt.Errorf("%w: the scan by %s holds no threat finding inside its parse's text", modelport.ErrRefused, deref(task.ScanRules))
+		return promptData{}, fmt.Errorf("%w: the scan by %s holds no threat finding inside its parse's text", modelport.ErrRefused, deref(task.ScanRules))
 	}
-	return PromptData{
-		Nonce: Nonce(task.ID), Key: deref(task.ItemKey), MediaType: task.MediaType, Title: oneLine(deref(task.Title)), Findings: passages,
-	}, nil
+	return promptData{Key: deref(task.ItemKey), MediaType: task.MediaType, Title: oneLine(deref(task.Title)), Findings: passages}, nil
 }
 
 // Passages are the threat findings among findings, each quoted in units'
@@ -133,24 +126,15 @@ func Passages(units []store.Unit, findings []server.ParseFinding, titles map[str
 	return out
 }
 
-// Nonce is the code on the markers that bound the item in the prompt of the
-// task named taskID. The task's id is random and no outsider sees it, so the
-// item's text cannot guess the code, and every claim of the task renders the
-// same prompt.
-func Nonce(taskID string) string {
-	sum := sha256.Sum256([]byte("scan-judge item marker\x00" + taskID))
-	return hex.EncodeToString(sum[:6])
-}
-
-// keep checks the answer against the prompt's schema, and keeps it with each
+// keep checks the answer against the kind's schema, and keeps it with each
 // passage's rule and text beside its verdict, and the rules of the scan it
 // judged. It reads the same scan that the call quoted. So it fails an answer
-// that leaves a passage out, names one twice, or names a passage outside the
-// prompt.
+// that leaves a passage out, names one twice, or names a passage that the
+// template did not quote.
 func keep(ctx context.Context, client *worker.Client, titles map[string]string, task worker.Task, raw json.RawMessage,
 	out *server.ReportOutput,
 ) ([]any, error) {
-	if err := prompts.ScanJudge.Check(raw); err != nil {
+	if err := Kind.Check(raw); err != nil {
 		return nil, err
 	}
 	answer, err := store.DecodeScanJudgeAnswer(raw)
@@ -177,7 +161,7 @@ func keep(ctx context.Context, client *worker.Client, titles map[string]string, 
 }
 
 // match is answer with each verdict beside the rule and text of the passage
-// it names, in the order the prompt quoted them.
+// it names, in the order the template quoted them.
 func match(answer store.ScanJudgeAnswer, passages []Passage) (store.ScanJudgeAnswer, error) {
 	byID := make(map[string]store.JudgedPassage, len(answer.Findings))
 	for _, f := range answer.Findings {
@@ -187,7 +171,7 @@ func match(answer store.ScanJudgeAnswer, passages []Passage) (store.ScanJudgeAns
 		byID[f.ID] = f
 	}
 	if len(byID) != len(passages) {
-		return answer, fmt.Errorf("the answer judges %d findings, and the prompt quoted %d", len(byID), len(passages))
+		return answer, fmt.Errorf("the answer judges %d findings, and the template quoted %d", len(byID), len(passages))
 	}
 	kept := store.ScanJudgeAnswer{Findings: make([]store.JudgedPassage, 0, len(passages))}
 	for _, p := range passages {

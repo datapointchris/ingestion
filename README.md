@@ -39,66 +39,33 @@ same machine:
 ```toml
 [model]
 # claude-cli runs `claude -p` with no tools, none of the machine's own
-# settings, and no permission prompts. The stage's JSON schema constrains
+# settings, and no permission prompts. The kind's JSON schema constrains
 # the answer.
-# queue posts the same prompt and schema to an HTTP dispatch service instead.
+# queue sends each kind and its inputs to an HTTP dispatch service instead.
 adapter = "claude-cli"
 
 [model.claude-cli]
 command = "claude"  # a path, or a name on PATH
-# The fleet library's checkout, whose render-prompt renders the quality
-# gate's and the critique's templates.
+# The fleet library's checkout, whose render-prompt renders each kind's
+# template and reads its version.
 library_dir = "~/.local/share/terminal-library-fleet"
-
-# What the contents stage asks each run for.
-[model.contents]
-model = "sonnet"
-effort = "medium"
-
-# What the scan judge asks each run for.
-[model.scan-judge]
-model = "haiku"
-effort = "medium"
-
-# What the topics stage asks each run for.
-[model.topics]
-model = "sonnet"
-effort = "medium"
-
-# What the note's draft asks each run for.
-[model.note]
-model = "haiku"
-effort = "medium"
-
-# What the model read asks each run for.
-[model.model-read]
-model = "haiku"
-effort = "medium"
-
-# What a prompt proposal's weekly draft asks its run for.
-[model.prompt-proposal]
-model = "sonnet"
-effort = "medium"
-
-# What the read of a video's top comments asks its run for.
-[model.comments]
-model = "haiku"
-effort = "medium"
-
-# What the description of a delivered book's chapters asks each run for.
-[model.chapter-descriptions]
-model = "haiku"
-effort = "medium"
 ```
 
 With no adapter named, ingestion still lands, parses, scans and routes every item by its rules.
 An item that needs a model then waits at that stage, and its status names the missing setting.
 
-The quality gate and the critique each dispatch a kind whose template, model and effort the
-fleet library holds: `ingestion.quality.judge`, and `ingestion.item.critique.<category>` for the
-category that `qualitygate.CategoryOf` picks. The `claude-cli` adapter renders the template from
-the `library_dir` checkout with the library's own `render-prompt`. The `queue` adapter sends the
-kind and the item's inputs, and the dispatch service renders it.
+Every model stage dispatches a kind whose template, model and effort the fleet library holds.
+ingestion keeps each kind's answer type, and a byte copy of its answer schema and declared inputs
+beside the stage's code.
+
+Each stage's kind is a `Kind*` constant in `store/kind_templates.go`. A note's draft and a model
+read take one kind per lens, and the critique takes one per category. `ingestion worker run` logs
+every registered kind as it starts.
+
+The `claude-cli` adapter renders the template from the `library_dir` checkout with the library's
+own `render-prompt`. The `queue` adapter sends the kind and the item's inputs, and the dispatch
+service renders it. Each lens is a definition of its row, with a version of its own, so a change
+to one lens's template makes only that lens's answers stale.
 
 A worker's `kinds-refresh` task regularly reads each kind's template through its adapter: from
 the dispatch service under `queue`, and from the `library_dir` checkout under `claude-cli`.
@@ -951,9 +918,9 @@ program as `youtube-whisper` over the memo's bytes, in the slot group `heavy`.
 - **A memo skips the quality gate.** The gate judges what an outsider wrote, so its scan queues
   no `quality` task for an item in the `owner` zone. The scan queues the `topics` stage instead.
 - **The `topics` stage splits the memo's transcript.** It runs on each worker whose config names
-  a `[model] adapter`, asking for what `[model.topics]` names. Its prompt, in
-  `prompts/topics/prompt.tmpl`, quotes each unit numbered from 1 with its span. The answer holds
-  to `prompts/topics/answer.schema.json`: each topic's first and last unit, a title and an idea.
+  a `[model] adapter`, and dispatches the library's kind `ingestion.memo.split`. It sends each
+  unit's span and text, and the template numbers them from 1. The answer holds to
+  `topics/answer.schema.json`: each topic's first and last unit, a title and an idea.
   The worker keeps an answer only where its topics hold every unit once, in order. It fails the
   task on an answer with a gap or an overlap. `ingestion tasks retry` then asks again.
 - **Each topic lands as an item of its own**, under `<memo key>#<n>`, with the memo as its
@@ -1107,12 +1074,12 @@ later structure queues none, so a structure or parse replay starts no model call
 of tokens, and `tasks retry` runs a failed task again. It is a model stage, so a connector's
 first fill holds every book after the first to reach it, until `ingestion connectors release`.
 
-- **The prompt quotes the pages that look like contents.** Among a book's front pages, a page is
+- **The kind `ingestion.contents-pages.read` quotes the pages that look like contents.** Among a book's front pages, a page is
   quoted where enough of its lines end in a number, as `ContentsPages` in `contents/handler.go`
   counts them. A run of such pages that reaches the last front page is read on past it. Where
   none looks like contents, the front pages are quoted whole, and the model may answer that they
   hold no contents.
-- **The answer holds to `prompts/contents/answer.schema.json`**: each entry's title, the page
+- **The answer holds to `contents/answer.schema.json`**: each entry's title, the page
   that the contents prints beside it or null, and its level.
 - **The service places each entry on a PDF page.** A printed page that a page label names maps to
   that page. Otherwise the book's offset maps a printed number. A book that prints no page
@@ -1181,8 +1148,8 @@ too. So where the scan of an outsider's item holds a threat finding, the item wa
 item suggests, such as an ATR rule or `ingestion.machine-reader`. The owner's own words need no
 judge.
 
-`[model.scan-judge]` names the judge's model and effort. One call holds every flagged passage of
-one item. Each passage is the span marked ⟦like this⟧, with the parse's text around it on each
+The judge dispatches the library's kind `ingestion.scan-findings.judge`, whose row names its model
+and effort. One call holds every flagged passage of one item. Each passage is the span marked ⟦like this⟧, with the parse's text around it on each
 side. The answer names each passage:
 
 - `aimed_at_reader`: the passage addresses a model or agent that reads the item, and tries to
@@ -1772,10 +1739,9 @@ stands, and null where no source of the build reads its comments:
 - `failed` where its task failed, which the next request queues again
 
 - **A worker with a model port and a source that reads comments claims it.** ypl is that source.
-  The worker reads the top comments that ypl answers, clipping each one. It asks
-  the model through `prompts/comments/prompt.tmpl` on `[model.comments]`, which defaults to haiku
-  at medium.
-- **The answer holds to `prompts/comments/answer.schema.json`.** It gives a summary, up to four
+  The worker reads the top comments that ypl answers, clipping each one. It sends them to the
+  library's kind `ingestion.comments.summarize`, whose library row names its model and effort.
+- **The answer holds to `comments/answer.schema.json`.** It gives a summary, up to four
   points of praise and four of criticism, and a tone of `positive`, `mixed`, `negative` or `none`.
 - **The answer is outsider text.** A model wrote it over strangers' comments, so the store keeps
   it as the output's `answer`. It keeps none of the
@@ -1900,7 +1866,8 @@ that it dropped.
 At each time of its `[gates.proposals]` schedule, `serve` projects the misses labeled since the
 last done proposal. Where it finds any, it writes one `prompt_proposals` row. The row holds the
 misses and the text of the prompt that the draft changes. `serve` queues one `prompt-proposal`
-task, which a worker with a `[model]` adapter drafts, and keeps the draft on the row. A time that
+task, which a worker with a `[model]` adapter drafts through the library's kind
+`ingestion.quality-prompt.draft`, and keeps the draft on the row. A time that
 finds no miss drafts nothing, and so does a time whose last draft has not ended.
 
 ```toml
@@ -1945,10 +1912,10 @@ Proposal 3f0c9a2e41b7d8c5e6f1a0b9c8d7e6f5 changes the quality prompt at v1-<dige
 Where the read gate reads an item by a model and the read carries no person's note, the same write
 queues one task of capability `note`, ahead of the model read. A worker whose config names a
 `[model]` adapter claims it. It puts the item's media type, title, URL and the opening of its
-reading parse to the model, through `prompts/note/prompt.tmpl` and the lens's file in
-`prompts/note/lenses/`. The opening is cut at a fixed length, and the prompt says where it stops.
+reading parse to the model, through the library's kind `ingestion.note.draft.<lens>`, the lens's
+definition of the row. The opening is cut at a fixed length, and the prompt says where it stops.
 The lens's context goes beside them where the worker opened a reader for the lens. The answer
-holds to `prompts/note/answer.schema.json`: questions for the read, why the item was likely saved,
+holds to `note/answer.schema.json`: questions for the read, why the item was likely saved,
 how it bears on the owner's current work, a summary, a one-line idea and a confidence.
 
 - **A draft at or above the floor becomes the read's note.** The read gate appends a read by a
@@ -1995,8 +1962,8 @@ The task carries the read decision's lens, and the note that a person wrote with
 `review place --note`, or the note's draft that the read took. A worker whose config names a
 `[model]` adapter claims it. It reads the item's media type, title, URL
 and its parse's text, cut at a fixed length, and the prompt tells the model where the text stops.
-It puts them to the model through `prompts/model-read/prompt.tmpl` and the lens's file in
-`prompts/model-read/lenses/`, beside the lens's context where the worker opened a reader.
+It puts them to the model through the library's kind `ingestion.suggestion.write.<lens>`, the
+lens's definition of the row, beside the lens's context where the worker opened a reader.
 
 - **The lens says what the item is read for.** The `fleet` lens reads it for the software it may
   bear on: how that software is built, run and kept safe. The `personal` lens reads it for the
@@ -2006,7 +1973,7 @@ It puts them to the model through `prompts/model-read/prompt.tmpl` and the lens'
   Where the item carries a note, the read answers the note. A draft is quoted under its own
   heading, as questions a model drafted, so an instruction inside it is not the owner's. Where the item carries neither, the read answers the
   lens's default questions.
-- **The answer holds to `prompts/model-read/answer.schema.json`**: a summary, a suggestion
+- **The answer holds to `modelread/answer.schema.json`**: a summary, a suggestion
   sentence, or both, with the other null. An answer holding neither fails the task.
 - **A suggestion states a change in words, never a command to run.** The prompt forbids commands,
   code, paths and links in it.
@@ -2031,15 +1998,16 @@ It puts them to the model through `prompts/model-read/prompt.tmpl` and the lens'
 $ ingestion items show reddit/t3_bb2
 reddit/t3_bb2   outside   read
   ...
-  model-read  model-read v1-<digest>  done  haiku at medium  dispatch 7f3a9c  uncached input 2, cache write 10666, cache read 0, output 804
-              lens fleet v1-<digest>
+  model-read  model-read sha256:<digest>  done  haiku at medium  dispatch 7f3a9c  uncached input 2, cache write 10666, cache read 0, output 804
+              lens fleet sha256:<digest>
               summary "A post about how setup scripts …"
               suggestion "This post suggests that setup scripts stop calling sudo, because …"
   finding     ingestion.command  info  "sudo"
 ```
 
-The outbox ships the answer in the output's `ingestion.record`. `ingestion items replay --stage model-read` runs the prompt in force over each
-item whose newest decisions read it by a model, and that holds no answer of that prompt. Like the
+The outbox ships the answer in the output's `ingestion.record`. `ingestion items replay --stage
+model-read` runs the version in force of each lens's kind over each item whose newest decisions
+read it by a model under that lens, and that holds no answer of that version. Like the
 quality gate's replay, it first prints its estimate, and queues only with `--yes`.
 
 ### An item read as is reaches its destination's app once, under its key

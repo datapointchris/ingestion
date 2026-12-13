@@ -62,7 +62,7 @@
             "type": ["object", "null"]
           },
           "note_draft": {
-            "description": "The note stage's newest done draft, in the shape prompts/note/answer.schema.json holds: the questions for a model read to answer, why the item was likely saved, how it bears on the owner's current work, a summary, a one-line idea and a confidence. Null where none was drafted, and under aimed-at-reader. A model wrote it from the item, so it takes the item's zone. Placing the item with no note takes the draft.",
+            "description": "The note stage's newest done draft, in the shape that the note's draft's answer schema, https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-note-draft/answer.schema.json, holds: the questions for a model read to answer, why the item was likely saved, how it bears on the owner's current work, a summary, a one-line idea and a confidence. Null where none was drafted, and under aimed-at-reader. A model wrote it from the item, so it takes the item's zone. Placing the item with no note takes the draft.",
             "type": ["object", "null"]
           },
           "media_type": {"type": "string"},
@@ -74,7 +74,7 @@
           "likes": {"description": "How many likes the item drew at its source, and null where no sighting counts them.", "type": ["integer", "null"], "minimum": 0},
           "comment_count": {"description": "How many comments the item drew at its source, and null where no sighting counts them.", "type": ["integer", "null"], "minimum": 0},
           "comments": {
-            "description": "How the read of what the item's top comments say stands, which a person asks for on its review card with POST /api/v1/items/{key}/comments. unread where nobody asked, reading while its task or its run has not ended, unclaimed while its task waits and no worker heard from lately claims comments tasks, done with the answer in the shape prompts/comments/answer.schema.json holds, and failed where its task failed, which a second request asks again. Null where no source that the build carries reads the item's comments. A model wrote the answer over strangers' comments, so it is outsider text.",
+            "description": "How the read of what the item's top comments say stands, which a person asks for on its review card with POST /api/v1/items/{key}/comments. unread where nobody asked, reading while its task or its run has not ended, unclaimed while its task waits and no worker heard from lately claims comments tasks, done with the answer in the shape https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-comments-summarize/answer.schema.json holds, and failed where its task failed, which a second request asks again. Null where no source that the build carries reads the item's comments. A model wrote the answer over strangers' comments, so it is outsider text.",
             "type": ["object", "null"],
             "additionalProperties": false,
             "required": ["state", "answer", "task_id", "error"],

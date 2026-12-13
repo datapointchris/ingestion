@@ -9,10 +9,18 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/datapointchris/ingestion/chapterdescriptions"
+	"github.com/datapointchris/ingestion/comments"
+	"github.com/datapointchris/ingestion/contents"
 	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/modelport"
+	"github.com/datapointchris/ingestion/modelread"
 	"github.com/datapointchris/ingestion/modelstage"
+	"github.com/datapointchris/ingestion/note"
+	"github.com/datapointchris/ingestion/promptproposal"
 	"github.com/datapointchris/ingestion/qualitygate"
+	"github.com/datapointchris/ingestion/scanjudge"
+	"github.com/datapointchris/ingestion/topics"
 )
 
 // On a desk with the fleet library checked out, each copy equals the
@@ -49,8 +57,16 @@ func TestEachKindCopyEqualsTheLibrarysCheckout(t *testing.T) {
 		copy   modelstage.KindCopy
 		schema string
 	}{
-		"ingestion.quality.judge": {qualitygate.Kind, "agent-prompts/ingestion-quality-judge/answer.schema.json"},
-		"ingestion.item.critique": {critique.Kind, "agent-prompts/ingestion-item-critique/answer.schema.json"},
+		"ingestion.quality.judge":        {qualitygate.Kind, "agent-prompts/ingestion-quality-judge/answer.schema.json"},
+		"ingestion.item.critique":        {critique.Kind, "agent-prompts/ingestion-item-critique/answer.schema.json"},
+		"ingestion.scan-findings.judge":  {scanjudge.Kind, "agent-prompts/ingestion-scan-findings-judge/answer.schema.json"},
+		"ingestion.note.draft":           {note.Kind, "agent-prompts/ingestion-note-draft/answer.schema.json"},
+		"ingestion.suggestion.write":     {modelread.Kind, "agent-prompts/ingestion-suggestion-write/answer.schema.json"},
+		"ingestion.memo.split":           {topics.Kind, "agent-prompts/ingestion-memo-split/answer.schema.json"},
+		"ingestion.contents-pages.read":  {contents.Kind, "agent-prompts/ingestion-contents-pages-read/answer.schema.json"},
+		"ingestion.comments.summarize":   {comments.Kind, "agent-prompts/ingestion-comments-summarize/answer.schema.json"},
+		"ingestion.chapters.describe":    {chapterdescriptions.Kind, "agent-prompts/ingestion-chapters-describe/answer.schema.json"},
+		"ingestion.quality-prompt.draft": {promptproposal.Kind, "agent-prompts/ingestion-quality-prompt-draft/answer.schema.json"},
 	} {
 		library, err := os.ReadFile(filepath.Join(dir, c.schema))
 		if err != nil {

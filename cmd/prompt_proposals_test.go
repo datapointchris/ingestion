@@ -142,18 +142,16 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 		t.Fatalf("the worker ran %d prompt-proposal tasks, want the one draft", ran)
 	}
 	starts := stand.starts()
-	i := slices.IndexFunc(starts, func(s dispatchStart) bool {
-		return strings.HasSuffix(s.Schema, "/prompts/prompt-proposal/answer.schema.json")
-	})
-	if i < 0 || starts[i].Model != promptproposal.DefaultModel || starts[i].Effort != promptproposal.DefaultEffort {
-		t.Fatalf("the stand-in started %s, want one draft on %s at %s", jsonOf(starts), promptproposal.DefaultModel, promptproposal.DefaultEffort)
+	i := slices.IndexFunc(starts, func(s dispatchStart) bool { return s.Agent == store.KindPromptProposal })
+	if i < 0 {
+		t.Fatalf("the stand-in started %s, want one dispatch of %s", jsonOf(starts), store.KindPromptProposal)
 	}
 	sent := stand.prompt(starts[i].Key)
 	if strings.Contains(strings.ToLower(sent), "marker") {
-		t.Errorf("the draft's prompt carries a planted word from a title, URL, text, sighting or the gate's free text:\n%s", sent)
+		t.Errorf("the draft's inputs carry a planted word from a title, URL, text, sighting or the gate's free text:\n%s", sent)
 	}
 	if !strings.Contains(sent, "Worth keeping for its depth") || !strings.Contains(sent, themes) {
-		t.Errorf("the draft's prompt quotes neither the person's note nor the gate's prompt:\n%s", sent)
+		t.Errorf("the draft's inputs quote neither the person's note nor the gate's prompt:\n%s", sent)
 	}
 
 	list, raw := proposals()

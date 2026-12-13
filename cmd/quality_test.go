@@ -19,18 +19,25 @@ import (
 	"github.com/datapointchris/goapiauth/authtest"
 	"github.com/datapointchris/goclikit"
 
+	"github.com/datapointchris/ingestion/chapterdescriptions"
+	"github.com/datapointchris/ingestion/comments"
 	"github.com/datapointchris/ingestion/connectors"
+	"github.com/datapointchris/ingestion/contents"
 	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/kindsrefresh"
 	"github.com/datapointchris/ingestion/lens"
 	"github.com/datapointchris/ingestion/modelport"
+	"github.com/datapointchris/ingestion/modelread"
 	"github.com/datapointchris/ingestion/modelstage"
+	"github.com/datapointchris/ingestion/note"
+	"github.com/datapointchris/ingestion/promptproposal"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/scanjudge"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/topics"
 	"github.com/datapointchris/ingestion/worker"
 )
 
@@ -46,14 +53,14 @@ const (
 // Idempotency-Key and answers the same dispatch to the key again. GET
 // /api/v1/dispatches/{id}/ reads it, and GET /api/v1/outside-text-answers/{id}
 // answers its run once it finished. While hold is set, every dispatch waits
-// with hold as its note. Once hold clears, a read finishes it. A dispatch
-// whose schema is the model read's is answered by read, one whose schema is
-// a prompt proposal's draft by draft, one whose schema is the note's by note,
-// one whose schema is the comments stage's by comments, a critique kind's by
-// critique, and any other by answer. GET /api/v1/agents/kinds/{kind}/template
-// answers each template of kinds. A dispatch of one of those kinds sends its
-// inputs, which the stand-in checks against the kind's declared inputs as
-// fleet does, and its answer carries the template's version.
+// with hold as its note. Once hold clears, a read finishes it. GET
+// /api/v1/agents/kinds/{kind}/template answers each template of kinds. A
+// dispatch names one of those kinds and sends its inputs, which the stand-in
+// checks against the kind's declared inputs as fleet does, and its answer
+// carries the template's version. A model read's kind is answered by read, a
+// prompt proposal's draft by draft, a note's draft by note, the comments
+// stage's by comments, a critique's by critique, the scan judge's by judge,
+// and any other by answer. Each answers the JSON of the run's inputs.
 type standInDispatch struct {
 	*httptest.Server
 	mu sync.Mutex
@@ -61,9 +68,10 @@ type standInDispatch struct {
 	hold string
 	// fail is the failure code that the next run to finish ends with.
 	fail string
-	// answer is the structured output of a run on prompt, read that of a
-	// model read's run, draft that of a prompt proposal's draft, note that
-	// of a note's draft, and comments that of a read of a video's comments.
+	// answer is the structured output of a run on prompt, the JSON of its
+	// inputs, read that of a model read's run, draft that of a prompt
+	// proposal's draft, note that of a note's draft, and comments that of a
+	// read of a video's comments.
 	answer   func(prompt string) map[string]any
 	read     func(prompt string) map[string]any
 	draft    func(prompt string) map[string]any
@@ -85,20 +93,21 @@ type standInDispatch struct {
 	reads      int
 }
 
-// standInRun is one dispatch and, once finished, its stored answer.
+// standInRun is one dispatch and, once finished, its stored answer. Its prompt
+// is the JSON of the inputs that it sent.
 type standInRun struct {
-	id, prompt, schema, model, effort string
+	id, prompt, model, effort string
 	// kind and version are the kind that the run dispatched and its
-	// template's version, both empty for a run sent its prompt.
+	// template's version.
 	kind, version string
 	finished      time.Time
 	answer        map[string]any
 }
 
-// dispatchStart is what one new dispatch asked for, and the $id of its
-// schema.
+// dispatchStart is what one new dispatch asked for. Agent is the kind that it
+// named.
 type dispatchStart struct {
-	Key, Agent, Model, Effort, Schema string
+	Key, Agent, Model, Effort string
 }
 
 func newStandInDispatch(t *testing.T, provider *authtest.Provider) *standInDispatch {
@@ -137,28 +146,22 @@ func newStandInDispatch(t *testing.T, provider *authtest.Provider) *standInDispa
 			writeDispatch(w, http.StatusAccepted, d.view(d.dispatches[id]))
 			return
 		}
-		run := &standInRun{id: fmt.Sprintf("dispatch-%d", len(d.dispatches)+1), model: body.Model, effort: body.Effort}
-		schema := ""
-		if template, ok := d.kinds[body.Agent]; ok {
-			if err := kindCopyOf(body.Agent).CheckInputs(body.Inputs); err != nil {
-				writeDispatch(w, http.StatusBadRequest, map[string]string{"error": "Bad Request", "message": err.Error(), "code": "invalid_body"})
-				return
-			}
-			quoted, _ := json.Marshal(body.Inputs)
-			run.prompt, run.kind, run.version = string(quoted), body.Agent, template.PromptVersion
-			run.model, run.effort = cmp.Or(body.Model, d.rowModel, standInRowModel(body.Agent)), cmp.Or(body.Effort, standInRowEffort(body.Agent))
-		} else {
-			prompt, _ := body.Inputs["prompt"].(string)
-			sent, _ := body.Inputs["schema"].(map[string]any)
-			if prompt == "" || sent == nil || strings.HasPrefix(body.Agent, "ingestion.") {
-				writeDispatch(w, http.StatusBadRequest, map[string]string{"error": "Bad Request", "message": "a dispatch names a kind the service holds, or a prompt and schema", "code": "invalid_body"})
-				return
-			}
-			schema, _ = sent["$id"].(string)
-			run.prompt, run.schema = prompt, schema
+		template, ok := d.kinds[body.Agent]
+		if !ok {
+			writeDispatch(w, http.StatusBadRequest, map[string]string{"error": "Bad Request", "message": "a dispatch names a kind the service holds", "code": "invalid_body"})
+			return
+		}
+		if err := kindCopyOf(body.Agent).CheckInputs(body.Inputs); err != nil {
+			writeDispatch(w, http.StatusBadRequest, map[string]string{"error": "Bad Request", "message": err.Error(), "code": "invalid_body"})
+			return
+		}
+		quoted, _ := json.Marshal(body.Inputs)
+		run := &standInRun{
+			id: fmt.Sprintf("dispatch-%d", len(d.dispatches)+1), prompt: string(quoted), kind: body.Agent, version: template.PromptVersion,
+			model: cmp.Or(body.Model, d.rowModel, standInRowModel(body.Agent)), effort: cmp.Or(body.Effort, standInRowEffort(body.Agent)),
 		}
 		d.dispatches[run.id], d.byKey[key] = run, run.id
-		d.started = append(d.started, dispatchStart{Key: key, Agent: body.Agent, Model: body.Model, Effort: body.Effort, Schema: schema})
+		d.started = append(d.started, dispatchStart{Key: key, Agent: body.Agent, Model: body.Model, Effort: body.Effort})
 		d.settle(run)
 		writeDispatch(w, http.StatusAccepted, d.view(run))
 	})
@@ -223,9 +226,7 @@ func (d *standInDispatch) settle(run *standInRun) {
 		"run": "run-" + strings.TrimPrefix(run.id, "dispatch-"), "model": run.model, "effort": run.effort,
 		"tokens": map[string]int{"input": 12, "cache_write": 3400, "cache_read": 0, "output": 180},
 	}
-	if run.version != "" {
-		run.answer["prompt_version"] = run.version
-	}
+	run.answer["prompt_version"] = run.version
 	if d.fail != "" {
 		run.answer["state"], run.answer["failure"], run.answer["failure_detail"] = modelport.Failed, d.fail, "claude exited 1"
 		d.fail = ""
@@ -235,21 +236,21 @@ func (d *standInDispatch) settle(run *standInRun) {
 	switch {
 	case strings.HasPrefix(run.kind, store.KindCritiquePrefix):
 		answer = d.critique
-	case strings.HasSuffix(run.schema, "/prompts/model-read/answer.schema.json"):
+	case strings.HasPrefix(run.kind, store.KindModelReadPrefix):
 		answer = d.read
-	case strings.HasSuffix(run.schema, "/prompts/prompt-proposal/answer.schema.json"):
+	case run.kind == store.KindPromptProposal:
 		answer = d.draft
-	case strings.HasSuffix(run.schema, "/prompts/note/answer.schema.json"):
+	case strings.HasPrefix(run.kind, store.KindNotePrefix):
 		answer = d.note
-	case strings.HasSuffix(run.schema, "/prompts/comments/answer.schema.json"):
+	case run.kind == store.KindComments:
 		answer = d.comments
-	case strings.HasSuffix(run.schema, "/prompts/scan-judge/answer.schema.json"):
+	case run.kind == store.KindScanJudge:
 		answer = d.judge
 	}
 	run.answer["state"], run.answer["structured_output"] = modelport.Succeeded, answer(run.prompt)
 }
 
-// prompt is the prompt of the dispatch that started under key.
+// prompt is the JSON of the inputs of the dispatch that started under key.
 func (d *standInDispatch) prompt(key string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -305,16 +306,46 @@ func (d *standInDispatch) models(t *testing.T) modelConfig {
 	return cfg
 }
 
-// standInKinds are the templates of the quality judge and of each critique
-// definition at the library commit whose versions the store counts as the
-// embedded prompts', each critique definition allowing every heading that
-// its schema lists.
+// standInKinds are the templates of every kind that a model stage dispatches,
+// at the library commits whose versions the store counts as the embedded
+// prompts', each critique definition allowing every heading that its schema
+// lists.
 func standInKinds() map[string]modelport.KindTemplate {
 	kinds := map[string]modelport.KindTemplate{
 		store.KindQualityJudge: {
 			Kind: store.KindQualityJudge, Row: store.KindQualityJudge, Source: "agent-prompts/ingestion-quality-judge/prompt.md",
 			PromptVersion: qualitygate.JudgeBaseline, Inputs: qualitygate.Kind.Inputs, LibraryCommit: "09c93bc",
 		},
+	}
+	for _, k := range []struct {
+		kind, dir, baseline string
+		copy                modelstage.KindCopy
+	}{
+		{store.KindScanJudge, "ingestion-scan-findings-judge", scanjudge.Baseline, scanjudge.Kind},
+		{store.KindTopics, "ingestion-memo-split", topics.Baseline, topics.Kind},
+		{store.KindContents, "ingestion-contents-pages-read", contents.Baseline, contents.Kind},
+		{store.KindComments, "ingestion-comments-summarize", comments.Baseline, comments.Kind},
+		{store.KindChapterDescriptions, "ingestion-chapters-describe", chapterdescriptions.Baseline, chapterdescriptions.Kind},
+		{store.KindPromptProposal, "ingestion-quality-prompt-draft", promptproposal.Baseline, promptproposal.Kind},
+	} {
+		kinds[k.kind] = modelport.KindTemplate{
+			Kind: k.kind, Row: k.kind, Source: "agent-prompts/" + k.dir + "/prompt.md", PromptVersion: k.baseline, Inputs: k.copy.Inputs, LibraryCommit: "1774607",
+		}
+	}
+	for _, l := range []struct {
+		row, dir string
+		kinds    []store.LibraryKind
+		copy     modelstage.KindCopy
+	}{
+		{"ingestion.note.draft", "note-draft-lens-definitions", note.Kinds, note.Kind},
+		{"ingestion.suggestion.write", "suggestion-write-lens-definitions", modelread.Kinds, modelread.Kind},
+	} {
+		for _, k := range l.kinds {
+			kinds[k.Name] = modelport.KindTemplate{
+				Kind: k.Name, Row: l.row, Definition: k.Lens, Source: l.dir + "/" + k.Lens + "/prompt.md", PromptVersion: k.Baseline,
+				Inputs: l.copy.Inputs, LibraryCommit: "1774607",
+			}
+		}
 	}
 	var schema struct {
 		Properties struct {
@@ -342,17 +373,28 @@ func standInKinds() map[string]modelport.KindTemplate {
 
 // kindCopyOf is ingestion's copy of kind's answer schema and inputs.
 func kindCopyOf(kind string) modelstage.KindCopy {
-	if strings.HasPrefix(kind, store.KindCritiquePrefix) {
+	switch {
+	case strings.HasPrefix(kind, store.KindCritiquePrefix):
 		return critique.Kind
+	case strings.HasPrefix(kind, store.KindNotePrefix):
+		return note.Kind
+	case strings.HasPrefix(kind, store.KindModelReadPrefix):
+		return modelread.Kind
 	}
-	return qualitygate.Kind
+	return map[string]modelstage.KindCopy{
+		store.KindQualityJudge: qualitygate.Kind, store.KindScanJudge: scanjudge.Kind, store.KindTopics: topics.Kind, store.KindContents: contents.Kind, store.KindComments: comments.Kind,
+		store.KindChapterDescriptions: chapterdescriptions.Kind, store.KindPromptProposal: promptproposal.Kind,
+	}[kind]
 }
 
 // standInRowModel and standInRowEffort are what the library's row or
 // definition of kind names.
 func standInRowModel(kind string) string {
-	if strings.HasPrefix(kind, store.KindCritiquePrefix) {
+	switch {
+	case strings.HasPrefix(kind, store.KindCritiquePrefix):
 		return "claude-opus-5-5"
+	case slices.Contains([]string{store.KindTopics, store.KindContents, store.KindPromptProposal}, kind):
+		return "sonnet"
 	}
 	return "haiku"
 }
@@ -377,23 +419,27 @@ func (p *pipeline) scanJudge(t *testing.T, models modelConfig) worker.Handler {
 	return p.modelHandler(t, models, scanjudge.Capability)
 }
 
-// judgeEach answers each finding that a scan judge's prompt quotes as subject
+// judgeEach answers each finding that a scan judge's inputs quote as subject
 // matter, except one quoted in an item whose key holds a key of aimed, which
 // it answers as aimed at the reader.
 func judgeEach(aimed map[string]bool) func(prompt string) map[string]any {
 	return func(prompt string) map[string]any {
+		var inputs struct {
+			Key      string `json:"key"`
+			Findings []struct {
+				ID string `json:"id"`
+			} `json:"findings"`
+		}
+		_ = json.Unmarshal([]byte(prompt), &inputs)
 		verdict := store.JudgedSubjectMatter
 		for key := range aimed {
-			if strings.Contains(prompt, " "+key+" · ") {
+			if strings.Contains(inputs.Key, key) {
 				verdict = store.JudgedAimedAtReader
 			}
 		}
 		findings := []map[string]any{}
-		for _, line := range strings.Split(prompt, "\n") {
-			if id, ok := strings.CutPrefix(line, "finding "); ok {
-				id, _, _ = strings.Cut(id, " ")
-				findings = append(findings, map[string]any{"id": id, "verdict": verdict, "reason": "The stand-in judged it."})
-			}
+		for _, f := range inputs.Findings {
+			findings = append(findings, map[string]any{"id": f.ID, "verdict": verdict, "reason": "The stand-in judged it."})
 		}
 		return map[string]any{"findings": findings}
 	}
@@ -410,8 +456,8 @@ func (p *pipeline) modelHandler(t *testing.T, models modelConfig, capability str
 // readers.
 func (p *pipeline) modelHandlerOver(t *testing.T, models modelConfig, contexts lens.Readers, capability string) worker.Handler {
 	t.Helper()
-	handlers := workerHandlers(p.worker, nil, openedSources{}, openModelPort(t.Context(), models, p.provider.URL, quiet), nil, contexts, models, quiet)
-	if slices.Contains([]string{qualitygate.Capability, qualitygate.ArmCapability, critique.Capability}, capability) {
+	handlers := workerHandlers(p.worker, nil, openedSources{}, openModelPort(t.Context(), models, p.provider.URL, quiet), nil, contexts, quiet)
+	if _, dispatchesKinds := store.KindStageOf(capability); dispatchesKinds {
 		p.refreshKinds(t, handlers)
 	}
 	i := slices.IndexFunc(handlers, func(h worker.Handler) bool { return h.Capability() == capability })
@@ -522,9 +568,9 @@ func TestTheQualityGateJudgesEverySaveAfterItsRule(t *testing.T) {
 
 	starts := stand.starts()
 	if len(starts) != 4 || slices.ContainsFunc(starts, func(s dispatchStart) bool {
-		return s.Agent != store.KindQualityJudge || s.Model != "" || s.Effort != ""
+		return s.Agent != store.KindQualityJudge
 	}) {
-		t.Errorf("the stand-in started %s, want 4 dispatches of %s naming no model or effort, one per save", jsonOf(starts), store.KindQualityJudge)
+		t.Errorf("the stand-in started %s, want 4 dispatches of %s, one per save", jsonOf(starts), store.KindQualityJudge)
 	}
 	if d, side, _ := p.decisions(t, "reddit/t3_aa1"); side.DecidedBy != "rule:cooking-subreddits" ||
 		!slices.ContainsFunc(d, func(v server.DecisionView) bool { return v.Gate == store.GateQuality }) {
@@ -593,9 +639,9 @@ func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
 		t.Errorf("connectors list shows %s, want reddit-exports with 1 waiting", out)
 	}
 	if s := stand.starts(); len(s) != 2 || slices.ContainsFunc(s, func(d dispatchStart) bool {
-		return d.Agent != store.KindQualityJudge || d.Model != "" || d.Effort != ""
+		return d.Agent != store.KindQualityJudge
 	}) {
-		t.Errorf("the stand-in started %s, want one dispatch of %s per save, naming no model or effort", jsonOf(s), store.KindQualityJudge)
+		t.Errorf("the stand-in started %s, want one dispatch of %s per save", jsonOf(s), store.KindQualityJudge)
 	}
 
 	// A rule that a later set adds places the held save, which stops waiting

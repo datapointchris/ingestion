@@ -671,7 +671,7 @@ const (
 	spanShown = 120
 	// answerShown bounds the runes of a model read's summary or suggestion
 	// that items show prints. Keep it at or above summary's maxLength in
-	// prompts/model-read/answer.schema.json, so an answer prints whole.
+	// modelread/answer.schema.json, so an answer prints whole.
 	answerShown = 3000
 )
 

@@ -1,7 +1,6 @@
 package comments
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,40 +9,32 @@ import (
 
 	"github.com/datapointchris/ingestion/modelport"
 	"github.com/datapointchris/ingestion/modelstage"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/worker"
 )
 
-const (
-	// DefaultModel and DefaultEffort are what the read's run is asked for
-	// where config names neither. It reads short comments and answers a short
-	// schema, so the smallest model does it.
-	DefaultModel  = "haiku"
-	DefaultEffort = "medium"
-	// clipRunes bounds each comment that the prompt quotes, so the prompt stays
-	// a size that a small model reads whole however many comments ypl answers.
-	clipRunes = 400
-)
+// clipRunes bounds each comment that the template quotes, so the prompt stays
+// a size that a small model reads whole however many comments ypl answers.
+const clipRunes = 400
 
 // NewHandler is the worker handler that reads each task's item's comments
 // through the reader that readers opens for its media type, and asks port
-// what they say under modelstage's dispatch-once protocol. A worker opens it
-// only where it holds a model port and a reader.
-func NewHandler(port modelport.Port, readers Readers, settings modelstage.Settings, log *slog.Logger) worker.Handler {
-	settings.Model, settings.Effort = cmp.Or(settings.Model, DefaultModel), cmp.Or(settings.Effort, DefaultEffort)
+// what they say under modelstage's dispatch-once protocol. The kind's library
+// row names its model and effort. A worker opens it only where it holds a
+// model port and a reader.
+func NewHandler(port modelport.Port, readers Readers, log *slog.Logger) worker.Handler {
 	return modelstage.NewHandler(port, modelstage.Stage{
 		Name: Capability, Producer: Producer,
-		Prompt: func(worker.Task) (prompts.Prompt, error) { return prompts.Comments, nil },
-		Data: func(ctx context.Context, task worker.Task) (any, error) {
-			return quoted(ctx, readers, task)
+		Inputs: func(ctx context.Context, task worker.Task) (map[string]any, error) {
+			data, err := quoted(ctx, readers, task)
+			return data.inputs(), err
 		},
-		Keep: keep,
-	}, settings, log)
+		KeepKind: keep,
+	}, modelstage.Settings{}, log)
 }
 
-// promptData is what the prompt quotes: the item's title and URL, and each
-// comment numbered from 1.
+// promptData is what the kind's template quotes: the item's title and URL,
+// and each comment, which the template numbers from 1.
 type promptData struct {
 	Title, URL string
 	Comments   []quotedThread
@@ -52,9 +43,14 @@ type promptData struct {
 }
 
 type quotedThread struct {
-	N              int
-	Text           string
-	Likes, Replies int64
+	Text    string `json:"text"`
+	Likes   int64  `json:"likes"`
+	Replies int64  `json:"replies"`
+}
+
+// inputs is d as the kind's declared inputs name it.
+func (d promptData) inputs() map[string]any {
+	return map[string]any{"title": d.Title, "url": d.URL, "comments": d.Comments, "clipped": d.Clipped, "clip_runes": d.ClipRunes}
 }
 
 // quoted reads the task's item's comments and quotes them. An item whose
@@ -77,19 +73,19 @@ func quoted(ctx context.Context, readers Readers, task worker.Task) (promptData,
 		return promptData{}, fmt.Errorf("%w: the item holds no comments yet", modelport.ErrRefused)
 	}
 	data := promptData{Title: deref(task.Title), URL: deref(task.URL), ClipRunes: clipRunes}
-	for i, t := range read.Threads {
+	for _, t := range read.Threads {
 		text := []rune(strings.Join(strings.Fields(t.Text), " "))
 		if len(text) > clipRunes {
 			text, data.Clipped = text[:clipRunes], true
 		}
-		data.Comments = append(data.Comments, quotedThread{N: i + 1, Text: string(text), Likes: t.Likes, Replies: t.Replies})
+		data.Comments = append(data.Comments, quotedThread{Text: string(text), Likes: t.Likes, Replies: t.Replies})
 	}
 	return data, nil
 }
 
 // keep checks the answer against its schema, and logs its tone and counts
 // alone, because a model wrote every other field over strangers' text.
-func keep(_ context.Context, _ worker.Task, _ prompts.Prompt, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
+func keep(_ context.Context, _ worker.Task, _ modelstage.Called, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
 	a, err := ReadAnswer(raw)
 	if err != nil {
 		return nil, err

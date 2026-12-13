@@ -1,6 +1,7 @@
 // Package topics is the model stage that splits a memo, the owner's own
-// words, into one item per topic. Its prompt and answer schema are
-// prompts.Topics.
+// words, into one item per topic. It dispatches the fleet library's kind
+// ingestion.memo.split, and Kind holds this build's copy of the kind's answer
+// schema and inputs.
 //
 // The service queues a memo's topics task in the write that ends its scan
 // done, once per memo. A connector's first fill holds every memo after the
@@ -34,7 +35,6 @@ import (
 	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/modelstage"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/scan"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -51,8 +51,8 @@ const (
 // A topic's parse holds its memo's units, so its labels are the memo's spans.
 func init() { extract.RegisterLabelMeaning(Producer, extract.LabelIsSpan) }
 
-// Answer is the model's answer, as prompts/topics/answer.schema.json holds
-// it. ReadAnswer decodes it.
+// Answer is the model's answer, as answer.schema.json holds it. ReadAnswer
+// decodes it.
 type Answer struct {
 	Topics []AnswerTopic `json:"topics"`
 }
@@ -68,7 +68,7 @@ type AnswerTopic struct {
 
 // ReadAnswer checks raw against the answer's schema and decodes it.
 func ReadAnswer(raw json.RawMessage) (Answer, error) {
-	if err := prompts.Topics.Check(raw); err != nil {
+	if err := Kind.Check(raw); err != nil {
 		return Answer{}, err
 	}
 	var a Answer
@@ -140,29 +140,37 @@ func Replayable(st *store.Store) server.Replayable {
 	return server.Replayable{
 		Capability: func(store.Item) (string, bool) { return Capability, true },
 		Queue: func(ctx context.Context, tx *store.Tx, item store.Item) (bool, error) {
+			templates, err := tx.KindTemplates(ctx)
+			if err != nil {
+				return false, err
+			}
 			r, err := tx.Records(ctx, item.Key)
 			if err != nil {
 				return false, err
 			}
 			_, open, err := tx.OpenTask(ctx, item.Key, store.StageTopics)
-			if err != nil || !due(r, open) {
+			if err != nil || !due(templates, r, open) {
 				return false, err
 			}
 			_, err = tx.Enqueue(ctx, store.Task{ItemKey: &item.Key, Stage: store.StageTopics, Capability: Capability})
 			return err == nil, err
 		},
 		Estimate: func(ctx context.Context, items []store.Item) (int, *store.Tokens, error) {
-			return modelstage.Estimate(ctx, st, store.StageTopics, items, due)
+			templates, err := st.KindTemplates(ctx)
+			if err != nil {
+				return 0, nil, err
+			}
+			return modelstage.Estimate(ctx, st, store.StageTopics, items, func(r store.ItemRecords, open bool) bool { return due(templates, r, open) })
 		},
 	}
 }
 
 // due says whether a replay asks the stage of an item: it is a memo whose
 // reading parse is scanned, it has not split, no topics task of it is open,
-// and it holds no done answer of the prompt in force over the parse that the
-// stage quotes. So a memo whose topics task failed, or whose scan queued none,
-// is asked again.
-func due(r store.ItemRecords, open bool) bool {
+// and it holds no done answer of the kind's version in force, as templates
+// holds it, over the parse that the stage quotes. So a memo whose topics task
+// failed, or whose scan queued none, is asked again.
+func due(templates store.KindTemplates, r store.ItemRecords, open bool) bool {
 	if open || !r.Item.SplitsIntoTopics() || !store.ScanCleared(r.Item, r.Outputs) {
 		return false
 	}
@@ -170,7 +178,7 @@ func due(r store.ItemRecords, open bool) bool {
 		return false
 	}
 	return !slices.ContainsFunc(r.Outputs, func(o store.Output) bool {
-		return o.Stage == store.StageTopics && o.Producer == Producer && o.ProducerVersion == prompts.Topics.Version &&
+		return o.Stage == store.StageTopics && o.Producer == Producer && templates.Current(store.KindTopics, o.ProducerVersion) &&
 			o.State == store.OutputDone && store.ReadsQuotedParse(o, r.Outputs)
 	})
 }

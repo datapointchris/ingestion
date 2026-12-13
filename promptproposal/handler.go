@@ -13,23 +13,13 @@ import (
 
 	"github.com/datapointchris/ingestion/modelport"
 	"github.com/datapointchris/ingestion/modelstage"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/worker"
 )
 
-const (
-	// DefaultModel and DefaultEffort are what a draft's run is asked for
-	// where config names neither. A draft weighs a whole prompt against a
-	// week's misses, and runs once a week, so it asks for a stronger model
-	// than a stage that runs once per item.
-	DefaultModel  = "sonnet"
-	DefaultEffort = "medium"
-)
-
-// Answer is a draft, as prompts/prompt-proposal/answer.schema.json holds it.
+// Answer is a draft, as answer.schema.json holds it.
 type Answer struct {
 	Pattern string `json:"pattern"`
 	Change  string `json:"change"`
@@ -44,23 +34,33 @@ type Edit struct {
 }
 
 // NewHandler is the worker handler that drafts each proposal through port
-// under modelstage's dispatch-once protocol.
-func NewHandler(port modelport.Port, settings modelstage.Settings, log *slog.Logger) worker.Handler {
-	settings.Model, settings.Effort = cmp.Or(settings.Model, DefaultModel), cmp.Or(settings.Effort, DefaultEffort)
+// under modelstage's dispatch-once protocol. The kind's library row names its
+// model and effort.
+func NewHandler(port modelport.Port, log *slog.Logger) worker.Handler {
 	return modelstage.NewHandler(port, modelstage.Stage{
 		Name: Capability, Producer: Producer,
-		Prompt: func(worker.Task) (prompts.Prompt, error) { return prompts.PromptProposal, nil },
-		Data:   data,
-		Keep:   keep,
-	}, settings, log)
+		Inputs: func(ctx context.Context, task worker.Task) (map[string]any, error) {
+			d, err := data(ctx, task)
+			return d.inputs(), err
+		},
+		KeepKind: keep,
+	}, modelstage.Settings{}, log)
 }
 
-// promptData is what the prompt-proposal prompt quotes.
+// promptData is what the kind's template quotes.
 type promptData struct {
 	Prompt, PromptVersion, Template string
 	DropFloor, GuessFloor           string
 	Count                           int
 	Window, Misses                  string
+}
+
+// inputs is d as the kind's declared inputs name it.
+func (d promptData) inputs() map[string]any {
+	return map[string]any{
+		"prompt": d.Prompt, "prompt_version": d.PromptVersion, "template": d.Template,
+		"drop_floor": d.DropFloor, "guess_floor": d.GuessFloor, "count": d.Count, "window": d.Window, "misses": d.Misses,
+	}
 }
 
 // proposal is the task's prompt proposal. It holds the text of the prompt
@@ -74,22 +74,22 @@ func proposal(task worker.Task) (*server.LeasedProposal, error) {
 	return p, nil
 }
 
-// data is what the prompt quotes of the task's proposal: the prompt that it
-// changes, and its misses, one JSON object a line.
-func data(_ context.Context, task worker.Task) (any, error) {
+// data is what the kind's template quotes of the task's proposal: the prompt
+// that it changes, and its misses, one JSON object a line.
+func data(_ context.Context, task worker.Task) (promptData, error) {
 	p, err := proposal(task)
 	if err != nil {
-		return nil, err
+		return promptData{}, err
 	}
 	var misses []json.RawMessage
 	if err := json.Unmarshal(p.Misses, &misses); err != nil {
-		return nil, fmt.Errorf("%w: proposal %s's misses: %w", modelport.ErrRefused, deref(task.ProposalID), err)
+		return promptData{}, fmt.Errorf("%w: proposal %s's misses: %w", modelport.ErrRefused, deref(task.ProposalID), err)
 	}
 	lines := make([]string, len(misses))
 	for i, m := range misses {
 		var line bytes.Buffer
 		if err := json.Compact(&line, m); err != nil {
-			return nil, fmt.Errorf("%w: proposal %s's miss %d: %w", modelport.ErrRefused, deref(task.ProposalID), i+1, err)
+			return promptData{}, fmt.Errorf("%w: proposal %s's miss %d: %w", modelport.ErrRefused, deref(task.ProposalID), i+1, err)
 		}
 		lines[i] = line.String()
 	}
@@ -108,8 +108,8 @@ func data(_ context.Context, task worker.Task) (any, error) {
 // in the prompt that it changes with no two overlapping, and each miss it
 // answers is one of the proposal's. Applying its edits then gives the
 // proposed prompt.
-func keep(_ context.Context, task worker.Task, prompt prompts.Prompt, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
-	if err := prompt.Check(raw); err != nil {
+func keep(_ context.Context, task worker.Task, _ modelstage.Called, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
+	if err := Kind.Check(raw); err != nil {
 		return nil, err
 	}
 	var a Answer

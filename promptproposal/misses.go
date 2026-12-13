@@ -38,7 +38,6 @@ import (
 	"github.com/datapointchris/ingestion/accuracy"
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/gatetrust"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -270,10 +269,11 @@ func Draft(ctx context.Context, st *store.Store, through time.Time) (store.Promp
 			return nil
 		}
 		source := judge.Source
+		draft, _ := templates.Of(store.KindPromptProposal)
 		p := store.PromptProposal{
 			Prompt: store.StageQuality, PromptVersion: store.CanonicalVersion(store.KindQualityJudge, judge.PromptVersion), PromptText: *judge.SourceText, PromptSource: &source,
 			LabeledThrough: end, MissCount: len(found), Misses: misses, Zone: store.Owner,
-			StageRun: store.StageRun{Producer: Producer, ProducerVersion: prompts.PromptProposal.Version},
+			StageRun: store.StageRun{Producer: Producer, ProducerVersion: draft.PromptVersion},
 		}
 		if after != "" {
 			p.LabeledAfter = &after

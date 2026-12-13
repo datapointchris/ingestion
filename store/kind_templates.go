@@ -11,11 +11,20 @@ import (
 	"time"
 )
 
-// The fleet kinds that ingestion's model stages dispatch. The quality judge runs as its own row.
-// A critique runs as one of the row's definitions, named by its last segment.
+// The fleet kinds that ingestion's model stages dispatch. A stage that dispatches one kind runs
+// as its own row. A critique, a note's draft and a model read each run as one of their row's
+// definitions, named by the kind's last segment: the critique's category, or the lens.
 const (
-	KindQualityJudge   = "ingestion.quality.judge"
-	KindCritiquePrefix = "ingestion.item.critique."
+	KindQualityJudge        = "ingestion.quality.judge"
+	KindCritiquePrefix      = "ingestion.item.critique."
+	KindScanJudge           = "ingestion.scan-findings.judge"
+	KindNotePrefix          = "ingestion.note.draft."
+	KindModelReadPrefix     = "ingestion.suggestion.write."
+	KindTopics              = "ingestion.memo.split"
+	KindContents            = "ingestion.contents-pages.read"
+	KindComments            = "ingestion.comments.summarize"
+	KindChapterDescriptions = "ingestion.chapters.describe"
+	KindPromptProposal      = "ingestion.quality-prompt.draft"
 )
 
 // StageKindsRefresh reads each kind's template from the model port, so the store holds the
@@ -43,9 +52,10 @@ type KindStage struct {
 // LibraryKind is one kind that a stage may dispatch. Embedded and Baseline are the stage's
 // version before the library held its prompt and the library's first version of the kind's
 // template, which every reader keyed on a version counts as one version. Both are empty for a
-// kind that replaced no embedded prompt.
+// kind that replaced no embedded prompt. Lens names the lens that the kind reads an item under,
+// and is empty for a kind that reads under none.
 type LibraryKind struct {
-	Name, Embedded, Baseline string
+	Name, Embedded, Baseline, Lens string
 }
 
 // kindStages is each stage that dispatches library kinds, as its package registers it.
@@ -64,6 +74,38 @@ func RegisterKindStage(stage string, k KindStage) {
 func KindStageOf(stage string) (KindStage, bool) {
 	k, ok := kindStages[stage]
 	return k, ok
+}
+
+// LensKind is the kind that stage dispatches to read an item under lens, and false where the
+// stage registers no kind of that lens.
+func LensKind(stage, lens string) (LibraryKind, bool) {
+	i := slices.IndexFunc(kindStages[stage].Kinds, func(k LibraryKind) bool { return k.Lens != "" && k.Lens == lens })
+	if i < 0 {
+		return LibraryKind{}, false
+	}
+	return kindStages[stage].Kinds[i], true
+}
+
+// Lenses names each lens that stage registers a kind of, sorted.
+func Lenses(stage string) []string {
+	var lenses []string
+	for _, k := range kindStages[stage].Kinds {
+		if k.Lens != "" {
+			lenses = append(lenses, k.Lens)
+		}
+	}
+	slices.Sort(lenses)
+	return lenses
+}
+
+// ReadLens is the lens of the item's newest read decision, which the note's draft and the model
+// read take, and "" where it names none.
+func (r ItemRecords) ReadLens() string {
+	read, ok := r.NewestDecision(GateRead)
+	if !ok || read.Lens == nil {
+		return ""
+	}
+	return *read.Lens
 }
 
 // RegisteredKinds is each kind that a registered stage may dispatch, sorted, each once.

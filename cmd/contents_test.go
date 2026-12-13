@@ -94,8 +94,16 @@ func TestABookWithNoOutlineTakesItsSectionsFromItsPrintedContents(t *testing.T) 
 	stand := newStandInDispatch(t, p.provider)
 	calls := 0
 	stand.answer = func(prompt string) map[string]any {
-		if !strings.Contains(prompt, "[PDF page 3]\nContents") || strings.Contains(prompt, "[PDF page 4]") {
-			t.Errorf("the prompt quotes more or less than the contents page:\n%s", prompt)
+		var inputs struct {
+			ContentsPages bool `json:"contents_pages"`
+			QuotedPages   []struct {
+				Page int    `json:"page"`
+				Text string `json:"text"`
+			} `json:"quoted_pages"`
+		}
+		if err := json.Unmarshal([]byte(prompt), &inputs); err != nil || !inputs.ContentsPages || len(inputs.QuotedPages) != 1 ||
+			inputs.QuotedPages[0].Page != 3 || !strings.HasPrefix(inputs.QuotedPages[0].Text, "Contents") {
+			t.Errorf("the kind's inputs quote more or less than the contents page:\n%s", prompt)
 		}
 		entry := func(title string, page any, level int) map[string]any {
 			return map[string]any{"title": title, "page": page, "level": level}
@@ -111,15 +119,13 @@ func TestABookWithNoOutlineTakesItsSectionsFromItsPrintedContents(t *testing.T) 
 			entry("3 End", "30", 2), entry("Index", "52", 1),
 		}}
 	}
-	models := stand.models(t)
-	models.Contents = stageModel{Model: "opus", Effort: "high"}
-	reader := p.modelHandler(t, models, contents.Capability)
+	reader := p.modelHandler(t, stand.models(t), contents.Capability)
 	p.run(t, reader)
 	p.advance(time.Minute)
 	p.run(t, reader)
 	starts := stand.starts()
-	if len(starts) != 1 || starts[0].Model != "opus" || starts[0].Effort != "high" || !strings.HasSuffix(starts[0].Schema, "/prompts/contents/answer.schema.json") {
-		t.Fatalf("the reader started %+v, want one contents call to the config's opus at high", starts)
+	if len(starts) != 1 || starts[0].Agent != store.KindContents {
+		t.Fatalf("the reader started %+v, want one dispatch of %s", starts, store.KindContents)
 	}
 
 	var shown server.ConnectorView

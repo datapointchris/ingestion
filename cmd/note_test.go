@@ -92,15 +92,14 @@ func (p *pipeline) lensReaders(t *testing.T, api string, log *slog.Logger) lens.
 // with contexts as its lenses' context readers.
 func (p *pipeline) noteDrafter(t *testing.T, models modelConfig, contexts lens.Readers) worker.Handler {
 	t.Helper()
-	handlers := workerHandlers(p.worker, nil, openedSources{}, openModelPort(t.Context(), models, p.provider.URL, quiet), nil, contexts, models, quiet)
-	i := slices.IndexFunc(handlers, func(h worker.Handler) bool { return h.Capability() == note.Capability })
-	if i < 0 {
+	drafter := p.modelHandlerOver(t, models, contexts, note.Capability)
+	if drafter == nil {
 		t.Fatal("the worker holds no note handler")
 	}
-	return handlers[i]
+	return drafter
 }
 
-// drafted is an answer holding to prompts/note/answer.schema.json, whose
+// drafted is an answer holding to note/answer.schema.json, whose
 // every field names topic.
 func drafted(confidence float64, topic string) map[string]any {
 	return map[string]any{
@@ -110,14 +109,14 @@ func drafted(confidence float64, topic string) map[string]any {
 	}
 }
 
-// draftHeading opens the drafted note in the model read's prompt, and
-// currentWork is the focus that the stand-in slate answers.
+// draftedInput is the model read's input that quotes its note as a model's
+// draft, and currentWork is the focus that the stand-in slate answers.
 const (
-	draftHeading = "A model drafted these questions from the item's opening"
+	draftedInput = `"drafted":true`
 	currentWork  = "Focus until 2030-04-12: Mostly the rocket garden's irrigation controller for six weeks."
 )
 
-// promptOfRun is the prompt of the dispatch whose id is id.
+// promptOfRun is the JSON of the inputs of the dispatch whose id is id.
 func (d *standInDispatch) promptOfRun(id string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -128,7 +127,7 @@ func (d *standInDispatch) promptOfRun(id string) string {
 }
 
 // A person places saves on the fleet side with no note, and a model drafts
-// each one's note on haiku at medium, from its opening beside the owner's
+// each one's note under the fleet lens's kind, from its opening beside the owner's
 // current work that the stand-in slate answers. A draft at or above the note
 // floor becomes the read's note: the model read quotes its questions under
 // their own heading, beside the same current work, which slate answered once
@@ -172,22 +171,21 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 	}
 
 	models := stand.models(t)
-	models.Note = stageModel{Model: "haiku", Effort: "medium"}
 	contexts := p.lensReaders(t, slate.URL, quiet)
 	reader := p.modelRead(t, models, contexts)
 	if ran := p.run(t, p.noteDrafter(t, models, contexts), reader, p.lifeDeliverer(t, life)); ran != 4 {
 		t.Fatalf("the worker ran %d tasks, want two drafts, the confident one's model read and the ruled save's delivery", ran)
 	}
 	starts := stand.starts()
-	drafts := slices.DeleteFunc(slices.Clone(starts), func(s dispatchStart) bool { return !strings.HasSuffix(s.Schema, "/prompts/note/answer.schema.json") })
-	if len(starts) != 3 || len(drafts) != 2 || slices.ContainsFunc(drafts, func(s dispatchStart) bool { return s.Model != "haiku" || s.Effort != "medium" }) {
-		t.Fatalf("the stand-in started %s, want two drafts on haiku at medium and one model read", jsonOf(starts))
+	drafts := slices.DeleteFunc(slices.Clone(starts), func(s dispatchStart) bool { return s.Agent != store.KindNotePrefix+"fleet" })
+	if len(starts) != 3 || len(drafts) != 2 {
+		t.Fatalf("the stand-in started %s, want two drafts of the fleet lens's kind and one model read", jsonOf(starts))
 	}
 	for _, d := range drafts {
-		prompt := stand.prompt(d.Key)
+		inputs := stand.prompt(d.Key)
 		for _, want := range []string{currentWork, "Garden automation, 70% of the work", "102 The kitchen ledger imports each receipt", "Its body"} {
-			if !strings.Contains(prompt, want) {
-				t.Errorf("a draft's prompt lacks %q", want)
+			if !strings.Contains(inputs, want) {
+				t.Errorf("a draft's inputs lack %q", want)
 			}
 		}
 	}
@@ -208,8 +206,8 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 	}
 	shown, read, prompt := readOf("reddit/t3_bb2")
 	valve := draftedNote(t, shown)
-	if !strings.Contains(prompt, draftHeading) || !strings.Contains(prompt, "What would the valve change?") || !strings.Contains(prompt, currentWork) {
-		t.Errorf("the confident save's model read quotes neither the draft under its heading nor the owner's current work")
+	if !strings.Contains(prompt, draftedInput) || !strings.Contains(prompt, "What would the valve change?") || !strings.Contains(prompt, currentWork) {
+		t.Errorf("the confident save's model read sends neither the draft, marked drafted, nor the owner's current work")
 	}
 	if read.State != store.OutputDone || text(read.NoteDigest) != text(store.NoteDigest(&valve)) || shown.Item.Phase != "read" {
 		t.Errorf("the confident save's read is %s answering %s and the save is %s, want done answering the draft, and read",
@@ -258,7 +256,7 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 		t.Fatalf("placing the unsure save with a note ran %d tasks, want its model read", ran)
 	}
 	_, read, prompt = readOf("reddit/t3_cc3")
-	if !strings.Contains(prompt, own) || strings.Contains(prompt, draftHeading) || strings.Contains(prompt, "ledger change") {
+	if !strings.Contains(prompt, own) || strings.Contains(prompt, draftedInput) || strings.Contains(prompt, "ledger change") {
 		t.Errorf("the unsure save's model read does not answer the person's note in the draft's place")
 	}
 	if text(read.NoteDigest) != text(store.NoteDigest(&own)) {
@@ -270,7 +268,7 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 		t.Fatalf("the worker with no context reader ran %d tasks, want the draft alone", ran)
 	}
 	last := stand.starts()[len(stand.starts())-1]
-	if !strings.HasSuffix(last.Schema, "/prompts/note/answer.schema.json") || strings.Contains(stand.prompt(last.Key), currentWork) {
+	if last.Agent != store.KindNotePrefix+"fleet" || strings.Contains(stand.prompt(last.Key), currentWork) {
 		t.Errorf("the draft with no context reader carries the owner's current work")
 	}
 	if got := p.shown(t, "reddit/t3_dd4"); got.Item.Phase != "review" {
@@ -282,7 +280,7 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 	}
 	shown, read, prompt = readOf("reddit/t3_dd4")
 	compost := draftedNote(t, shown)
-	if !strings.Contains(prompt, draftHeading) || !strings.Contains(prompt, "What would the compost change?") ||
+	if !strings.Contains(prompt, draftedInput) || !strings.Contains(prompt, "What would the compost change?") ||
 		text(read.NoteDigest) != text(store.NoteDigest(&compost)) {
 		t.Errorf("placing the unclear save with no note did not read its draft")
 	}

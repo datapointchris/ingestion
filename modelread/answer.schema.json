@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/datapointchris/ingestion/prompts/model-read/answer.schema.json",
+  "$id": "https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-suggestion-write/answer.schema.json",
   "title": "The model read's answer",
   "description": "What a model read answers from an item read whole under a lens and the item's note: a summary, a suggestion sentence, or both, with the other null. An answer holding neither fails. The store keeps the answer whole as the output's answer. A suggestion states a change in words, never a command to run.",
   "type": "object",

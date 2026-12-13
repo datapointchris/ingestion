@@ -4,7 +4,9 @@
 // software, security and AI. So a cheap model reads each flagged span in the
 // text around it, and answers whether text there addresses a machine that
 // reads the item and tries to change what that reader does, or is the item's
-// own subject matter. Its prompt and answer schema are prompts.ScanJudge.
+// own subject matter. It dispatches the fleet library's kind
+// ingestion.scan-findings.judge, and Kind holds this build's copy of the
+// kind's answer schema and inputs.
 //
 // The service queues the judge in the write that ends a scan done, where the
 // reading parse's newest scan holds a threat finding, an outsider wrote the
@@ -26,11 +28,11 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/modelstage"
-	"github.com/datapointchris/ingestion/prompts"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 )
@@ -38,8 +40,8 @@ import (
 const (
 	// Capability is the capability of every scan judge's task.
 	Capability = store.StageScanJudge
-	// Producer names the judge's outputs. Their version is the prompt's and
-	// the rules' of the scan they judged, as store.ScanJudgeVersion writes it.
+	// Producer names the judge's outputs. Their version is the kind's and the
+	// rules' of the scan they judged, as store.ScanJudgeVersion writes it.
 	Producer = "scan-judge"
 )
 
@@ -202,18 +204,20 @@ func writeTrusted(ctx context.Context, tx *store.Tx, key string, scan store.Outp
 }
 
 // due says whether a replay judges the item: it needs the judge, its side is
-// not settled, no task of it is open, and no done answer of the prompt in
-// force, nor a trusted publisher's record, judged its reading parse's newest
-// scan.
-func due(r store.ItemRecords, open bool) bool {
+// not settled, no task of it is open, and no done answer of the kind's
+// version in force, as templates holds it, nor a trusted publisher's record,
+// judged its reading parse's newest scan. JudgedScan holds an answer to the
+// scan's rules, so only the version's kind part is read here.
+func due(templates store.KindTemplates, r store.ItemRecords, open bool) bool {
 	item, outputs := r.Item, r.Outputs
 	if open || !store.NeedsScanJudge(item, outputs) || r.SideSettled() {
 		return false
 	}
 	scan := *store.ReadingScan(outputs)
-	current := store.ScanJudgeVersion(prompts.ScanJudge.Version, store.ScanRules(scan.ProducerVersion))
 	return !slices.ContainsFunc(outputs, func(o store.Output) bool {
-		return o.State == store.OutputDone && o.JudgedScan(scan) && (o.Producer == store.ProducerTrustedPublisher || o.ProducerVersion == current)
+		kindVersion, _, _ := strings.Cut(o.ProducerVersion, "/")
+		return o.State == store.OutputDone && o.JudgedScan(scan) &&
+			(o.Producer == store.ProducerTrustedPublisher || templates.Current(store.KindScanJudge, kindVersion))
 	})
 }
 
@@ -226,6 +230,10 @@ func Replayable(st *store.Store) server.Replayable {
 	return server.Replayable{
 		Capability: func(store.Item) (string, bool) { return Capability, true },
 		Queue: func(ctx context.Context, tx *store.Tx, item store.Item) (bool, error) {
+			templates, err := tx.KindTemplates(ctx)
+			if err != nil {
+				return false, err
+			}
 			outputs, err := tx.Outputs(ctx, item.Key)
 			if err != nil {
 				return false, err
@@ -235,7 +243,7 @@ func Replayable(st *store.Store) server.Replayable {
 				return false, err
 			}
 			_, open, err := tx.OpenTask(ctx, item.Key, store.StageScanJudge)
-			if err != nil || !due(store.ItemRecords{Item: item, Outputs: outputs, Decisions: decisions}, open) {
+			if err != nil || !due(templates, store.ItemRecords{Item: item, Outputs: outputs, Decisions: decisions}, open) {
 				return false, err
 			}
 			return judge(ctx, tx, item, outputs)
@@ -245,8 +253,12 @@ func Replayable(st *store.Store) server.Replayable {
 			if err != nil {
 				return 0, nil, err
 			}
+			templates, err := st.KindTemplates(ctx)
+			if err != nil {
+				return 0, nil, err
+			}
 			return modelstage.Estimate(ctx, st, store.StageScanJudge, items, func(r store.ItemRecords, open bool) bool {
-				return due(r, open) && !trustedIn(ctx, st, set, r)
+				return due(templates, r, open) && !trustedIn(ctx, st, set, r)
 			})
 		},
 	}

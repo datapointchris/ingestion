@@ -2128,6 +2128,10 @@
             "type": "string",
             "description": "Basis is how the stage picked the kind among its kinds, such as the\ncritique's judge, low-quality or none-named, and absent where the stage\ndispatches one kind."
           },
+          "lens": {
+            "type": "string",
+            "description": "Lens is the lens that the kind reads its item under, as a note's draft\nand a model read do, and absent for a kind that reads under none."
+          },
           "prompt_version": {
             "type": "string"
           },

@@ -1,0 +1,10 @@
+{
+  "prompt": "string",
+  "prompt_version": "string",
+  "template": "string",
+  "drop_floor": "string",
+  "guess_floor": "string",
+  "count": "int",
+  "window": "string",
+  "misses": "string"
+}
