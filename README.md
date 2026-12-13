@@ -1780,12 +1780,6 @@ take, with 422 `critique_not_taken` and a message naming why.
 - **The critique reads the item whole.** It reads the reading parse up to a bound. When the
   worker cuts the text, the answer's `read` gives the characters shown and the total. The card
   then names both. The fleet lens's context rides beside it, as for the note.
-- **A critique connects an item only to the record that holds the item's subject.** The owner's
-  book catalog holds every subject. The learning plan and the fleet lens's context hold software,
-  data and AI agents alone. So an essay on ethics connects to the books on ethics, and never to
-  the fleet's work by analogy.
-- **Each section that judges a claim states the claim first.** The owner decides from the
-  critique without opening the item.
 - **The owner's own words and whole books take none.** A PDF of `sections.WholeFilePages` pages
   or more takes no critique.
 - **One prompt holds six categories, and the model picks one.** They are `technical`,
@@ -1797,9 +1791,8 @@ take, with 422 `critique_not_taken` and a message naming why.
   category does not name.
 - **It runs on `[model.critique]`.** The model defaults to `claude-opus-5-5`, and the effort to
   `high`. Its `agent` names the fleet agent that the queue adapter dispatches it under, and
-  defaults to the queue's. That agent may hold read-only commands, such as those of the owner's
-  book catalog and learning plan. Where it holds neither, each connection section says which
-  record went unread.
+  defaults to the queue's. That agent may hold read-only commands, such as the owner's learning
+  plan.
 - **The review list carries how each item's critique stands**, and null where the item takes
   none: `unasked` where nobody asked, `writing`, `unclaimed`, `done` with the answer, or `failed`.
 - **A replay writes a critique of each item in review that holds none of the prompt in force.**
