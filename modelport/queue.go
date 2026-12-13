@@ -74,6 +74,32 @@ type dispatch struct {
 	Held     string    `json:"held"`
 	Refused  string    `json:"refused"`
 	Dropped  []string  `json:"dropped"`
+	// Summary is what the dispatch came to. Each run's report error says why
+	// that run ended without an answer, such as when the cluster refused its
+	// launch.
+	Summary string `json:"summary"`
+	Runs    []struct {
+		Report *struct {
+			Error string `json:"error"`
+		} `json:"report"`
+	} `json:"runs"`
+}
+
+// reasons are why d ended with no answer, as the service names them.
+func (d dispatch) reasons() []string {
+	reasons := append([]string{}, d.Dropped...)
+	if d.Refused != "" {
+		reasons = append(reasons, d.Refused)
+	}
+	for _, r := range d.Runs {
+		if r.Report != nil && r.Report.Error != "" {
+			reasons = append(reasons, r.Report.Error)
+		}
+	}
+	if len(reasons) == 0 && d.Summary != "" {
+		reasons = append(reasons, d.Summary)
+	}
+	return reasons
 }
 
 // storedAnswer is the part of the service's stored answer that a caller reads.
@@ -152,12 +178,8 @@ func (q queue) progress(ctx context.Context, d dispatch) (Progress, error) {
 	err := q.call(ctx, http.MethodGet, "/api/v1/outside-text-answers/"+url.PathEscape(d.ID), "", nil, &a)
 	var status *StatusError
 	if errors.As(err, &status) && status.Status == http.StatusNotFound {
-		reasons := append([]string{}, d.Dropped...)
-		if d.Refused != "" {
-			reasons = append(reasons, d.Refused)
-		}
 		detail := "the dispatch ended with no run and named no reason"
-		if len(reasons) > 0 {
+		if reasons := d.reasons(); len(reasons) > 0 {
 			detail = strings.Join(reasons, "; ")
 		}
 		p.Answer = &Answer{State: Failed, Failure: NotRun, Detail: detail}
