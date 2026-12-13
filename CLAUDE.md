@@ -12,8 +12,9 @@ this repo, because they name one person's sources.
 ## Layout
 
 `main.go` calls `cmd.Execute`. `cmd/` is the cobra command package. `root.go` builds the root
-command, and each other file there is one command that adds itself to `rootCmd` from its own
-`init`.
+command. Each command's file adds the command to its parent from its own `init`. The parent is
+`rootCmd`, or a group such as `itemsCmd` for `mark.go` and `gatesCmd` for `routing_rules.go`.
+`config.go` reads the config file, and `help_wrap.go` wraps help text. Neither holds a command.
 
 Every other package sits flat beside `main.go`, one per stage, with no `internal/` or `pkg/`. Four
 kinds of package nest one level down:
