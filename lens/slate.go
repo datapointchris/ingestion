@@ -2,8 +2,11 @@ package lens
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/datapointchris/gofleetresources"
@@ -44,13 +47,9 @@ func (r slateReader) Read(ctx context.Context) (Context, error) {
 	if focus.JSON200 == nil {
 		return Context{}, unread("GET /api/v1/focus", focus.HTTPResponse, focus.Body)
 	}
-	active := "active"
-	initiatives, err := r.client.InitiativesReadManyWithResponse(ctx, &slateclient.InitiativesReadManyParams{Status: &active}, askForResources)
+	initiatives, err := r.activeInitiatives(ctx)
 	if err != nil {
-		return Context{}, fmt.Errorf("GET /api/v1/initiatives?status=active: %w", err)
-	}
-	if initiatives.ApplicationVndFleetResourceJSON200 == nil {
-		return Context{}, unread("GET /api/v1/initiatives?status=active", initiatives.HTTPResponse, initiatives.Body)
+		return Context{}, err
 	}
 	var c Context
 	if f := focus.JSON200.Focus; f != nil {
@@ -59,7 +58,7 @@ func (r slateReader) Read(ctx context.Context) (Context, error) {
 			c.Focus.Shares = append(c.Focus.Shares, Share{Pursuit: s.Pursuit.Name, Share: s.Share})
 		}
 	}
-	for _, i := range initiatives.ApplicationVndFleetResourceJSON200.Items {
+	for _, i := range initiatives {
 		number := i.Metadata.Identifiers.SlateRecord
 		if number == nil {
 			return Context{}, fmt.Errorf("slate's resource %s carries no slate-record identifier", i.Name)
@@ -71,6 +70,66 @@ func (r slateReader) Read(ctx context.Context) (Context, error) {
 		c.Initiatives = append(c.Initiatives, in)
 	}
 	return c, nil
+}
+
+const activeInitiativesRoute = "GET /api/v1/initiatives?status=active"
+
+// slateWalks is how many times a read of every page starts again after slate answers 410.
+const slateWalks = 3
+
+var (
+	errPageMoved = errors.New("the rows before a page moved since its token was written")
+	nextLink     = regexp.MustCompile(`<([^>]*)>\s*;\s*rel="?next"?`)
+)
+
+// activeInitiatives reads every page of slate's active initiatives. slate answers 410 where the
+// rows before a page moved, and the read then starts again from the first page.
+func (r slateReader) activeInitiatives(ctx context.Context) ([]slateclient.InitiativeListedResource, error) {
+	var err error
+	for range slateWalks {
+		var items []slateclient.InitiativeListedResource
+		if items, err = r.walkActiveInitiatives(ctx); !errors.Is(err, errPageMoved) {
+			return items, err
+		}
+	}
+	return nil, err
+}
+
+func (r slateReader) walkActiveInitiatives(ctx context.Context) ([]slateclient.InitiativeListedResource, error) {
+	active := "active"
+	params := slateclient.InitiativesReadManyParams{Status: &active}
+	var items []slateclient.InitiativeListedResource
+	for {
+		page, err := r.client.InitiativesReadManyWithResponse(ctx, &params, askForResources)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", activeInitiativesRoute, err)
+		}
+		if page.StatusCode() == http.StatusGone {
+			return nil, fmt.Errorf("%w: %w", errPageMoved, unread(activeInitiativesRoute, page.HTTPResponse, page.Body))
+		}
+		if page.ApplicationVndFleetResourceJSON200 == nil {
+			return nil, unread(activeInitiativesRoute, page.HTTPResponse, page.Body)
+		}
+		items = append(items, page.ApplicationVndFleetResourceJSON200.Items...)
+		token, err := nextPageToken(page.HTTPResponse.Header.Get("Link"))
+		if err != nil || token == "" {
+			return items, err
+		}
+		params.PageToken = &token
+	}
+}
+
+// nextPageToken is the page_token in a Link header's rel="next", and empty where it names none.
+func nextPageToken(link string) (string, error) {
+	match := nextLink.FindStringSubmatch(link)
+	if match == nil {
+		return "", nil
+	}
+	next, err := url.Parse(match[1])
+	if err != nil {
+		return "", fmt.Errorf("%s linked a next page that is no URL, %q: %w", activeInitiativesRoute, match[1], err)
+	}
+	return next.Query().Get("page_token"), nil
 }
 
 func askForResources(_ context.Context, req *http.Request) error {

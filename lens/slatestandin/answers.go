@@ -43,12 +43,17 @@ func (Answers) FocusReadStanding(context.Context, slateclient.FocusReadStandingR
 }
 
 func (Answers) InitiativesReadMany(context.Context, slateclient.InitiativesReadManyRequestObject) (slateclient.InitiativesReadManyResponseObject, error) {
-	return slateclient.InitiativesReadMany200ApplicationVndFleetResourcePlusJSONResponse{Items: []slateclient.InitiativeListedResource{
+	items := []slateclient.InitiativeListedResource{
 		initiative(101, "The irrigation controller waters each bed by its soil reading",
 			"Each bed's valve opens on its own moisture sensor rather than a timer.", garden),
 		initiative(102, "The kitchen ledger imports each receipt",
 			"A photographed receipt lands as one ledger row per line item.", ledger),
-	}}, nil
+	}
+	total := len(items)
+	return slateclient.InitiativesReadMany200ApplicationVndFleetResourcePlusJSONResponse{
+		Body:    slateclient.InitiativeResourceList{Items: items},
+		Headers: slateclient.InitiativesReadMany200ResponseHeaders{XTotalCount: &total},
+	}, nil
 }
 
 func initiative(number int, title, summary string, pursuit slateclient.PursuitSummary) slateclient.InitiativeListedResource {
