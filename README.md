@@ -58,18 +58,9 @@ Every model stage dispatches a kind whose template, model and effort the fleet l
 ingestion keeps each kind's answer type, and a byte copy of its answer schema and declared inputs
 beside the stage's code.
 
-| Stage | Kind |
-| --- | --- |
-| scan judge | `ingestion.scan-findings.judge` |
-| topics | `ingestion.memo.split` |
-| contents | `ingestion.contents-pages.read` |
-| quality gate | `ingestion.quality.judge` |
-| note | `ingestion.note.draft.<lens>`, for the read decision's lens |
-| model read | `ingestion.suggestion.write.<lens>`, for the read decision's lens |
-| critique | `ingestion.item.critique.<category>`, for the category that `qualitygate.CategoryOf` picks |
-| comments | `ingestion.comments.summarize` |
-| chapter descriptions | `ingestion.chapters.describe` |
-| prompt proposal | `ingestion.quality-prompt.draft` |
+Each stage's kind is a `Kind*` constant in `store/kind_templates.go`. A note's draft and a model
+read take one kind per lens, and the critique takes one per category. `ingestion worker run` logs
+every registered kind as it starts.
 
 The `claude-cli` adapter renders the template from the `library_dir` checkout with the library's
 own `render-prompt`. The `queue` adapter sends the kind and the item's inputs, and the dispatch
@@ -1749,7 +1740,7 @@ stands, and null where no source of the build reads its comments:
 
 - **A worker with a model port and a source that reads comments claims it.** ypl is that source.
   The worker reads the top comments that ypl answers, clipping each one. It sends them to the
-  library's kind `ingestion.comments.summarize`, whose row names haiku at medium.
+  library's kind `ingestion.comments.summarize`, whose library row names its model and effort.
 - **The answer holds to `comments/answer.schema.json`.** It gives a summary, up to four
   points of praise and four of criticism, and a tone of `positive`, `mixed`, `negative` or `none`.
 - **The answer is outsider text.** A model wrote it over strangers' comments, so the store keeps

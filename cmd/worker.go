@@ -407,8 +407,7 @@ var workerRunCmd = &cobra.Command{
 		sourcesHelp() +
 		"\n" +
 		"It runs each model stage through the adapter that the [model] table names.\n" +
-		"The quality gate and the critique dispatch the fleet library's kinds\n" +
-		store.KindQualityJudge + " and " + store.KindCritiquePrefix + "<category>, whose row or\n" +
+		"Every model stage dispatches a kind from the fleet library, whose row or\n" +
 		"definition names the model and effort. An arm's task asks for the model\n" +
 		"that its replay named:\n" +
 		"\n" +
@@ -428,8 +427,6 @@ var workerRunCmd = &cobra.Command{
 		"  library_dir        the fleet library's checkout, whose render-prompt\n" +
 		"                     renders each kind and reads its version (default\n" +
 		"                     ~/" + modelport.DefaultLibraryDir + ")\n" +
-		"  Each model stage asks its run for the model and effort that its kind's\n" +
-		"  library row names.\n" +
 		"\n" +
 		"The [model.queue] client needs the scopes\n" +
 		strings.Join(modelport.QueueScopes, " ") + ".\n" +

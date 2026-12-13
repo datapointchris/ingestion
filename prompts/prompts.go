@@ -1,7 +1,5 @@
-// Package prompts holds the prompt that modelstage's Prompt, Data and Keep
-// path renders in ingestion and dispatches with its answer schema. Every
-// model stage dispatches a fleet library kind instead, whose template and
-// schema the library holds, so no stage builds a Prompt.
+// Package prompts holds the Prompt type that modelstage's Prompt, Data and
+// Keep path renders in ingestion and dispatches with its answer schema.
 package prompts
 
 import (

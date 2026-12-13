@@ -97,8 +97,7 @@ type promptData struct {
 }
 
 // inputs is d as the kind's declared inputs name it. The note and the context
-// are each left out where empty, so the template says the item carries no
-// note, or that no record of the owner's work was found.
+// are each left out where empty, because the row declares both optional.
 func (d promptData) inputs() map[string]any {
 	in := map[string]any{
 		"title": d.Title, "url": d.URL, "media_type": d.MediaType, "text": d.Text,
