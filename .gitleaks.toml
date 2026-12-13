@@ -1,0 +1,12 @@
+# gitleaks reads this beside its default rules. Each file named here holds test
+# data shaped like a secret, and none holds a real one. Each is named exactly,
+# so a new file beside it is still scanned.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test data shaped like secrets"
+paths = [
+  '''^cmd/freshrss_source_test\.go$''',
+  '''^server/tasks_test\.go$''',
+]
