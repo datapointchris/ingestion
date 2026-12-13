@@ -18,8 +18,9 @@ type KindTemplate struct {
 	// itself.
 	Row        string `json:"row"`
 	Definition string `json:"definition"`
-	// Source is the template's path in the library, and SourceText its text,
-	// where the service answers it.
+	// Source is the template's path in the library. SourceText is that
+	// file's bytes at LibraryCommit, unexpanded, where the service answers
+	// them.
 	Source     string `json:"source"`
 	SourceText string `json:"source_text"`
 	// PromptVersion is the version that each answer of the kind carries while

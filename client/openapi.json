@@ -3492,10 +3492,11 @@
           },
           "source": {
             "type": "string",
-            "description": "Source is the template's path in the library, and SourceText its text,\nwhere the daemon answered it."
+            "description": "Source is the template's path in the library."
           },
           "source_text": {
-            "type": "string"
+            "type": "string",
+            "description": "SourceText is the bytes of that file at the library's commit,\nunexpanded, where the daemon answered them. A drafted change to the\nprompt applies its edits to this text."
           },
           "prompt_version": {
             "type": "string"

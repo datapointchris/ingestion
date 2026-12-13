@@ -455,6 +455,7 @@ func judged(verdict string, sure float64, side string, sideSure float64) map[str
 		"genre": "exploratory", "domains": []string{"software"}, "themes": []string{"a theme"}, "quality": 7,
 		"idea": "The " + verdict + " idea in one line.", "verdict": verdict, "verdict_confidence": sure,
 		"reason": "The opening decided " + verdict + ".", "side": side, "side_confidence": sideSure, "fit": nil,
+		"category": "technical",
 	}
 }
 

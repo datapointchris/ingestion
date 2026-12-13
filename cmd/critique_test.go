@@ -113,7 +113,7 @@ func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 	starts := slices.DeleteFunc(stand.starts(), func(s dispatchStart) bool {
 		return !strings.HasPrefix(s.Agent, store.KindCritiquePrefix)
 	})
-	if want := store.KindCritiquePrefix + qualitygate.CategoryInformational; len(starts) != 1 || starts[0].Agent != want || starts[0].Model != "" || starts[0].Effort != "" {
+	if want := store.KindCritiquePrefix + "technical"; len(starts) != 1 || starts[0].Agent != want || starts[0].Model != "" || starts[0].Effort != "" {
 		t.Fatalf("the critique started %s, want one run of %s naming no model or effort", jsonOf(starts), want)
 	}
 	if !strings.Contains(stand.prompt(starts[0].Key), currentWork) {

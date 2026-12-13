@@ -100,8 +100,8 @@ type KindTemplate struct {
 	// definition that the kind's last segment names, nil for a row that runs as itself.
 	InventoryRow string  `json:"inventory_row"`
 	Definition   *string `json:"definition"`
-	// Source is the template's path in the library, which a change to the prompt edits, and
-	// SourceText its text, where the port answered it.
+	// Source is the template's path in the library, which a change to the prompt edits.
+	// SourceText is that file's bytes at LibraryCommit, unexpanded, where the port answered them.
 	Source     string  `json:"source"`
 	SourceText *string `json:"source_text"`
 	// PromptVersion is the version that each answer of the kind carries while the library holds

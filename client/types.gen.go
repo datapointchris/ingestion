@@ -1084,9 +1084,12 @@ type ReportKindTemplate struct {
 	Row      string    `json:"row"`
 	Sections *[]string `json:"sections,omitempty"`
 
-	// Source Source is the template's path in the library, and SourceText its text,
-	// where the daemon answered it.
-	Source     string  `json:"source"`
+	// Source Source is the template's path in the library.
+	Source string `json:"source"`
+
+	// SourceText SourceText is the bytes of that file at the library's commit,
+	// unexpanded, where the daemon answered them. A drafted change to the
+	// prompt applies its edits to this text.
 	SourceText *string `json:"source_text,omitempty"`
 }
 

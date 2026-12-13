@@ -71,8 +71,9 @@ const (
 // Answer is the model's answer, as Kind's schema holds it. ReadAnswer reads
 // one that arrives, and DecodeAnswer one that is stored.
 type Answer struct {
-	// Category is the critique definition that the judge reads the item as,
-	// and empty where the answer names none. CategoryOf reads it.
+	// Category is the critique definition that a full read of the item would
+	// run. The schema requires it, and an answer kept under an earlier schema
+	// holds none. CategoryOf reads it.
 	Category          string   `json:"category,omitempty"`
 	Genre             string   `json:"genre"`
 	Domains           []string `json:"domains"`

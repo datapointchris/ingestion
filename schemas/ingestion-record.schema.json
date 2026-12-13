@@ -684,7 +684,7 @@
         "inventory_row": {"description": "The fleet library's inventory row that the kind runs under.", "type": "string"},
         "definition": {"description": "The definition that the kind's last segment names under a row that covers the kinds under it, and null for a row that runs as itself.", "type": ["string", "null"]},
         "source": {"description": "The template's path in the fleet library, which a change to the prompt edits.", "type": "string"},
-        "source_text": {"description": "The template's text, where the daemon answered it, and null otherwise. A prompt proposal quotes it.", "type": ["string", "null"]},
+        "source_text": {"description": "The template file's bytes at library_commit, unexpanded, where the daemon answered them, and null otherwise. A prompt proposal quotes it, and its draft's edits apply to it.", "type": ["string", "null"]},
         "prompt_version": {"description": "The version that each answer of the kind carries while the library holds this template: sha256: over the expanded template.", "type": "string"},
         "relabel": {"description": "The number in the template's frontmatter that moves when stored answers should be redone, and null where it declares none.", "type": ["string", "null"]},
         "inputs": {"description": "Each input that the row declares, mapped to its type: string, bool or int, ending in ? where a caller may leave it out, or fleet where the library fills it.", "type": "object", "additionalProperties": {"type": "string"}},

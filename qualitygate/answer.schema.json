@@ -16,7 +16,8 @@
     "reason",
     "side",
     "side_confidence",
-    "fit"
+    "fit",
+    "category"
   ],
   "properties": {
     "genre": {

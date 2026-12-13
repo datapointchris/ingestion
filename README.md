@@ -1237,8 +1237,9 @@ between two marker lines that carry a code derived from the task's id.
   byte for byte. It gives a genre, one or two domains, up to four themes, a quality estimate from
   1 to 10 and a one-line idea. It ends with a verdict of `pass`, `drop` or `unsure`, one sentence
   of `reason` on the verdict, and a side of `personal`, `fleet` or `unsure`, each with its
-  confidence. It may name the critique definition that reads the item as its `category`. An
-  answer that breaks the schema fails the task rather than being patched.
+  confidence. Its `category` names the critique definition that a full read of the item would
+  run, from the list that the library fills into the prompt. An answer that breaks the schema
+  fails the task rather than being patched.
 - **The gate answers a fit to the owner's current work where it reads one.** A worker whose
   `[lens.fleet.context]` table opens quotes that context in the prompt, and the answer's `fit`
   runs from 0 to 10. With no context read, `fit` is null. The review tab sorts by it.

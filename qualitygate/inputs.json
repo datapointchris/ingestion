@@ -7,5 +7,6 @@
   "shown": "int",
   "total": "int",
   "context": "string?",
-  "nonce": "fleet"
+  "nonce": "fleet",
+  "categories": "fleet"
 }
