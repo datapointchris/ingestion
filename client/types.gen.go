@@ -476,7 +476,12 @@ type ItemAnswer struct {
 	// store.NewestDone picks it and the review route serves it, and null where
 	// the gate gave none.
 	QualityAnswer any `json:"quality_answer"`
-	SchemaVersion int `json:"schema_version"`
+
+	// ScanCleared ScanCleared says whether every reader of the item's text may read it, as
+	// store.ScanCleared answers. Its reading parse holds a done scan, and the
+	// scan judge cleared that scan where the item needed it.
+	ScanCleared   bool `json:"scan_cleared"`
+	SchemaVersion int  `json:"schema_version"`
 
 	// Sections Sections are the item's sections, each producer version's in order.
 	Sections  *[]SectionView  `json:"sections"`

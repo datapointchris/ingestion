@@ -54,7 +54,8 @@ func (h threatFound) Run(ctx context.Context, task worker.Task) worker.Result {
 // queues the judge, and runs once the judge clears the save. A save that the judge
 // finds aimed at its reader waits in review as aimed-at-reader, beside each
 // held passage, and takes no quality task. A person's ask for its critique is
-// refused, naming the judge. A save that
+// refused, naming the judge. Each item's answer says whether its scan is
+// cleared, as a reader's admission reads it. A save that
 // only a trusted publisher sighted takes the trusted-publisher record with no
 // model call, and its quality task queues in the scan's own write.
 func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T) {
@@ -97,10 +98,21 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 		if err != nil || json.Unmarshal([]byte(out), &shown) != nil {
 			t.Fatalf("items show %s printed %q, %v", key, out, err)
 		}
-		if shown.Item.Phase != store.PhaseWaiting || text(shown.Item.WaitingAt) != store.StageScanJudge || tasks(key, store.StageQuality) != 0 {
-			t.Errorf("%s is %s at %s with %d quality tasks, want it waiting at the scan judge with none", key, shown.Item.Phase,
-				text(shown.Item.WaitingAt), tasks(key, store.StageQuality))
+		if shown.Item.Phase != store.PhaseWaiting || text(shown.Item.WaitingAt) != store.StageScanJudge || tasks(key, store.StageQuality) != 0 || shown.ScanCleared {
+			t.Errorf("%s is %s at %s with %d quality tasks, cleared %v, want it waiting uncleared at the scan judge with none", key, shown.Item.Phase,
+				text(shown.Item.WaitingAt), tasks(key, store.StageQuality), shown.ScanCleared)
 		}
+	}
+	cleared := func(key string) bool {
+		var shown server.ItemAnswer
+		out, err := runCLI(t, "items", "show", key, "--json", "--config", p.config)
+		if err != nil || json.Unmarshal([]byte(out), &shown) != nil {
+			t.Fatalf("items show %s printed %q, %v", key, out, err)
+		}
+		return shown.ScanCleared
+	}
+	if !cleared(trusted) {
+		t.Error("items show reads the trusted save uncleared, want it cleared by its trusted-publisher record")
 	}
 	if n := p.count(t, `SELECT count(*) FROM outputs WHERE item_key = ? AND stage = ? AND producer = ? AND state = ?`,
 		trusted, store.StageScanJudge, store.ProducerTrustedPublisher, store.OutputDone); n != 1 ||
@@ -146,6 +158,9 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 	}
 	if p.phase(t, aimed) != store.PhaseReview || tasks(aimed, store.StageQuality) != 0 {
 		t.Errorf("the save aimed at its reader is %s with %d quality tasks, want it in review with none", p.phase(t, aimed), tasks(aimed, store.StageQuality))
+	}
+	if !cleared(plain) || cleared(aimed) {
+		t.Errorf("items show reads the judged saves cleared %v and %v, want the subject-matter save cleared and the aimed one held", cleared(plain), cleared(aimed))
 	}
 	if _, err := reviewService(tuiOptions{config: p.config}).Critique(t.Context(), aimed); err == nil ||
 		!strings.Contains(err.Error(), "scan judge has not cleared") || tasks(aimed, store.StageCritique) != 0 {

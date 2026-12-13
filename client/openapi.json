@@ -1561,6 +1561,10 @@
             ],
             "description": "Progress is the parse's and the scan's progress, as\nstore.ItemRecords.Progress reads it from their tasks and outputs."
           },
+          "scan_cleared": {
+            "type": "boolean",
+            "description": "ScanCleared says whether every reader of the item's text may read it, as\nstore.ScanCleared answers. Its reading parse holds a done scan, and the\nscan judge cleared that scan where the item needed it."
+          },
           "suggestion": {
             "anyOf": [
               {
@@ -1601,6 +1605,7 @@
           "undelivered",
           "waiting",
           "progress",
+          "scan_cleared",
           "suggestion",
           "quality_answer",
           "model_read"

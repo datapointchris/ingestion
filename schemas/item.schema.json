@@ -5,7 +5,7 @@
   "description": "What GET /api/v1/items/{key} answers and `ingestion items show --json` prints: the item, each home its file lives at, each sighting, each stage's output, each gate decision, each delivery, its latest suggestion, and the quality gate's and the model read's current answers.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "item", "homes", "sightings", "outputs", "decisions", "deliveries", "progress"],
+  "required": ["schema_version", "item", "homes", "sightings", "outputs", "decisions", "deliveries", "progress", "scan_cleared"],
   "properties": {
     "schema_version": {"const": 2},
     "item": {
@@ -212,6 +212,7 @@
         }
       }
     },
+    "scan_cleared": {"description": "Whether every reader of the item's text may read it. Its reading parse holds a done scan, and the scan judge cleared that scan where the item needed it.", "type": "boolean"},
     "waiting": {
       "description": "Why the item waits at a model stage, and null where it waits at none.",
       "anyOf": [

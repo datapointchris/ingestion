@@ -129,6 +129,10 @@ type ItemAnswer struct {
 	// Progress is the parse's and the scan's progress, as
 	// store.ItemRecords.Progress reads it from their tasks and outputs.
 	Progress []store.StageProgress `json:"progress"`
+	// ScanCleared says whether every reader of the item's text may read it, as
+	// store.ScanCleared answers. Its reading parse holds a done scan, and the
+	// scan judge cleared that scan where the item needed it.
+	ScanCleared bool `json:"scan_cleared"`
 	// Suggestion is the item's latest suggestion, and null where no model
 	// read holds a sentence.
 	Suggestion *SuggestionView `json:"suggestion"`
@@ -713,7 +717,7 @@ func itemAnswer(rec store.ItemRecords) ItemAnswer {
 			ParentKey: it.ParentKey, FlowID: it.FlowID, Phase: rec.Phase(), WaitingAt: optional(rec.WaitingAt()), CreatedTS: it.CreatedTS,
 		},
 		Homes: []HomeView{}, Sightings: []SightingView{}, Outputs: []OutputView{}, Decisions: []DecisionView{}, Deliveries: []DeliveryView{},
-		Sections: []SectionView{}, Progress: rec.Progress(),
+		Sections: []SectionView{}, Progress: rec.Progress(), ScanCleared: store.ScanCleared(rec.Item, rec.Outputs),
 	}
 	if rec.Blob != nil {
 		a.Item.SizeBytes, a.Item.MD5 = &rec.Blob.SizeBytes, &rec.Blob.MD5
