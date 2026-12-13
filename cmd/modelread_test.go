@@ -77,8 +77,8 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 		t.Fatalf("the worker ran %d tasks, want the fleet save's model read and the other's delivery", ran)
 	}
 	starts := stand.starts()
-	if len(starts) != 1 || starts[0].Agent != store.KindModelReadPrefix+"fleet" || starts[0].Model != "" || starts[0].Effort != "" {
-		t.Fatalf("the stand-in started %s, want one dispatch of the fleet lens's kind naming no model or effort", jsonOf(starts))
+	if len(starts) != 1 || starts[0].Agent != store.KindModelReadPrefix+"fleet" {
+		t.Fatalf("the stand-in started %s, want one dispatch of the fleet lens's kind", jsonOf(starts))
 	}
 	if inputs := stand.prompt(starts[0].Key); !strings.Contains(inputs, note) || !strings.Contains(inputs, "Its body") {
 		t.Errorf("the model read's inputs hold neither the note nor the save's text")

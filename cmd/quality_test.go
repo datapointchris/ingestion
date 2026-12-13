@@ -568,9 +568,9 @@ func TestTheQualityGateJudgesEverySaveAfterItsRule(t *testing.T) {
 
 	starts := stand.starts()
 	if len(starts) != 4 || slices.ContainsFunc(starts, func(s dispatchStart) bool {
-		return s.Agent != store.KindQualityJudge || s.Model != "" || s.Effort != ""
+		return s.Agent != store.KindQualityJudge
 	}) {
-		t.Errorf("the stand-in started %s, want 4 dispatches of %s naming no model or effort, one per save", jsonOf(starts), store.KindQualityJudge)
+		t.Errorf("the stand-in started %s, want 4 dispatches of %s, one per save", jsonOf(starts), store.KindQualityJudge)
 	}
 	if d, side, _ := p.decisions(t, "reddit/t3_aa1"); side.DecidedBy != "rule:cooking-subreddits" ||
 		!slices.ContainsFunc(d, func(v server.DecisionView) bool { return v.Gate == store.GateQuality }) {
@@ -639,9 +639,9 @@ func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
 		t.Errorf("connectors list shows %s, want reddit-exports with 1 waiting", out)
 	}
 	if s := stand.starts(); len(s) != 2 || slices.ContainsFunc(s, func(d dispatchStart) bool {
-		return d.Agent != store.KindQualityJudge || d.Model != "" || d.Effort != ""
+		return d.Agent != store.KindQualityJudge
 	}) {
-		t.Errorf("the stand-in started %s, want one dispatch of %s per save, naming no model or effort", jsonOf(s), store.KindQualityJudge)
+		t.Errorf("the stand-in started %s, want one dispatch of %s per save", jsonOf(s), store.KindQualityJudge)
 	}
 
 	// A rule that a later set adds places the held save, which stops waiting

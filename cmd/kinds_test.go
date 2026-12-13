@@ -250,6 +250,9 @@ func TestANewVersionOfOneLensKindMakesOnlyThatLensReadsDue(t *testing.T) {
 		if text(o.Lens) != c.lens || text(o.LensVersion) != version || o.ProducerVersion != version {
 			t.Errorf("%s's %s is at %s under lens %s %s, want %s under %s %s", c.key, c.stage, o.ProducerVersion, text(o.Lens), text(o.LensVersion), version, c.lens, version)
 		}
+		if want := standInRowModel(c.kind); text(o.AnsweredModel) != want {
+			t.Errorf("%s's %s was answered by %q, want %q, the model that its kind's library row names", c.key, c.stage, text(o.AnsweredModel), want)
+		}
 	}
 	due := func(key string) int {
 		t.Helper()

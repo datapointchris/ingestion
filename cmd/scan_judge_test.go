@@ -136,8 +136,8 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 			judged = append(judged, s)
 		}
 	}
-	if len(judged) != 2 || judged[0].Model != "" || judged[0].Effort != "" {
-		t.Errorf("the judge dispatched %+v, want two dispatches of %s naming no model or effort", judged, store.KindScanJudge)
+	if len(judged) != 2 {
+		t.Errorf("the judge dispatched %+v, want two dispatches of %s", judged, store.KindScanJudge)
 	}
 	p.advance(scanjudge.ReaderWait)
 	p.run(t, p.qualityGate(t, models))

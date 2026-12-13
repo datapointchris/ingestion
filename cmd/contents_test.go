@@ -124,8 +124,8 @@ func TestABookWithNoOutlineTakesItsSectionsFromItsPrintedContents(t *testing.T) 
 	p.advance(time.Minute)
 	p.run(t, reader)
 	starts := stand.starts()
-	if len(starts) != 1 || starts[0].Agent != store.KindContents || starts[0].Model != "" || starts[0].Effort != "" {
-		t.Fatalf("the reader started %+v, want one dispatch of %s naming no model or effort, so its library row names them", starts, store.KindContents)
+	if len(starts) != 1 || starts[0].Agent != store.KindContents {
+		t.Fatalf("the reader started %+v, want one dispatch of %s", starts, store.KindContents)
 	}
 
 	var shown server.ConnectorView

@@ -178,8 +178,8 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 	}
 	starts := stand.starts()
 	drafts := slices.DeleteFunc(slices.Clone(starts), func(s dispatchStart) bool { return s.Agent != store.KindNotePrefix+"fleet" })
-	if len(starts) != 3 || len(drafts) != 2 || slices.ContainsFunc(drafts, func(s dispatchStart) bool { return s.Model != "" || s.Effort != "" }) {
-		t.Fatalf("the stand-in started %s, want two drafts of the fleet lens's kind naming no model or effort, and one model read", jsonOf(starts))
+	if len(starts) != 3 || len(drafts) != 2 {
+		t.Fatalf("the stand-in started %s, want two drafts of the fleet lens's kind and one model read", jsonOf(starts))
 	}
 	for _, d := range drafts {
 		inputs := stand.prompt(d.Key)

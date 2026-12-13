@@ -737,8 +737,8 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 		t.Fatalf("the worker ran %d chapter descriptions, want the book's one", ran)
 	}
 	starts := dispatch.starts()
-	if len(starts) != 1 || starts[0].Agent != store.KindChapterDescriptions || starts[0].Model != "" {
-		t.Fatalf("the stage started %+v, want one dispatch of %s naming no model", starts, store.KindChapterDescriptions)
+	if len(starts) != 1 || starts[0].Agent != store.KindChapterDescriptions {
+		t.Fatalf("the stage started %+v, want one dispatch of %s", starts, store.KindChapterDescriptions)
 	}
 	var inputs struct {
 		Chapters []chapterdescriptions.QuotedChapter `json:"chapters"`

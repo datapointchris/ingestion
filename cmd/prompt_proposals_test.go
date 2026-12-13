@@ -143,8 +143,8 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 	}
 	starts := stand.starts()
 	i := slices.IndexFunc(starts, func(s dispatchStart) bool { return s.Agent == store.KindPromptProposal })
-	if i < 0 || starts[i].Model != "" || starts[i].Effort != "" {
-		t.Fatalf("the stand-in started %s, want one dispatch of %s naming no model or effort", jsonOf(starts), store.KindPromptProposal)
+	if i < 0 {
+		t.Fatalf("the stand-in started %s, want one dispatch of %s", jsonOf(starts), store.KindPromptProposal)
 	}
 	sent := stand.prompt(starts[i].Key)
 	if strings.Contains(strings.ToLower(sent), "marker") {

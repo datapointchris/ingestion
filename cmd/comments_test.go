@@ -121,8 +121,8 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 	p.run(t, read)
 	p.run(t, read)
 	started := commentRuns()
-	if len(started) != 1 || started[0].Model != "" || len(stand.commentReads) != 2 {
-		t.Fatalf("the read started %+v after %d reads of ypl's comments, want one run naming no model after two reads", started, len(stand.commentReads))
+	if len(started) != 1 || len(stand.commentReads) != 2 {
+		t.Fatalf("the read started %+v after %d reads of ypl's comments, want one run after two reads", started, len(stand.commentReads))
 	}
 	if inputs := dispatch.prompt(started[0].Key); !strings.Contains(inputs, "The audio drops out at ten minutes.") || !strings.Contains(inputs, "Test video with comments") {
 		t.Errorf("the kind's inputs carry neither the video's title nor its comments:\n%s", inputs)
