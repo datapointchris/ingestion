@@ -43,8 +43,8 @@ func NewHandler(port modelport.Port, log *slog.Logger) worker.Handler {
 			d, err := data(ctx, task)
 			return d.inputs(), err
 		},
-		KeepKind: keep,
-	}, modelstage.Settings{}, log)
+		Keep: keep,
+	}, log)
 }
 
 // promptData is what the kind's template quotes.

@@ -29,8 +29,8 @@ func NewHandler(port modelport.Port, readers Readers, log *slog.Logger) worker.H
 			data, err := quoted(ctx, readers, task)
 			return data.inputs(), err
 		},
-		KeepKind: keep,
-	}, modelstage.Settings{}, log)
+		Keep: keep,
+	}, log)
 }
 
 // promptData is what the kind's template quotes: the item's title and URL,

@@ -78,8 +78,8 @@ func NewHandler(port modelport.Port, client *worker.Client, contexts lens.Reader
 			data, err := opening(ctx, client, contexts, task, log)
 			return data.inputs(), err
 		},
-		KeepKind: keep,
-	}, modelstage.Settings{}, log)
+		Keep: keep,
+	}, log)
 }
 
 // promptData is what the kind's template quotes of the item, and the lens's

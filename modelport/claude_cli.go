@@ -92,8 +92,8 @@ func (claudeCLI) Adapter() string { return AdapterClaudeCLI }
 // on stdin. It loads no settings, holds no tool and answers no permission
 // prompt, so argv states all the session can do. It keeps no session on disk,
 // because the prompt quotes outsider text and nothing reads the session back.
-// schema is r's schema less its $schema and $id, because --json-schema
-// refuses a draft 2020-12 $schema.
+// schema is the kind's answer schema less its $schema and $id, because
+// --json-schema refuses a draft 2020-12 $schema.
 func ClaudeArgs(r Request, schema string) []string {
 	args := []string{
 		"-p",
@@ -270,32 +270,30 @@ func (r *resultFrame) tokens() *store.Tokens {
 	return &t
 }
 
-// Start runs r through claude and answers the finished run. A call naming a
-// kind first renders the kind's template from the library, and its answer
-// carries the render's version and sections. A run that gave no answer the
-// schema holds is a failed answer, and an error is a run that could not
-// start. A call that the account's usage limit refused is a *LimitError,
-// read before the exit status, because a refused call is no fault of the run
-// and may exit 0 or 1.
+// Start renders the template of the kind that r names from the library, runs
+// it through claude, and answers the finished run, carrying the render's
+// version and sections. A run that gave no answer the schema holds is a
+// failed answer, and an error is a run that could not start. A call that the
+// account's usage limit refused is a *LimitError, read before the exit
+// status, because a refused call is no fault of the run and may exit 0 or 1.
 func (c claudeCLI) Start(ctx context.Context, r Request) (Progress, error) {
-	var call libraryCall
-	if r.Kind != "" {
-		var err error
-		if call, err = renderLibraryKind(ctx, c.library, r.Kind, r.Inputs, r.CallID); err != nil {
-			return Progress{}, err
-		}
-		r.Prompt, r.Schema = call.text, call.schema
-		r.Model, r.Effort = cmp.Or(r.Model, call.model), cmp.Or(r.Effort, call.effort)
+	if r.Kind == "" {
+		return Progress{}, refused("the %s stage's call names no kind", r.Stage)
 	}
-	schema, err := toolSchema(r.Schema)
+	call, err := renderLibraryKind(ctx, c.library, r.Kind, r.Inputs, r.CallID)
 	if err != nil {
-		return Progress{}, refused("the %s stage's %v", r.Stage, err)
+		return Progress{}, err
+	}
+	r.Model, r.Effort = cmp.Or(r.Model, call.model), cmp.Or(r.Effort, call.effort)
+	schema, err := toolSchema(call.schema)
+	if err != nil {
+		return Progress{}, refused("the answer schema of %s: %v", r.Kind, err)
 	}
 	runCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	var got frames
 	stderr, runErr := isolatedprocess.Run(runCtx, isolatedprocess.Command{
-		Path: c.path, Args: ClaudeArgs(r, schema), Stdin: strings.NewReader(r.Prompt),
+		Path: c.path, Args: ClaudeArgs(r, schema), Stdin: strings.NewReader(call.text),
 		Stdout: got.read, Inherit: append([]string{"PATH"}, claudeLogin...),
 		Env: []string{"CLAUDE_CODE_ENABLE_TELEMETRY=0"},
 	})

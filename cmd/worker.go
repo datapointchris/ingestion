@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -260,8 +259,8 @@ func openModelPort(ctx context.Context, cfg modelConfig, issuer string, log *slo
 		return nil
 	case modelport.AdapterQueue:
 		var client *http.Client
-		if client, err = serviceHTTPClient(ctx, cfg.Queue.serviceClient, modelSecretEnv, issuer, modelport.QueueScopes); err == nil {
-			port = modelport.NewQueue(cfg.Queue.API, cmp.Or(cfg.Queue.Agent, modelport.DefaultAgent), client)
+		if client, err = serviceHTTPClient(ctx, cfg.Queue, modelSecretEnv, issuer, modelport.QueueScopes); err == nil {
+			port = modelport.NewQueue(cfg.Queue.API, client)
 		}
 	case modelport.AdapterClaudeCLI:
 		port, err = modelport.NewClaudeCLI(cfg.ClaudeCLI.Command, cfg.ClaudeCLI.LibraryDir)
@@ -416,8 +415,7 @@ var workerRunCmd = &cobra.Command{
 		"                     model stage's task, and the item waits there\n" +
 		"  [model.queue]      an HTTP dispatch service\n" +
 		"  api                its address\n" +
-		"  agent              the kind of run it starts (default " + modelport.DefaultAgent + ")\n" +
-		"  client_id          the service client it dispatches as, whose secret is in\n" +
+		"  client_id         the service client it dispatches as, whose secret is in\n" +
 		"                     " + modelSecretEnv + "\n" +
 		"  token_command      in place of client_id, a command that prints its token\n" +
 		"  issuer             the OIDC provider that signs its tokens (default the\n" +

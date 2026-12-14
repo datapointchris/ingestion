@@ -28,7 +28,7 @@ func NewHandler(port modelport.Port, client *worker.Client, log *slog.Logger) wo
 			}
 			return map[string]any{"segments": Quote(parse.Units)}, nil
 		},
-		KeepKind: func(ctx context.Context, task worker.Task, _ modelstage.Called, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
+		Keep: func(ctx context.Context, task worker.Task, _ modelstage.Called, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
 			answer, err := ReadAnswer(raw)
 			if err != nil {
 				return nil, err
@@ -42,7 +42,7 @@ func NewHandler(port modelport.Port, client *worker.Client, log *slog.Logger) wo
 			}
 			return []any{"topics", len(answer.Topics), "units", len(parse.Units)}, nil
 		},
-	}, modelstage.Settings{}, log)
+	}, log)
 }
 
 // Segment is one unit of a memo's parse, as the kind's template quotes it:

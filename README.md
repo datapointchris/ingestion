@@ -78,8 +78,8 @@ the dispatch service under `queue`, and from the `library_dir` checkout under `c
 - **Under `queue`, a task waits until the store holds its kind's version.** The wait spends no
   attempt. Past `modelstage.KindWaitCeiling`, the task fails, naming the kind.
 
-The `queue` adapter posts each call to a dispatch service as one run of an agent with no tools,
-and reads the run's answer once it ends:
+The `queue` adapter posts each call to a dispatch service as one run of the kind that the call
+names. It reads the run's answer once the run ends:
 
 ```toml
 [model]
@@ -87,7 +87,6 @@ adapter = "queue"
 
 [model.queue]
 api = "https://dispatch.example.com"
-agent = "outside-text"           # the kind of run the service starts
 client_id = "dispatch-svc-ingestion"
 # token_command = ["my-token-helper", "dispatch"]  # in place of client_id
 # issuer = "..."  # the OIDC provider that signs the service's tokens, if not the file's

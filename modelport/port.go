@@ -1,11 +1,12 @@
 // Package modelport is the one port that carries every model call. A stage
-// hands it a prompt, the JSON Schema that holds the answer and the prompt's
-// version, and reads back the structured answer.
+// hands it a library kind, the kind's inputs and its version, and reads back
+// the structured answer.
 //
 // Two adapters carry a call. queue posts it to an HTTP dispatch service and
 // follows the dispatch until its run answers, so the call waits on that
-// service's queue and budget. claude-cli runs claude -p on this host, with no
-// tools, none of the host's settings and no permission prompts. The port
+// service's queue and budget. claude-cli renders the kind from the library
+// checkout, then runs claude -p on this host, with no tools, none of the
+// host's settings and no permission prompts. The port
 // refuses with neither named, so a model stage never reaches a model some
 // other way. This is the ports and adapters pattern: the stage depends on the
 // port, and config chooses the adapter.
@@ -58,23 +59,15 @@ type Request struct {
 	// Replaces is the dispatch whose run failed, where this call sends it
 	// again, so the retry is a dispatch of its own.
 	Replaces string
-	Prompt   string
-	// Schema holds the answer, a JSON Schema whose root is an object.
-	Schema json.RawMessage
 	// Model and Effort are what the run is asked to run on. Empty leaves
-	// each to the adapter's own default.
+	// each to the kind's row or definition.
 	Model  string
 	Effort string
-	// Agent is the dispatch service's agent that runs the call, such as one
-	// that holds read-only commands. Empty leaves it to the adapter's own.
-	// The claude-cli adapter runs no agent and ignores it.
-	Agent string
 	// Kind names the fleet kind whose library template the call renders,
 	// such as ingestion.item.critique.philosophical, and Inputs the values
-	// that the template reads. A call naming a kind carries no Prompt or
-	// Schema, because the library holds both. Its PromptVersion is the
-	// version that the store held for the kind when the stage read it, and
-	// empty where it held none.
+	// that the template reads. The library holds the kind's prompt and its
+	// answer's schema. PromptVersion is the version that the store held for
+	// the kind when the stage read it, and empty where it held none.
 	Kind   string
 	Inputs map[string]any
 	// Lens names the lens that the call reads under, where it reads under
@@ -86,8 +79,8 @@ type Request struct {
 }
 
 // IdempotencyKey names r across every retry, by its subject, stage, prompt
-// version, the note it answers, the parse it quotes, the agent or kind it
-// names, the lens it reads under and the failed dispatch it replaces. A
+// version, the note it answers, the parse it quotes, the kind it names, the
+// lens it reads under and the failed dispatch it replaces. A
 // dispatch service may match a key only while its dispatch runs, so once a
 // run ends, the dispatch id that the stage stored is what keeps it from
 // paying for a second.
@@ -98,9 +91,6 @@ func (r Request) IdempotencyKey() string {
 	}
 	if r.Parse != "" {
 		named += "\x00parse\x00" + r.Parse
-	}
-	if r.Agent != "" {
-		named += "\x00agent\x00" + r.Agent
 	}
 	if r.Kind != "" {
 		named += "\x00kind\x00" + r.Kind
@@ -141,7 +131,7 @@ type Answer struct {
 	Tokens *store.Tokens
 	// PromptVersion is the version of the kind's template that the run
 	// rendered, and Sections the headings that its definition allows, in
-	// order. Each is empty for a call that sent its own prompt.
+	// order.
 	PromptVersion string
 	Sections      []string
 }
