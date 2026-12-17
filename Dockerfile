@@ -63,10 +63,13 @@ LABEL org.opencontainers.image.source="https://github.com/datapointchris/ingesti
       org.opencontainers.image.description="ingestion: lands each item from an outside source once, and delivers it to the one place it belongs" \
       org.opencontainers.image.licenses="MIT AND AGPL-3.0-or-later"
 
+# The base tag's packages trail trixie-security until the tag is rebuilt, so
+# the upgrade takes each published security fix when the image is built.
 # A uid of its own, so a file it writes to a mounted volume reads as
 # ingestion's. The store and the blobs live on a volume mounted at
 # /var/lib/ingestion.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini python3 python3-venv \
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends ca-certificates tini python3 python3-venv \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10600 ingestion \
     && useradd --system --uid 10600 --gid ingestion --no-create-home --shell /usr/sbin/nologin ingestion \
