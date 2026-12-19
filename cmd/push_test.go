@@ -204,12 +204,12 @@ func TestAPushHandsPsycheTheScannedParseAndStartsNoStage(t *testing.T) {
 		t.Errorf("the first suggestion is %s, want the command in unit 1", jsonOf(first))
 	}
 
-	out, enriched := read(t, "--enriched", "--json")
+	out, enriched := read(t, "--enriched", "--psyche-json")
 	if got, _ := enriched["enriched"].(map[string]any); got["genre"] != "exploratory" || got["quality"] != 7.0 || got["idea"] == nil {
 		t.Errorf("--enriched handed psyche %s, want the quality gate's genre, quality and idea", jsonOf(enriched["enriched"]))
 	}
 	if args, _ := os.ReadFile(filepath.Join(kept, "args")); string(args) != "relate --parse - --json" || strings.TrimSpace(out) != `{"saved": false}` {
-		t.Errorf("psyche ran with %q and the push printed %q, want --json passed on and psyche's answer printed", args, out)
+		t.Errorf("psyche ran with %q and the push printed %q, want --psyche-json passed on as --json and psyche's answer printed", args, out)
 	}
 	if now := p.count(t, `SELECT count(*) FROM tasks`); now != tasks || len(stand.starts()) != dispatches {
 		t.Errorf("the pushes left %d tasks and %d dispatches, want the %d and %d before them", now, len(stand.starts()), tasks, dispatches)

@@ -99,8 +99,11 @@ var reviewPlaceCmd = &cobra.Command{
 		"psyche hands the item's parse and its scan's findings to psyche relate on this\n" +
 		"machine once the placement lands, as `ingestion push --to psyche --relate`\n" +
 		"does, waiting up to " + push.Wait.String() + " for the scan. The sentence saying where it went goes\n" +
-		"to stderr, psyche's answer to stdout, and --json asks psyche for its JSON.\n" +
-		"Where psyche fails, the item stays placed, and that push runs it again.\n" +
+		"to stderr, and psyche's answer to stdout. --json prints the service's answer\n" +
+		"to stdout in place of that sentence, as it does for every choice, ahead of\n" +
+		"psyche's answer. --psyche-json asks psyche for its JSON, and goes only with\n" +
+		"the psyche choice. Where psyche fails, the item stays placed, and that push\n" +
+		"runs it again.\n" +
 		"\n" +
 		"--playlist names the playlist that a watch adds the video to, by its YouTube\n" +
 		"id or the title that ypl holds. Left out, a watch takes serve's [watch]\n" +
@@ -215,6 +218,7 @@ func init() {
 	reviewPlaceCmd.Flags().String("note", "", "Carry the questions and why the item was saved, for a model read to answer")
 	reviewDropCmd.Flags().String("note", "", "Keep why you dropped it with the decision, for the quality gate's prompt proposals to read")
 	reviewPlaceCmd.Flags().String("playlist", "", "Name the playlist that a watch adds the video to")
+	reviewPlaceCmd.Flags().Bool(psycheJSONFlag, false, psycheJSONHelp+", with the psyche choice")
 	reviewArchiveCmd.Flags().String("liked", "", "Name what you liked: "+strings.Join(route.Likes, ", "))
 	reviewArchiveCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
 	for _, c := range []*cobra.Command{reviewPlaceCmd, reviewArchiveCmd, reviewDropCmd} {
@@ -281,23 +285,35 @@ func runReviewPlace(cmd *cobra.Command, args []string) error {
 	if body.Rating, err = ratingOf(cmd); err != nil {
 		return err
 	}
+	psycheJSON, _ := cmd.Flags().GetBool(psycheJSONFlag)
 	if !ok || !c.RunsHere {
+		if psycheJSON {
+			return fmt.Errorf("%w: --%s asks %s relate for its JSON, so it goes with the %s choice, which runs %s relate here",
+				goclikit.ErrUsage, psycheJSONFlag, push.Program, push.Program, push.Program)
+		}
 		return sendReview(cmd, server.RouteReviewPlace, args[0], "place", body, body.Rating)
 	}
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
-	ctx, config, stderr := cmd.Context(), configPath(cmd), cmd.ErrOrStderr()
-	answer, _, err := decideReview(ctx, config, api, server.RouteReviewPlace, args[0], "place", body)
+	ctx, config, stdout, stderr := cmd.Context(), configPath(cmd), cmd.OutOrStdout(), cmd.ErrOrStderr()
+	answer, raw, err := decideReview(ctx, config, api, server.RouteReviewPlace, args[0], "place", body)
 	if err := reviewRefusal(err); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintln(stderr, placedSentence(answer, body.Rating))
-	return relateHere(ctx, config, api, answer.Key, asJSON, cmd.OutOrStdout(), stderr)
+	if asJSON {
+		if _, err := stdout.Write(raw); err != nil {
+			return err
+		}
+	} else {
+		_, _ = fmt.Fprintln(stderr, placedSentence(answer, body.Rating))
+	}
+	return relateHere(ctx, config, api, answer.Key, psycheJSON, stdout, stderr)
 }
 
 // relateHere hands the landed item under key to psyche relate on this machine,
-// as a push of a landed item does.
-func relateHere(ctx context.Context, config, api, key string, asJSON bool, out, stderr io.Writer) error {
+// as a push of a landed item does, asking for psyche's JSON where psycheJSON is
+// set.
+func relateHere(ctx context.Context, config, api, key string, psycheJSON bool, out, stderr io.Writer) error {
 	target := "/api/v1/items/" + url.PathEscape(key)
 	var parse server.ParseAnswer
 	_, err := getJSON(ctx, config, api, server.RouteItemParse, target+"/parse", &parse)
@@ -305,7 +321,7 @@ func relateHere(ctx context.Context, config, api, key string, asJSON bool, out, 
 	if err != nil && (!errors.As(err, &refused) || refused.Code != server.CodeParseNotFound || refused.Status >= http.StatusInternalServerError) {
 		return argumentRefusal(err)
 	}
-	return relateParse(ctx, config, api, target, parse, push.Wait, false, asJSON, out, stderr)
+	return relateParse(ctx, config, api, target, parse, push.Wait, false, psycheJSON, out, stderr)
 }
 
 func runReviewArchive(cmd *cobra.Command, args []string) error {

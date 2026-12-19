@@ -1499,7 +1499,9 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   such destination after the choices.
 - **A psyche placement lands first, then `psyche relate` reads the item's parse and its scan on
   the machine that placed it.** The service keeps nothing of the relate. Where it fails, the item
-  stays at psyche, and `ingestion push <key> --to psyche --relate` runs it again.
+  stays at psyche, and `ingestion push <key> --to psyche --relate` runs it again. psyche's answer
+  goes to stdout. `--json` prints the placement ahead of it, as it does for every choice, and
+  `--psyche-json` asks psyche for its JSON. `--psyche-json` with any other choice exits 2.
 - **An archive is done with the item, such as a video watched elsewhere.** Its side decision is
   the person's, on the personal side with no destination. Its read decision has verdict
   `archive`, so nothing is delivered, and the item's phase reads `archived`. It writes the `read`
@@ -2094,7 +2096,7 @@ pushing youtube/<video id> to psyche relate: 7 units, 0 findings, 0 suggestions
   - `--wait 0` hands on only a parse already scanned. `ingestion items show <key>` says where an
     item waits.
 - **psyche runs from `PATH` on the machine that runs the push**, with the push's environment.
-  `--json` asks psyche for its JSON answer. The command exits 4 when the service gives no answer,
+  `--psyche-json` asks psyche for its JSON answer. The command exits 4 when the service gives no answer,
   and psyche never runs then. It exits 1 where psyche fails, after psyche's own message.
 
 Each delivery ends in one outcome, which `items show` prints with the app's id for the record:

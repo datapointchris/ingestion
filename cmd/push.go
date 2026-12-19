@@ -24,7 +24,7 @@ var pushCmd = &cobra.Command{
 	Long: "Reads the item's parse and the findings of the scan that read it from the\n" +
 		"service, writes them as the one document `psyche relate --parse` reads, and runs\n" +
 		"`psyche relate --parse -` on this machine with that document on its stdin.\n" +
-		"psyche prints its answer as it runs, and --json asks psyche for its JSON.\n" +
+		"psyche prints its answer as it runs, and --psyche-json asks psyche for its JSON.\n" +
 		"\n" +
 		"A URL resolves to the key of the artifact it names. A link that the service has\n" +
 		"not landed lands first, through the push connector that --connector names, as an\n" +
@@ -55,7 +55,7 @@ var pushCmd = &cobra.Command{
 		"  ingestion push reddit/t3_aq7ggd --to psyche --relate\n" +
 		"  ingestion push https://www.reddit.com/r/golang/comments/aq7ggd/ \\\n" +
 		"    --to psyche --relate --enriched\n" +
-		"  ingestion push reddit/t3_aq7ggd --to psyche --relate --json --wait 0",
+		"  ingestion push reddit/t3_aq7ggd --to psyche --relate --psyche-json --wait 0",
 	Args: cobra.ExactArgs(1),
 	RunE: runPush,
 }
@@ -64,7 +64,7 @@ func init() {
 	pushCmd.Flags().String("to", "", "Hand the item to this program: "+push.Program+" (required, with --relate)")
 	pushCmd.Flags().Bool("relate", false, "Run "+push.Program+" relate, the verb that reads a pushed parse")
 	pushCmd.Flags().Bool("enriched", false, "Add the quality gate's and the model read's answers to the parse")
-	pushCmd.Flags().Bool("json", false, "Ask "+push.Program+" for its answer as JSON")
+	pushCmd.Flags().Bool(psycheJSONFlag, false, psycheJSONHelp)
 	pushCmd.Flags().String("connector", push.Connector, "Land a new link through this push connector")
 	pushCmd.Flags().Duration("wait", push.Wait, "Wait this long for the item's parse and its scan")
 	pushCmd.Flags().String("api", "", "Call this server rather than the config file's api")
@@ -76,7 +76,7 @@ func runPush(cmd *cobra.Command, args []string) error {
 	to, _ := cmd.Flags().GetString("to")
 	relate, _ := cmd.Flags().GetBool("relate")
 	enriched, _ := cmd.Flags().GetBool("enriched")
-	asJSON, _ := cmd.Flags().GetBool("json")
+	psycheJSON, _ := cmd.Flags().GetBool(psycheJSONFlag)
 	connector, _ := cmd.Flags().GetString("connector")
 	wait, _ := cmd.Flags().GetDuration("wait")
 	api, _ := cmd.Flags().GetString("api")
@@ -117,14 +117,22 @@ func runPush(cmd *cobra.Command, args []string) error {
 	case err != nil:
 		return argumentRefusal(err)
 	}
-	return relateParse(ctx, config, api, target, parse, wait, enriched, asJSON, cmd.OutOrStdout(), stderr)
+	return relateParse(ctx, config, api, target, parse, wait, enriched, psycheJSON, cmd.OutOrStdout(), stderr)
 }
 
+// psycheJSONFlag passes --json on to psyche relate. It is a flag of its own
+// because --json on every ingestion command prints ingestion's own answer.
+const (
+	psycheJSONFlag = "psyche-json"
+	psycheJSONHelp = "Ask " + push.Program + " relate for its answer as JSON"
+)
+
 // relateParse hands the landed item at target, whose parse as read is parse,
-// to psyche relate on this machine. It first waits up to wait for the parse's
-// scan, where parse holds none.
+// to psyche relate on this machine, asking for psyche's JSON where psycheJSON
+// is set. It first waits up to wait for the parse's scan, where parse holds
+// none.
 func relateParse(ctx context.Context, config, api, target string, parse server.ParseAnswer, wait time.Duration,
-	enriched, asJSON bool, stdout, stderr io.Writer,
+	enriched, psycheJSON bool, stdout, stderr io.Writer,
 ) error {
 	var err error
 	if parse.RulesVersion == nil {
@@ -156,7 +164,7 @@ func relateParse(ctx context.Context, config, api, target string, parse server.P
 	}
 	_, _ = fmt.Fprintf(stderr, "pushing %s to %s relate: %s, %s, %s%s\n", doc.Key, push.Program,
 		counted(len(doc.Units), "unit"), counted(len(doc.Findings), "finding"), counted(len(doc.Suggested), "suggestion"), enrichedWords)
-	return push.Relate(ctx, doc, asJSON, stdout, stderr)
+	return push.Relate(ctx, doc, psycheJSON, stdout, stderr)
 }
 
 // isLink says whether ref is an http or https URL rather than a key.
