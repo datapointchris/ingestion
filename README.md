@@ -2149,14 +2149,11 @@ uid and gid 10600.
 `deploy/` holds the Kubernetes manifests: a StatefulSet of one for `serve`, and a Deployment for
 `worker run`. Each release publishes them as the OCI artifact
 `ghcr.io/datapointchris/ingestion/manifests:<version>`, with the image pinned by digest. Both are
-signed with cosign by the release workflow. The manifests leave two things for the cluster to
-supply: the ConfigMap `ingestion-config` holding `config.toml`, and the Secret
-`ingestion-worker-client` holding the worker's client secret under `secret`. Where the config
-sets `[deliver.life-articles]` with a `client_id`, the cluster also supplies the Secret
-`ingestion-deliver-life-articles`, holding that client's secret under `secret`, and likewise
-`ingestion-deliver-learning-resources` for `[deliver.learning-resources]`. Where it sets
-`[model] adapter = "queue"`, the cluster supplies the Secret `ingestion-model-queue-client`,
-holding `[model.queue]`'s client secret under `secret`.
+signed with cosign by the release workflow. The header comment of each manifest lists what the
+cluster supplies for it. `deploy/serve.yaml` names the ConfigMap `ingestion-config` holding
+`config.toml`, node placement, routes and egress. `deploy/worker.yaml` names each Secret that the
+worker reads, with the config table that calls for it, the key that holds its value, and what the
+worker does without it.
 
 **An upgrade that changes a table copies the store first.** Before `serve` changes the store's
 tables, it writes a copy beside the store, named `ingestion.db.before-<UTC time>`. A table that
