@@ -131,7 +131,8 @@ func runAuthStatus(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if d.HandsTokens() {
-		_, _ = fmt.Fprintln(out, "\ntoken_command hands this machine its tokens.")
+		_, _ = fmt.Fprintln(out, "\ntoken_command hands this machine its tokens. It prints an OAuth token response,\n"+
+			"the JSON {\"access_token\": ..., \"expires_in\": ...}.")
 		return nil
 	}
 	login := loginConfig(d)

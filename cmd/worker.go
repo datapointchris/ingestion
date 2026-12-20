@@ -382,7 +382,8 @@ var workerRunCmd = &cobra.Command{
 		"  client_id      the service client it writes as, whose secret is in\n" +
 		"                 INGESTION_DELIVER_<NAME>_CLIENT_SECRET, such as\n" +
 		"                 " + deliverSecretEnv(deliver.LifeArticles) + "\n" +
-		"  token_command  in place of client_id, a command that prints the client's token\n" +
+		"  token_command  in place of client_id, a command that prints an OAuth token\n" +
+		"                 response, the JSON {\"access_token\": ..., \"expires_in\": ...}\n" +
 		"  issuer         the OIDC provider that signs its tokens (default the file's\n" +
 		"                 issuer)\n" +
 		"  root           for a deliverer that writes an item by its file, the\n" +
@@ -417,7 +418,9 @@ var workerRunCmd = &cobra.Command{
 		"  api                its address\n" +
 		"  client_id         the service client it dispatches as, whose secret is in\n" +
 		"                     " + modelSecretEnv + "\n" +
-		"  token_command      in place of client_id, a command that prints its token\n" +
+		"  token_command      in place of client_id, a command that prints an OAuth\n" +
+		"                     token response, the JSON {\"access_token\": ...,\n" +
+		"                     \"expires_in\": ...}\n" +
 		"  issuer             the OIDC provider that signs its tokens (default the\n" +
 		"                     file's)\n" +
 		"  [model.claude-cli] claude -p on this machine, with no tools and no settings\n" +
