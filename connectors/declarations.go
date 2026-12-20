@@ -265,18 +265,29 @@ func (e *InvalidError) Unwrap() error { return ErrInvalid }
 // Read refuses rather than reading as a set that declares nothing.
 var ErrNoDeclarations = errors.New("the directory holds no connectors/ directory, " + RoutingRulesFile + " or " + DestinationsFile)
 
+// ErrNoDirectory is a path that names no directory: nothing is there, or a
+// file is.
+var ErrNoDirectory = errors.New("no such directory")
+
 // Read reads the set below dir: each connectors/*.yml, routing-rules.yml and
-// destinations.yml, where they exist. A directory holding none of the three
-// is ErrNoDeclarations, so a set that retires every connector is written on
-// purpose, as an empty connectors/ directory. A file that does not parse, or
-// that names a field its schema does not, is an InvalidError, and so is any
-// declaration that Validate refuses. roots names the [serve.homes] roots a
-// folder may read, and nil skips that check.
+// destinations.yml, where they exist. A dir that is missing or is a file is
+// ErrNoDirectory. A directory holding none of the three is ErrNoDeclarations,
+// so a set that retires every connector is written on purpose, as an empty
+// connectors/ directory. A file that does not parse, or that names a field
+// its schema does not, is an InvalidError, and so is any declaration that
+// Validate refuses. roots names the [serve.homes] roots a folder may read, and
+// nil skips that check.
 func Read(dir string, roots []string) (Set, error) {
-	if info, err := os.Stat(dir); err != nil {
+	info, err := os.Stat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), err == nil && !info.IsDir():
+		return Set{}, fmt.Errorf("%s: %w", dir, ErrNoDirectory)
+	case err != nil:
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			return Set{}, fmt.Errorf("cannot read %s: %w", dir, pathErr.Err)
+		}
 		return Set{}, err
-	} else if !info.IsDir() {
-		return Set{}, fmt.Errorf("%s is not a directory", dir)
 	}
 	found := false
 	for _, name := range []string{ConnectorsDir, RoutingRulesFile, DestinationsFile} {

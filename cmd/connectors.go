@@ -158,6 +158,10 @@ func runConnectorsApply(cmd *cobra.Command, args []string) error {
 	api, _ := cmd.Flags().GetString("api")
 	dir := args[0]
 	set, err := connectors.Read(dir, nil)
+	if errors.Is(err, connectors.ErrNoDirectory) {
+		return fmt.Errorf("%w: %v; give the directory that holds %s/, %s and %s",
+			goclikit.ErrUsage, err, connectors.ConnectorsDir, connectors.RoutingRulesFile, connectors.DestinationsFile)
+	}
 	if errors.Is(err, connectors.ErrNoDeclarations) {
 		return fmt.Errorf("%w: %v", goclikit.ErrUsage, err)
 	}
