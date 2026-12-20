@@ -20,6 +20,9 @@ jobs:
   # Nothing is tagged that did not pass the repo's own CI.
   validate:
     uses: ./.github/workflows/validate.yml
+    permissions:
+      actions: write
+      contents: read
 
   release:
     needs: [validate]
