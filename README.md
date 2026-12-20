@@ -526,6 +526,11 @@ newest task past its parse failed.
   held. The hold lives in the store, so it survives a restart. A connector that a later set
   dropped can still be released. `list` shows it until then. An item that two connectors sighted
   waits while either holds it.
+- **A push connector's first fill starts released, so nothing it lands waits for a release.** The
+  person sending paces each push. No backlog stands behind it. So the first batch sent runs
+  every model call at once, with no one-item check of its tokens first. A poll, folder or drop
+  keeps the hold, because its first fill can be a whole backlog. An apply releases a push
+  connector's fill where it has not begun. A fill already held keeps its tasks until `release`.
 - **`ingestion connectors hold <name>` pauses a connector until `release` returns its work.** It
   sends `POST /api/v1/connectors/<name>/hold`. The scheduler runs no poll or folder scan of a
   held connector. No worker claims its queued poll. No worker claims any queued task of an item
@@ -932,9 +937,10 @@ program as `youtube-whisper` over the memo's bytes, in the slot group `heavy`.
   owner's words. A tag or a rule still places it first. `suggestion` reads a topic by a model
   after its note's draft.
   `learning` and `watch` refuse a topic, because neither deliverer takes one.
-- **The connector's first fill holds every memo after the first at the `topics` stage.** The
-  fill also holds each later model stage of the first memo's topics. `ingestion connectors
-  release <name>` sends the rest.
+- **A pushed memo waits for no release, because a push connector's first fill starts
+  released.** Where a folder lands memos, its first fill holds every memo after the first at the
+  `topics` stage. That fill also holds each later model stage of the first memo's topics.
+  `ingestion connectors release <name>` sends the rest.
 - **A memo's topics are written once, over the parse that the answer read.** When a newer parse
   lands while the call runs, the memo still splits over the older one.
 - **`ingestion items replay --stage topics` asks again for a memo that never split**, once a

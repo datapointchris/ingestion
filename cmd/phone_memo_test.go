@@ -270,8 +270,8 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 	if _, err := runCLI(t, "review", "place", first, route.ChoiceSuggestion, "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = 'note' AND held_by = 'phone'`, first); n != 1 {
-		t.Errorf("suggestion queued %d note tasks on the topic that the first fill holds, want 1", n)
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = 'note' AND held_by IS NULL`, first); n != 1 {
+		t.Errorf("suggestion queued %d unheld note tasks on the topic, want 1, because a push connector's first fill starts released", n)
 	}
 	for _, choice := range [][]string{{route.ChoiceLearning}, {route.ChoiceWatch, "--playlist", "Later"}} {
 		args := append(append([]string{"review", "place", second}, choice...), "--config", p.config)

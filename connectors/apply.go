@@ -47,7 +47,10 @@ func commitOrNone(c *string) string {
 // invalid set is an InvalidError, and so is a set that an accepted routing
 // rule could not hold under, as acceptedRulesRefused reads it in the write.
 // Either writes nothing. A connector the set
-// drops keeps its cursor, and the scheduler does not run it. A connector that
+// drops keeps its cursor, and the scheduler does not run it. A push
+// connector's first fill starts released, because the person sending paces
+// each push. A poll, folder or drop starts at none, because its first fill
+// can be a whole backlog. A connector that
 // the set declares other than once loses its cursor's finished time, so a
 // backfill declared again on a schedule reads stale and overdue as any poll
 // does. roots names the
@@ -101,6 +104,10 @@ func Apply(ctx context.Context, st *store.Store, set Set, commit string, replace
 			if !held {
 				cur = store.Cursor{Connector: c.Name, FirstFill: store.FirstFillNone, CreatedTS: store.Stamp(tx.Now())}
 			}
+			pushReleased := c.Mode == ModePush && cur.FirstFill == store.FirstFillNone
+			if pushReleased {
+				cur.FirstFill = store.FirstFillReleased
+			}
 			unfinished := cur.FinishedTS != nil && !c.Once()
 			if unfinished {
 				cur.FinishedTS = nil
@@ -109,7 +116,7 @@ func Apply(ctx context.Context, st *store.Store, set Set, commit string, replace
 			if err != nil {
 				return err
 			}
-			if held && !unfinished && cur.DueAt == store.Stamp(due) && sameStamp(cur.StaleAt, StaleAt(c, cur)) {
+			if held && !unfinished && !pushReleased && cur.DueAt == store.Stamp(due) && sameStamp(cur.StaleAt, StaleAt(c, cur)) {
 				continue
 			}
 			cur.DueAt = store.Stamp(due)

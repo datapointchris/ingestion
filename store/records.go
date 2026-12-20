@@ -733,7 +733,8 @@ func (d Delivery) Chapter() *ChapterInBook {
 }
 
 // A connector's first fill: none until an item reaches a model stage, held
-// once one has, and released once a person lets the rest through.
+// once one has, and released once a person lets the rest through. A push
+// connector's starts released.
 const (
 	FirstFillNone     = "none"
 	FirstFillHeld     = "held"
