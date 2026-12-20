@@ -306,7 +306,7 @@ type historyService struct{ reviewService }
 func (s historyService) Items(ctx context.Context, outcome string, limit int) (server.ItemsAnswer, error) {
 	answer, err := listItems(ctx, s.config, s.api, itemsQuery{outcome: outcome, limit: limit})
 	if err != nil {
-		return answer, refusalWords(err)
+		return answer, err
 	}
 	if answer.SchemaVersion < server.ItemsOutcomeVersion {
 		return answer, fmt.Errorf("the service answers the items list at schema version %d, which gives no item its outcome: upgrade ingestion serve to read the history", answer.SchemaVersion)
@@ -321,7 +321,7 @@ type reviewService tuiOptions
 func (s reviewService) Queue(ctx context.Context) (server.ReviewAnswer, error) {
 	var answer server.ReviewAnswer
 	_, err := getJSON(ctx, s.config, s.api, server.RouteReview, "/api/v1/review", &answer)
-	return answer, refusalWords(err)
+	return answer, err
 }
 
 func (s reviewService) Parse(ctx context.Context, key string) (server.ParseAnswer, bool, error) {
@@ -331,7 +331,7 @@ func (s reviewService) Parse(ctx context.Context, key string) (server.ParseAnswe
 	if errors.As(err, &refused) && refused.Code == server.CodeParseNotFound {
 		return answer, false, nil
 	}
-	return answer, err == nil, refusalWords(err)
+	return answer, err == nil, err
 }
 
 func (s reviewService) Place(ctx context.Context, key string, body server.PlaceRequest) (string, error) {
@@ -404,7 +404,7 @@ func (s reviewService) decide(ctx context.Context, route server.Route, key, verb
 		}
 	}
 	if err != nil {
-		return "", refusalWords(err)
+		return "", err
 	}
 	return placedSentence(answer, rating), nil
 }
@@ -412,7 +412,7 @@ func (s reviewService) decide(ctx context.Context, route server.Route, key, verb
 func (s reviewService) Comments(ctx context.Context, key string) (server.ReviewComments, error) {
 	var answer server.ItemCommentsAnswer
 	if _, err := sendJSON(ctx, s.config, s.api, server.RouteItemComments, "/api/v1/items/"+url.PathEscape(key)+"/comments", []byte("{}"), &answer); err != nil {
-		return server.ReviewComments{}, refusalWords(err)
+		return server.ReviewComments{}, err
 	}
 	return answer.Comments, nil
 }
@@ -420,19 +420,9 @@ func (s reviewService) Comments(ctx context.Context, key string) (server.ReviewC
 func (s reviewService) Critique(ctx context.Context, key string) (server.ReviewCritique, error) {
 	var answer server.ItemCritiqueAnswer
 	if _, err := sendJSON(ctx, s.config, s.api, server.RouteItemCritique, "/api/v1/items/"+url.PathEscape(key)+"/critique", []byte("{}"), &answer); err != nil {
-		return server.ReviewCritique{}, refusalWords(err)
+		return server.ReviewCritique{}, err
 	}
 	return answer.Critique, nil
-}
-
-// refusalWords is err with a refusal cut to the message the server gave, which the strip and the
-// footer have room for, and err as it is otherwise.
-func refusalWords(err error) error {
-	var refused *refusal
-	if errors.As(err, &refused) && refused.Message != "" {
-		return fmt.Errorf("%s answered %d: %s", refused.Server, refused.Status, refused.Message)
-	}
-	return err
 }
 
 // openInBrowser hands url to the system's browser. Whatever the opener prints is discarded,

@@ -433,7 +433,7 @@ func runConnectorsShow(cmd *cobra.Command, args []string) error {
 	var c server.ConnectorView
 	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteConnector, "/api/v1/connectors/"+url.PathEscape(args[0]), &c)
 	if err != nil {
-		return err
+		return refusedAsUsage(err)
 	}
 	w := cmd.OutOrStdout()
 	if asJSON {
@@ -554,12 +554,33 @@ func runConnectorsRelease(cmd *cobra.Command, args []string) error {
 	return err
 }
 
-// refusedAsUsage makes a refusal naming no such connector, or a mode that has
-// no such verb, a usage error, since the command line named it.
+// refusedAsUsage makes a refusal naming no such connector, a mode that has no
+// such verb, or a dropped file that the connector does not take, a usage
+// error, since the command line named it.
 func refusedAsUsage(err error) error {
 	var refused *refusal
-	if errors.As(err, &refused) && (refused.Code == server.CodeConnectorNotFound || refused.Code == server.CodeConnectorMode) {
-		return fmt.Errorf("%w: %s", goclikit.ErrUsage, refused.Message)
+	if !errors.As(err, &refused) {
+		return err
+	}
+	switch refused.Code {
+	case server.CodeConnectorNotFound:
+		return usageRefusal{refused: refused, hint: "; `ingestion connectors list` names each one"}
+	case server.CodeConnectorMode, server.CodeInvalidDrop, server.CodeDropTooLarge:
+		return usageRefusal{refused: refused}
 	}
 	return err
 }
+
+// usageRefusal is a refusal that the command line caused. It reads as the
+// server's message marked a usage error, and errors.As still finds the
+// refusal and its code.
+type usageRefusal struct {
+	refused *refusal
+	hint    string
+}
+
+func (u usageRefusal) Error() string {
+	return goclikit.ErrUsage.Error() + ": " + u.refused.Message + u.hint
+}
+
+func (u usageRefusal) Unwrap() []error { return []error{goclikit.ErrUsage, u.refused} }

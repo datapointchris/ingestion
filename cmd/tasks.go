@@ -377,7 +377,12 @@ type refusal struct {
 	Body                  string
 }
 
+// Error is the server's own message where its body gave one, and the route
+// and the body as they came otherwise, such as a proxy's page.
 func (r *refusal) Error() string {
+	if r.Message != "" {
+		return fmt.Sprintf("%s answered %d: %s", r.Server, r.Status, r.Message)
+	}
 	return fmt.Sprintf("%s refused %s %s with %d: %s", r.Server, r.Method, r.Route, r.Status, r.Body)
 }
 
