@@ -2104,6 +2104,19 @@ pushing youtube/<video id> to psyche relate: 7 units, 0 findings, 0 suggestions
 - **psyche runs from `PATH` on the machine that runs the push**, with the push's environment.
   `--psyche-json` asks psyche for its JSON answer. The command exits 4 when the service gives no answer,
   and psyche never runs then. It exits 1 where psyche fails, after psyche's own message.
+- **`--json` prints the push's own answer to stdout as one line, ahead of psyche's answer.** It
+  holds the item's key and whether the push `created` it. It names the `connector` that the push
+  sent the link through, null where the service already held the item. It names the `stage` and
+  `state` that the wait ended at. `schemas/push-outcome.schema.json` holds the line. A wait that
+  ends with no scanned parse prints it too, so a script reads the stage beside the exit code. A
+  push whose reads of the item the service never answered prints none. The sentences on stderr
+  stay for a person.
+
+```text
+$ ingestion push https://www.youtube.com/watch?v=<video id> --to psyche --relate --json --psyche-json
+{"schema_version":1,"key":"youtube/<video id>","created":true,"connector":"cli-push","stage":"scan","state":"done"}
+…psyche's JSON answer…
+```
 
 Each delivery ends in one outcome, which `items show` prints with the app's id for the record:
 

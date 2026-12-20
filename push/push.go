@@ -39,12 +39,16 @@ const Connector = "cli-push"
 // that ypl publishes, with the claims and the scan after them.
 const Wait = 10 * time.Minute
 
+// StateNeverQueued is the state of a stage that nothing queued, which the
+// service's progress leaves out.
+const StateNeverQueued = "never-queued"
+
 // WaitingOn names the stage that item waits at on its way to a scanned parse,
 // store.StageParse until a parse is done and store.StageScan after, as the
-// service's progress of each reads. Where no run of that stage is left to
-// end it, ended says how it ended, so a push stops waiting: it failed, or
-// nothing queued it.
-func WaitingOn(item server.ItemAnswer) (stage, ended string) {
+// service's progress of each reads. state is that stage's state there, or
+// StateNeverQueued. Where no run of that stage is left to end it, ended says
+// how it ended, so a push stops waiting: it failed, or nothing queued it.
+func WaitingOn(item server.ItemAnswer) (stage, state, ended string) {
 	progress := map[string]store.StageProgress{}
 	for _, p := range item.Progress {
 		progress[p.Stage] = p
@@ -56,13 +60,34 @@ func WaitingOn(item server.ItemAnswer) (stage, ended string) {
 	p, queued := progress[stage]
 	switch {
 	case !queued:
-		return stage, "was never queued"
+		return stage, StateNeverQueued, "was never queued"
 	case p.State != store.ProgressFailed:
-		return stage, ""
+		return stage, p.State, ""
 	case p.Error == nil:
-		return stage, "failed and gave no reason"
+		return stage, p.State, "failed and gave no reason"
 	}
-	return stage, "failed: " + *p.Error
+	return stage, p.State, "failed: " + *p.Error
+}
+
+// OutcomeVersion is the schema_version that Outcome prints under.
+const OutcomeVersion = 1
+
+// Outcome is what `ingestion push --json` prints once a read of the item
+// names its stage: the item, how the push found it, and where its wait for a
+// scanned parse ended. schemas/push-outcome.schema.json holds it.
+type Outcome struct {
+	SchemaVersion int    `json:"schema_version"`
+	Key           string `json:"key"`
+	// Created is true where this push landed the item, and false where the
+	// service already held it.
+	Created bool `json:"created"`
+	// Connector is the push connector that the push sent the link through,
+	// and nil where the service held the item under the key or URL given.
+	Connector *string `json:"connector"`
+	// Stage is the stage that the wait ended at, and State is its state as
+	// WaitingOn reads it. A scanned parse ends it at store.StageScan, done.
+	Stage string `json:"stage"`
+	State string `json:"state"`
 }
 
 // SchemaVersion is the version of psyche's parse-input schema that Write

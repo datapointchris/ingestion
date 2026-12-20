@@ -321,7 +321,10 @@ func relateHere(ctx context.Context, config, api, key string, psycheJSON bool, o
 	if err != nil && (!errors.As(err, &refused) || refused.Code != server.CodeParseNotFound || refused.Status >= http.StatusInternalServerError) {
 		return argumentRefusal(err)
 	}
-	return relateParse(ctx, config, api, target, parse, push.Wait, false, psycheJSON, out, stderr)
+	if parse, _, err = scannedParse(ctx, config, api, target, parse, push.Wait, stderr); err != nil {
+		return err
+	}
+	return relateParse(ctx, config, api, target, parse, false, psycheJSON, out, stderr)
 }
 
 func runReviewArchive(cmd *cobra.Command, args []string) error {

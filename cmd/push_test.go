@@ -253,17 +253,32 @@ func (standInCaptions) Run(context.Context, worker.Task) worker.Result {
 // No gate and no model stage runs on it. The push waits for its parse and its
 // scan, then hands psyche a document in psyche's schema. The route answers a
 // retry under one Idempotency-Key with what it first landed, and a push that
-// waits past its deadline exits naming the stage it waited at.
+// waits past its deadline exits naming the stage it waited at. --json prints
+// the push's own answer ahead of psyche's, and where the wait ends without a
+// scanned parse too.
 func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 	kept := installFakePsyche(t)
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
 	const link, key = "https://youtu.be/pushedvid01?si=shared", "youtube/pushedvid01"
+	outcome := func(t *testing.T, out string) (push.Outcome, string) {
+		t.Helper()
+		line, rest, _ := strings.Cut(out, "\n")
+		holdsTo(t, []byte(line), "push-outcome.schema.json")
+		var o push.Outcome
+		if err := json.Unmarshal([]byte(line), &o); err != nil {
+			t.Fatalf("push --json printed %q first, want its answer: %v", line, err)
+		}
+		return o, rest
+	}
 
-	type ended struct{ err error }
+	type ended struct {
+		out string
+		err error
+	}
 	done := make(chan ended, 1)
 	go func() {
-		_, err := runCLI(t, "push", link, "--to", "psyche", "--relate", "--config", p.config)
-		done <- ended{err}
+		out, err := runCLI(t, "push", link, "--to", "psyche", "--relate", "--json", "--config", p.config)
+		done <- ended{out, err}
 	}()
 	for landedBy := time.Now().Add(10 * time.Second); p.count(t, `SELECT count(*) FROM items WHERE key = ?`, key) == 0; {
 		select {
@@ -285,6 +300,12 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 	case e := <-done:
 		if e.err != nil {
 			t.Fatalf("the push failed: %v", e.err)
+		}
+		o, rest := outcome(t, e.out)
+		if o.Key != key || !o.Created || o.Connector == nil || *o.Connector != push.Connector || o.Stage != store.StageScan ||
+			o.State != store.ProgressDone || strings.TrimSpace(rest) != `{"saved": false}` {
+			t.Errorf("push --json printed %s then %q, want the video created through %s with its scan done, then psyche's answer",
+				jsonOf(o), rest, push.Connector)
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the push went on waiting after its parse was scanned")
@@ -360,9 +381,13 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 		t.Errorf("another link under the same Idempotency-Key answered %d, want 409", status)
 	}
 
-	_, err = runCLI(t, "push", "youtube/pushedvid02", "--to", "psyche", "--relate", "--wait", "300ms", "--config", p.config)
+	out, err := runCLI(t, "push", "youtube/pushedvid02", "--to", "psyche", "--relate", "--wait", "300ms", "--json", "--config", p.config)
 	if code := exitCode(io.Discard, err); code != 1 || !strings.Contains(fmt.Sprint(err), "still waits at its parse") {
 		t.Errorf("a push past its deadline exited %d (%v), want 1 naming the parse it waited at", code, err)
+	}
+	if o, _ := outcome(t, out); o.Key != "youtube/pushedvid02" || o.Created || o.Connector != nil || o.Stage != store.StageParse ||
+		o.State != store.ProgressRunning {
+		t.Errorf("push --json of a landed key past its deadline printed %s, want it found, through no connector, its parse running", jsonOf(o))
 	}
 
 	// A parse whose task failed with no output, as one whose leases lapsed
@@ -371,10 +396,13 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 		t.Fatalf("%d captions parses ran, want the second video's", ran)
 	}
 	started := time.Now()
-	_, err = runCLI(t, "push", "youtube/pushedvid02", "--to", "psyche", "--relate", "--wait", "30s", "--config", p.config)
+	out, err = runCLI(t, "push", "youtube/pushedvid02", "--to", "psyche", "--relate", "--wait", "30s", "--json", "--config", p.config)
 	if code := exitCode(io.Discard, err); code != 1 || !strings.Contains(fmt.Sprint(err), "parse failed: "+failingCaptionsError) ||
 		time.Since(started) > 10*time.Second {
 		t.Errorf("a push on a parse that failed with no output exited %d after %s (%v), want 1 at once with the task's error", code, time.Since(started), err)
+	}
+	if o, _ := outcome(t, out); o.Stage != store.StageParse || o.State != store.ProgressFailed {
+		t.Errorf("push --json on a failed parse printed %s, want its parse failed", jsonOf(o))
 	}
 
 	// review's psyche choice places the item even where psyche cannot read its parse.

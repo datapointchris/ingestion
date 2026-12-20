@@ -16,6 +16,7 @@ import (
 
 	"github.com/datapointchris/ingestion/push"
 	"github.com/datapointchris/ingestion/server"
+	"github.com/datapointchris/ingestion/store"
 )
 
 var pushCmd = &cobra.Command{
@@ -43,6 +44,12 @@ var pushCmd = &cobra.Command{
 		"gate answer and model read, and names each part it left out and why. Without it\n" +
 		"psyche reads the parse and the findings alone.\n" +
 		"\n" +
+		"--json prints the push's own answer to stdout as one line of JSON, ahead of\n" +
+		"psyche's answer: the item's key, whether the push landed it, the connector it\n" +
+		"went through, and the stage and state that the wait ended at. A wait that ends\n" +
+		"with no scanned parse prints that line too. A push whose reads of the item the\n" +
+		"service never answered prints none. The sentences on stderr stay.\n" +
+		"\n" +
 		"A push of an item already landed starts no stage in the service, so no model\n" +
 		"reads the item there. The command exits 4 when the service gives no answer by\n" +
 		"the end of the wait, and psyche never runs then. It exits 2 for a key that the\n" +
@@ -52,6 +59,7 @@ var pushCmd = &cobra.Command{
 		"failed or nothing queued it, and when psyche fails.",
 	Example: "  ingestion push https://www.youtube.com/watch?v=<video id> --to psyche --relate\n" +
 		"  ingestion push https://example.com/<an article> --to psyche --relate\n" +
+		"  ingestion push https://example.com/<an article> --to psyche --relate --json\n" +
 		"  ingestion push reddit/t3_aq7ggd --to psyche --relate\n" +
 		"  ingestion push https://www.reddit.com/r/golang/comments/aq7ggd/ \\\n" +
 		"    --to psyche --relate --enriched\n" +
@@ -65,6 +73,7 @@ func init() {
 	pushCmd.Flags().Bool("relate", false, "Run "+push.Program+" relate, the verb that reads a pushed parse")
 	pushCmd.Flags().Bool("enriched", false, "Add the quality gate's and the model read's answers to the parse")
 	pushCmd.Flags().Bool(psycheJSONFlag, false, psycheJSONHelp)
+	pushCmd.Flags().Bool("json", false, "Print the push's own answer as JSON, ahead of "+push.Program+"'s")
 	pushCmd.Flags().String("connector", push.Connector, "Land a new link through this push connector")
 	pushCmd.Flags().Duration("wait", push.Wait, "Wait this long for the item's parse and its scan")
 	pushCmd.Flags().String("api", "", "Call this server rather than the config file's api")
@@ -77,6 +86,7 @@ func runPush(cmd *cobra.Command, args []string) error {
 	relate, _ := cmd.Flags().GetBool("relate")
 	enriched, _ := cmd.Flags().GetBool("enriched")
 	psycheJSON, _ := cmd.Flags().GetBool(psycheJSONFlag)
+	asJSON, _ := cmd.Flags().GetBool("json")
 	connector, _ := cmd.Flags().GetString("connector")
 	wait, _ := cmd.Flags().GetDuration("wait")
 	api, _ := cmd.Flags().GetString("api")
@@ -91,12 +101,13 @@ func runPush(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("%w: --wait is a duration from 0, not %s", goclikit.ErrUsage, wait)
 	}
 	ctx, config, ref := cmd.Context(), configPath(cmd), strings.TrimSpace(args[0])
-	stderr := cmd.ErrOrStderr()
+	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
 	// The server resolves a URL to its key, as items show relies on.
 	target := "/api/v1/items/" + url.PathEscape(ref)
 	var parse server.ParseAnswer
 	_, err := getJSON(ctx, config, api, server.RouteItemParse, target+"/parse", &parse)
 	var refused *refusal
+	outcome := push.Outcome{SchemaVersion: push.OutcomeVersion}
 	switch {
 	case errors.As(err, &refused) && refused.Code == server.CodeItemNotFound && refused.Status < http.StatusInternalServerError:
 		if !isLink(ref) {
@@ -107,6 +118,7 @@ func runPush(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
+		outcome.Created, outcome.Connector = pushed.Created, &connector
 		landedWords := "landed"
 		if !pushed.Created {
 			landedWords = "found"
@@ -117,7 +129,21 @@ func runPush(cmd *cobra.Command, args []string) error {
 	case err != nil:
 		return argumentRefusal(err)
 	}
-	return relateParse(ctx, config, api, target, parse, wait, enriched, psycheJSON, cmd.OutOrStdout(), stderr)
+	parse, ended, err := scannedParse(ctx, config, api, target, parse, wait, stderr)
+	if asJSON && ended.Stage != "" {
+		outcome.Key, outcome.Stage, outcome.State = ended.Key, ended.Stage, ended.State
+		line, merr := json.Marshal(outcome)
+		if merr != nil {
+			return merr
+		}
+		if _, werr := stdout.Write(append(line, '\n')); werr != nil {
+			return werr
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return relateParse(ctx, config, api, target, parse, enriched, psycheJSON, stdout, stderr)
 }
 
 // psycheJSONFlag passes --json on to psyche relate. It is a flag of its own
@@ -127,19 +153,28 @@ const (
 	psycheJSONHelp = "Ask " + push.Program + " relate for its answer as JSON"
 )
 
-// relateParse hands the landed item at target, whose parse as read is parse,
+// waitEnd is where a wait for an item's scanned parse ended: the item's key,
+// and the stage that it stood at with that stage's state. All three are empty
+// where no read of the item answered.
+type waitEnd struct{ Key, Stage, State string }
+
+// scannedParse is the parse of the item at target once a scan has read it.
+// Where parse, as read, holds no scan, it waits up to wait for one.
+func scannedParse(ctx context.Context, config, api, target string, parse server.ParseAnswer, wait time.Duration,
+	stderr io.Writer,
+) (server.ParseAnswer, waitEnd, error) {
+	if parse.RulesVersion != nil {
+		return parse, waitEnd{Key: parse.Key, Stage: store.StageScan, State: store.ProgressDone}, nil
+	}
+	return waitForScan(ctx, config, api, target, wait, stderr)
+}
+
+// relateParse hands the landed item at target, whose scanned parse is parse,
 // to psyche relate on this machine, asking for psyche's JSON where psycheJSON
-// is set. It first waits up to wait for the parse's scan, where parse holds
-// none.
-func relateParse(ctx context.Context, config, api, target string, parse server.ParseAnswer, wait time.Duration,
+// is set.
+func relateParse(ctx context.Context, config, api, target string, parse server.ParseAnswer,
 	enriched, psycheJSON bool, stdout, stderr io.Writer,
 ) error {
-	var err error
-	if parse.RulesVersion == nil {
-		if parse, err = waitForScan(ctx, config, api, target, wait, stderr); err != nil {
-			return err
-		}
-	}
 	var added push.Enrichment
 	if enriched {
 		var item server.ItemAnswer
@@ -227,11 +262,12 @@ const (
 // stage that it waits at, and stops where no run of that stage is left to end
 // it. Each read ends by the wait's end, and a read that the server gave no
 // answer to is polled again until then. It says on stderr which stage it
-// waits at, each time that changes.
-func waitForScan(ctx context.Context, config, api, target string, wait time.Duration, stderr io.Writer) (server.ParseAnswer, error) {
+// waits at, each time that changes. Every return names where the wait ended.
+func waitForScan(ctx context.Context, config, api, target string, wait time.Duration, stderr io.Writer) (server.ParseAnswer, waitEnd, error) {
 	deadline := time.Now().Add(wait)
 	key, _ := url.PathUnescape(strings.TrimPrefix(target, "/api/v1/items/"))
-	pause, said, seen := waitPollFloor, "", ""
+	pause, said := waitPollFloor, ""
+	var seen waitEnd
 	for {
 		var limit time.Duration
 		if wait > 0 {
@@ -242,16 +278,16 @@ func waitForScan(ctx context.Context, config, api, target string, wait time.Dura
 		var refused *refusal
 		switch {
 		case err == nil && parse.RulesVersion != nil:
-			return parse, nil
+			return parse, waitEnd{Key: parse.Key, Stage: store.StageScan, State: store.ProgressDone}, nil
 		case err == nil, errors.As(err, &refused) && refused.Code == server.CodeParseNotFound:
 			var item server.ItemAnswer
 			if _, _, err = callJSON(ctx, config, api, call{Route: server.RouteItem, Target: target, Deadline: limit}, &item); err == nil {
 				key = item.Item.Key
-				stage, ended := push.WaitingOn(item)
+				stage, state, ended := push.WaitingOn(item)
+				seen = waitEnd{Key: key, Stage: stage, State: state}
 				if ended != "" {
-					return parse, fmt.Errorf("%s's %s %s, so there is nothing to hand %s. `ingestion items show %s` says more", key, stage, ended, push.Program, key)
+					return parse, seen, fmt.Errorf("%s's %s %s, so there is nothing to hand %s. `ingestion items show %s` says more", key, stage, ended, push.Program, key)
 				}
-				seen = stage
 			}
 		}
 		silent := err
@@ -261,28 +297,28 @@ func waitForScan(ctx context.Context, config, api, target string, wait time.Dura
 		case errors.As(err, &refused) && refused.Status >= http.StatusInternalServerError:
 			silent = fmt.Errorf("%w: %v", errNoAnswer, err)
 		default:
-			return parse, argumentRefusal(err)
+			return parse, seen, argumentRefusal(err)
 		}
 		switch left := time.Until(deadline); {
-		case left > 0 && silent == nil && seen != said:
-			_, _ = fmt.Fprintf(stderr, "waiting up to %s for %s's %s\n", left.Round(time.Second), key, seen)
-			said = seen
+		case left > 0 && silent == nil && seen.Stage != said:
+			_, _ = fmt.Fprintf(stderr, "waiting up to %s for %s's %s\n", left.Round(time.Second), key, seen.Stage)
+			said = seen.Stage
 		case left > 0:
-		case silent != nil && seen == "":
-			return parse, fmt.Errorf("%s: the wait of %s ended before the server answered: %w", key, wait, silent)
+		case silent != nil && seen.Stage == "":
+			return parse, seen, fmt.Errorf("%s: the wait of %s ended before the server answered: %w", key, wait, silent)
 		case silent != nil:
-			return parse, fmt.Errorf("%s was last seen at its %s, and the wait of %s ended before the server answered again. "+
-				"That stage may still go on in the service, and a push run again picks it up: %w", key, seen, wait, silent)
+			return parse, seen, fmt.Errorf("%s was last seen at its %s, and the wait of %s ended before the server answered again. "+
+				"That stage may still go on in the service, and a push run again picks it up: %w", key, seen.Stage, wait, silent)
 		case wait == 0:
-			return parse, fmt.Errorf("%s waits at its %s, so there is nothing to hand %s yet. `ingestion items show %s` says where it waits, "+
-				"and --wait waits for it", key, seen, push.Program, key)
+			return parse, seen, fmt.Errorf("%s waits at its %s, so there is nothing to hand %s yet. `ingestion items show %s` says where it waits, "+
+				"and --wait waits for it", key, seen.Stage, push.Program, key)
 		default:
-			return parse, fmt.Errorf("%s still waits at its %s after %s, so nothing went to %s. "+
-				"`ingestion items show %s` says where it stands, and a push run again hands it on once it is scanned", key, seen, wait, push.Program, key)
+			return parse, seen, fmt.Errorf("%s still waits at its %s after %s, so nothing went to %s. "+
+				"`ingestion items show %s` says where it stands, and a push run again hands it on once it is scanned", key, seen.Stage, wait, push.Program, key)
 		}
 		select {
 		case <-ctx.Done():
-			return parse, ctx.Err()
+			return parse, seen, ctx.Err()
 		case <-time.After(min(pause, time.Until(deadline))):
 		}
 		pause = min(2*pause, waitPollCeiling)
