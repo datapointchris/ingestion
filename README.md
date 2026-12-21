@@ -2030,8 +2030,9 @@ time as the save date, or the time it first landed where its source gave none, a
 learning's `/api/v1/resources` as a book whose copy is that PDF. It sends the item's title, the
 type `book`, the copy `pdf`, its key as `source_key`, and its file as `file_path`: the path of its
 live home below the `[serve.homes]` root that `[deliver.learning-resources]` names as `root`. It
-posts a video, which holds no bytes, as type `video` with its URL. `ypl-watch` adds a video to the
-playlist that its watch picked, through ypl, as the section on review's choices tells.
+posts a video, which holds no bytes, as type `video` with its URL. It posts any other item with a
+web link as type `article`, with its URL. `ypl-watch` adds a video to the playlist that its watch
+picked, through ypl, as the section on review's choices tells.
 
 A book's chapter takes its book's placement, so it goes where its book goes. `learning-resources`
 posts it as type `chapter`, `part_of` the resource that its book's delivery settled on. It sends
@@ -2143,10 +2144,11 @@ delivery  none: no destination in the set in force is default_for_side personal,
   The delivery then stays pending with that answer.
 - **`delivery  none:`** marks an item read as is that no deliverer takes. Its side has no default,
   its destination names no deliverer or is not declared, or the deliverer cannot take the item,
-  as `life-articles` cannot take one with no URL or a book's chapter, and `learning-resources`
-  one that is neither a PDF nor a book's chapter, or a book with no live home below its root. An
-  apply that changes any of these queues each such item. A chapter also reads `none:` while its
-  book's delivery has not settled, and for good where the app refused its book.
+  as `life-articles` cannot take one with no URL or a book's chapter. `learning-resources` takes a
+  PDF, a book's chapter and any item with a web link. It cannot take any other item, or a PDF with
+  no live home below its root. An apply that changes any of these queues each such item. A chapter
+  also reads `none:` while its book's delivery has not settled, and for good where the app refused
+  its book.
 
 Where no worker heard from lately claims a pending delivery's task, `items show` names the task's
 capability, as the sixth line shows. So a destination that failed reads apart from a deliverer
