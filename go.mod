@@ -15,7 +15,7 @@ require (
 	github.com/datapointchris/goselfupdate v0.11.6
 	github.com/datapointchris/gotermboard v0.80.0
 	github.com/datapointchris/gotermstyle v0.7.0
-	github.com/datapointchris/slate/client v0.19.1-0.20261221164851-82c7cc6c686b
+	github.com/datapointchris/slate/client v0.10.0
 	github.com/invopop/jsonschema v0.14.0
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/robfig/cron/v3 v3.0.1
