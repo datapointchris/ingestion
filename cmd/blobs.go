@@ -73,15 +73,15 @@ func runBlobsUnpaired(cmd *cobra.Command, _ []string) error {
 }
 
 func writeUnpaired(w io.Writer, a server.UnpairedAnswer) {
-	_, _ = fmt.Fprintf(w, "Blobs: %d in the volume, %d rows.\n", a.Files, a.Rows)
+	_, _ = printStripped(w, "Blobs: %d in the volume, %d rows.\n", a.Files, a.Rows)
 	if len(a.Unnamed) > 0 {
 		var size int64
 		for _, b := range a.Unnamed {
 			size += b.SizeBytes
 		}
-		_, _ = fmt.Fprintf(w, "\nRows that nothing names (%d, %s):\n", len(a.Unnamed), byteSize(size))
+		_, _ = printStripped(w, "\nRows that nothing names (%d, %s):\n", len(a.Unnamed), byteSize(size))
 		for _, b := range a.Unnamed {
-			_, _ = fmt.Fprintf(w, "  %s  %s  %s  created %s\n", b.SHA256, b.MediaType, byteSize(b.SizeBytes), localTime(b.CreatedTS))
+			_, _ = printStripped(w, "  %s  %s  %s  created %s\n", b.SHA256, b.MediaType, byteSize(b.SizeBytes), localTime(b.CreatedTS))
 		}
 	}
 	if len(a.Unrowed)+len(a.Missing)+len(a.Leftovers) == 0 {
@@ -89,21 +89,21 @@ func writeUnpaired(w io.Writer, a server.UnpairedAnswer) {
 		return
 	}
 	if len(a.Unrowed) > 0 {
-		_, _ = fmt.Fprintf(w, "\nBlobs with no row (%d):\n", len(a.Unrowed))
+		_, _ = printStripped(w, "\nBlobs with no row (%d):\n", len(a.Unrowed))
 		for _, f := range a.Unrowed {
-			_, _ = fmt.Fprintf(w, "  %s  %s  modified %s\n", *f.SHA256, byteSize(f.SizeBytes), localTime(f.ModifiedTS))
+			_, _ = printStripped(w, "  %s  %s  modified %s\n", *f.SHA256, byteSize(f.SizeBytes), localTime(f.ModifiedTS))
 		}
 	}
 	if len(a.Missing) > 0 {
-		_, _ = fmt.Fprintf(w, "\nRows with no bytes (%d):\n", len(a.Missing))
+		_, _ = printStripped(w, "\nRows with no bytes (%d):\n", len(a.Missing))
 		for _, b := range a.Missing {
-			_, _ = fmt.Fprintf(w, "  %s  %s  %s\n", b.SHA256, b.MediaType, byteSize(b.SizeBytes))
+			_, _ = printStripped(w, "  %s  %s  %s\n", b.SHA256, b.MediaType, byteSize(b.SizeBytes))
 		}
 	}
 	if len(a.Leftovers) > 0 {
-		_, _ = fmt.Fprintf(w, "\nLeftover files (%d):\n", len(a.Leftovers))
+		_, _ = printStripped(w, "\nLeftover files (%d):\n", len(a.Leftovers))
 		for _, f := range a.Leftovers {
-			_, _ = fmt.Fprintf(w, "  sha256/%s  %s  modified %s\n", *f.Path, byteSize(f.SizeBytes), localTime(f.ModifiedTS))
+			_, _ = printStripped(w, "  sha256/%s  %s  modified %s\n", *f.Path, byteSize(f.SizeBytes), localTime(f.ModifiedTS))
 		}
 	}
 }

@@ -23,7 +23,8 @@ import (
 
 // items list --keys prints the newest keys alone up to its limit, items show
 // reaches a Reddit post from a link the service resolves, a key that is not
-// one exits 2, and blobs unpaired names a stray blob and exits 3.
+// one exits 2, and blobs unpaired names a stray blob and exits 3. A title's
+// terminal control sequence never reaches the terminal.
 func TestItemsListAndShowReadTheServiceAndUnpairedExits3OnAStrayBlob(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -42,7 +43,7 @@ func TestItemsListAndShowReadTheServiceAndUnpairedExits3OnAStrayBlob(t *testing.
 	}
 	var landed []string
 	for _, link := range []string{"https://example.com/a", "https://www.reddit.com/r/golang/comments/aq7ggd/a_post/", "https://example.com/b"} {
-		l, err := lander.Land(ctx, landing.Arrival{Connector: "phone", Zone: store.Outside, MediaType: "text/uri-list", URL: link})
+		l, err := lander.Land(ctx, landing.Arrival{Connector: "phone", Zone: store.Outside, MediaType: "text/uri-list", URL: link, Title: "a\x1b]0;renamed\x07 title"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,6 +71,11 @@ func TestItemsListAndShowReadTheServiceAndUnpairedExits3OnAStrayBlob(t *testing.
 	out, err := runCLI(t, "items", "list", "--keys", "--limit", "2", "--config", config)
 	if err != nil || out != strings.Join(landed[:2], "\n")+"\n" {
 		t.Errorf("items list --keys printed %q, %v; want %v one per line", out, err, landed[:2])
+	}
+	for _, args := range [][]string{{"items", "list"}, {"items", "show", landed[0]}} {
+		if out, err := runCLI(t, append(args, "--config", config)...); err != nil || strings.ContainsAny(out, "\x1b\x07") {
+			t.Errorf("%v printed %q, %v, want the title's terminal control sequence stripped", args, out, err)
+		}
 	}
 	out, err = runCLI(t, "items", "show", "https://old.reddit.com/r/golang/comments/aq7ggd/a_post/?utm_source=share", "--json", "--config", config)
 	var shown server.ItemAnswer

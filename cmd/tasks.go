@@ -126,7 +126,7 @@ func runTasksList(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if answer.WorkersHidden > 0 {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%d workers not heard from in the last %s are left out; --all-workers lists them.\n",
+		_, _ = printStripped(cmd.ErrOrStderr(), "%d workers not heard from in the last %s are left out; --all-workers lists them.\n",
 			answer.WorkersHidden, shortDuration(server.WorkersHeardWithin))
 	}
 	w := cmd.OutOrStdout()
@@ -154,7 +154,7 @@ func runTasksRetry(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	t := answer.Task
-	_, err = fmt.Fprintf(w, "Task %s, %s on %s, is %s.\n", t.ID, t.Stage, taskSubject(t), t.State)
+	_, err = printStripped(w, "Task %s, %s on %s, is %s.\n", t.ID, t.Stage, taskSubject(t), t.State)
 	return err
 }
 
@@ -179,7 +179,7 @@ func writeTasks(w io.Writer, answer server.TasksAnswer) {
 		if t.HeldBy != nil {
 			state += " (held by " + *t.HeldBy + ")"
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
+		_, _ = printStripped(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
 			t.ID, taskSubject(t), t.Stage, t.Capability, state, t.Attempts, lease, localTime(t.UpdatedTS))
 	}
 	if len(answer.Tasks) == 0 {
@@ -192,7 +192,7 @@ func writeTasks(w io.Writer, answer server.TasksAnswer) {
 		if capabilities == "" {
 			capabilities = "—"
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", wk.ID, wk.Version, capabilities, localTime(wk.StartedTS), localTime(wk.HeartbeatTS))
+		_, _ = printStripped(table, "%s\t%s\t%s\t%s\t%s\n", wk.ID, wk.Version, capabilities, localTime(wk.StartedTS), localTime(wk.HeartbeatTS))
 	}
 	if len(answer.Workers) == 0 {
 		_, _ = fmt.Fprintln(table, "(none)")

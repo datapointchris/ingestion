@@ -212,10 +212,10 @@ func runConnectorsApply(cmd *cobra.Command, args []string) error {
 	}
 	w := cmd.OutOrStdout()
 	if answer.Unchanged {
-		_, err = fmt.Fprintf(w, "%s is already in force, so nothing changed.\n", shortCommit(answer.Commit))
+		_, err = printStripped(w, "%s is already in force, so nothing changed.\n", shortCommit(answer.Commit))
 		return err
 	}
-	_, err = fmt.Fprintf(w, "Applied %s: %d connectors, %d routing rules, %d destinations.\n",
+	_, err = printStripped(w, "Applied %s: %d connectors, %d routing rules, %d destinations.\n",
 		shortCommit(answer.Commit), answer.Connectors, answer.RoutingRules, answer.Destinations)
 	return err
 }
@@ -355,14 +355,14 @@ func writeConnectors(w io.Writer, applied *string, list []server.ConnectorView, 
 		if c.LastDeliveryTS != nil {
 			last = shortTime(*c.LastDeliveryTS)
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s\t\n", c.Name, c.Mode, shortCommit(c.AppliedCommit), last,
+		_, _ = printStripped(table, "%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s\t\n", c.Name, c.Mode, shortCommit(c.AppliedCommit), last,
 			c.Items, c.Waiting, c.Review, c.Failed, heldText(c), dueText(c, now))
 	}
 	switch {
 	case applied == nil:
 		_, _ = fmt.Fprintln(table, "(no declarations applied)\t")
 	case len(list) == 0:
-		_, _ = fmt.Fprintf(table, "(the set in force, %s, declares no connector)\t\n", shortCommit(*applied))
+		_, _ = printStripped(table, "(the set in force, %s, declares no connector)\t\n", shortCommit(*applied))
 	}
 	_ = table.Flush()
 }
@@ -450,13 +450,13 @@ func writeConnector(w io.Writer, c server.ConnectorView, now time.Time) {
 		zone = string(*c.Zone)
 	}
 	if c.Undeclared {
-		_, _ = fmt.Fprintf(w, "%s   %s   %s, last declared in %s   zone %s\n", c.Name, c.Mode, notInForce, shortCommit(c.AppliedCommit), zone)
+		_, _ = printStripped(w, "%s   %s   %s, last declared in %s   zone %s\n", c.Name, c.Mode, notInForce, shortCommit(c.AppliedCommit), zone)
 	} else {
-		_, _ = fmt.Fprintf(w, "%s   %s   applied %s   zone %s   due %s\n", c.Name, c.Mode, shortCommit(c.AppliedCommit), zone, dueText(c, now))
+		_, _ = printStripped(w, "%s   %s   applied %s   zone %s   due %s\n", c.Name, c.Mode, shortCommit(c.AppliedCommit), zone, dueText(c, now))
 	}
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	row := func(label, format string, args ...any) {
-		_, _ = fmt.Fprintf(table, "  %s\t"+format+"\n", append([]any{label}, args...)...)
+		_, _ = printStripped(table, "  %s\t"+format+"\n", append([]any{label}, args...)...)
 	}
 	row("source", "%s", c.Source)
 	tags := "none"
@@ -518,11 +518,11 @@ func runConnectorsRun(cmd *cobra.Command, args []string) error {
 	w := cmd.OutOrStdout()
 	switch {
 	case answer.TaskID != nil && status == http.StatusCreated:
-		_, err = fmt.Fprintf(w, "Queued poll task %s for %s.\n", *answer.TaskID, answer.Connector)
+		_, err = printStripped(w, "Queued poll task %s for %s.\n", *answer.TaskID, answer.Connector)
 	case answer.TaskID != nil:
-		_, err = fmt.Fprintf(w, "A poll of %s is already in flight as task %s.\n", answer.Connector, *answer.TaskID)
+		_, err = printStripped(w, "A poll of %s is already in flight as task %s.\n", answer.Connector, *answer.TaskID)
 	default:
-		_, err = fmt.Fprintf(w, "%s is due now, and the service scans its folder next.\n", answer.Connector)
+		_, err = printStripped(w, "%s is due now, and the service scans its folder next.\n", answer.Connector)
 	}
 	return err
 }
@@ -536,7 +536,7 @@ func runConnectorsHold(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return refusedAsUsage(err)
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Held %s since %s, and %d queued tasks wait until `ingestion connectors release %s`.\n",
+	_, err = printStripped(cmd.OutOrStdout(), "Held %s since %s, and %d queued tasks wait until `ingestion connectors release %s`.\n",
 		answer.Connector, localTime(answer.HeldTS), answer.Held, answer.Connector)
 	return err
 }
@@ -550,7 +550,7 @@ func runConnectorsRelease(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return refusedAsUsage(err)
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Released %s, and queued the %d tasks it held.\n", answer.Connector, answer.Released)
+	_, err = printStripped(cmd.OutOrStdout(), "Released %s, and queued the %d tasks it held.\n", answer.Connector, answer.Released)
 	return err
 }
 

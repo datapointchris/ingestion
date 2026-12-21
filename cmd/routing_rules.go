@@ -126,7 +126,7 @@ func runGatesRoutingRulesList(cmd *cobra.Command, _ []string) error {
 		if r.Retired {
 			state = "retired"
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Name, r.Sequence, r.Action, matchWords(r.Match), orDash(r.Destination),
+		_, _ = printStripped(table, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Name, r.Sequence, r.Action, matchWords(r.Match), orDash(r.Destination),
 			earnedtrust.Percent(r.ReviewShare), state, r.DecidedBy)
 	}
 	if len(answer.Rules) == 0 {
@@ -170,14 +170,14 @@ func runGatesRoutingRulesPut(cmd *cobra.Command, args []string) error {
 	}
 	r := answer.Rule
 	if !answer.Appended {
-		_, err = fmt.Fprintf(w, "Routing rule %s already says this at version %d, so nothing was appended.\n", r.Name, r.Sequence)
+		_, err = printStripped(w, "Routing rule %s already says this at version %d, so nothing was appended.\n", r.Name, r.Sequence)
 		return err
 	}
 	does := "drops each item " + matchWords(r.Match)
 	if r.Destination != nil {
 		does = "places each item " + matchWords(r.Match) + " on " + *r.Destination
 	}
-	_, err = fmt.Fprintf(w, "Accepted routing rule %s as version %d. It %s, and sends %s of them to review as rule-would-hide.\n",
+	_, err = printStripped(w, "Accepted routing rule %s as version %d. It %s, and sends %s of them to review as rule-would-hide.\n",
 		r.Name, r.Sequence, does, earnedtrust.Percent(r.ReviewShare))
 	return err
 }
@@ -196,10 +196,10 @@ func runGatesRoutingRulesRetire(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if !answer.Appended {
-		_, err = fmt.Fprintf(w, "Routing rule %s was retired already, at version %d.\n", answer.Rule.Name, answer.Rule.Sequence)
+		_, err = printStripped(w, "Routing rule %s was retired already, at version %d.\n", answer.Rule.Name, answer.Rule.Sequence)
 		return err
 	}
-	_, err = fmt.Fprintf(w, "Retired routing rule %s as version %d. The side gate decided again each item that it dropped or sent to review, "+
+	_, err = printStripped(w, "Retired routing rule %s as version %d. The side gate decided again each item that it dropped or sent to review, "+
 		"and each item that it placed stays there.\n", answer.Rule.Name, answer.Rule.Sequence)
 	return err
 }

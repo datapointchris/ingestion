@@ -503,6 +503,9 @@ inputs and its version, and gets back the structured answer.
   not name. A change to a typed row's types changes `openapi.json`. CI refuses a change that
   breaks a reader, by `oasdiff breaking --fail-on ERR` against the base.
 - **A CLI command whose server gave no answer exits 4**, and does nothing locally.
+- **A command prints the service's strings for a person through `printStripped`.** An outsider
+  wrote each title, so it can carry a sequence that a terminal obeys. `--json` prints the answer
+  as it came, because its encoding escapes each control character.
 
 ## Testing
 

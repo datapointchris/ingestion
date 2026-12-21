@@ -258,7 +258,7 @@ func writeReview(w io.Writer, items []server.ReviewItem) {
 		if it.Guess != nil {
 			guess = fmt.Sprintf("%s %.2f", it.Guess.Side, it.Guess.Confidence)
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", it.Key, it.Zone, it.Reason, guess, localTime(it.WaitingSinceTS), orDash(it.Title))
+		_, _ = printStripped(table, "%s\t%s\t%s\t%s\t%s\t%s\n", it.Key, it.Zone, it.Reason, guess, localTime(it.WaitingSinceTS), orDash(it.Title))
 	}
 	if len(items) == 0 {
 		_, _ = fmt.Fprintln(table, "(none)")
@@ -305,7 +305,7 @@ func runReviewPlace(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	} else {
-		_, _ = fmt.Fprintln(stderr, placedSentence(answer, body.Rating))
+		_, _ = printStripped(stderr, "%s\n", placedSentence(answer, body.Rating))
 	}
 	return relateHere(ctx, config, api, answer.Key, psycheJSON, stdout, stderr)
 }
@@ -380,7 +380,7 @@ func sendReview(cmd *cobra.Command, route server.Route, key, verb string, body a
 		_, err := w.Write(raw)
 		return err
 	}
-	_, err = fmt.Fprintln(w, placedSentence(answer, rating))
+	_, err = printStripped(w, "%s\n", placedSentence(answer, rating))
 	return err
 }
 

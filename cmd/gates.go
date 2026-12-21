@@ -198,31 +198,31 @@ func writeProposal(w io.Writer, p store.PromptProposal) {
 	if p.LabeledAfter != nil {
 		window = "after " + localTime(*p.LabeledAfter) + ", " + window
 	}
-	_, _ = fmt.Fprintf(w, "Proposal %s changes the %s prompt at %s, from %d misses labeled %s.\n",
+	_, _ = printStripped(w, "Proposal %s changes the %s prompt at %s, from %d misses labeled %s.\n",
 		p.ID, p.Prompt, versionWords(p.PromptVersion), p.MissCount, window)
 	switch p.State {
 	case store.OutputWaiting:
 		_, _ = fmt.Fprintln(w, "  Its draft waits on its run.")
 		return
 	case store.OutputFailed:
-		_, _ = fmt.Fprintf(w, "  Its draft failed: %s\n", orDash(p.Error))
+		_, _ = printStripped(w, "  Its draft failed: %s\n", orDash(p.Error))
 		return
 	}
 	var draft promptproposal.Answer
 	if err := json.Unmarshal(p.Answer, &draft); err != nil {
-		_, _ = fmt.Fprintf(w, "  Its draft does not read as a draft: %v\n", err)
+		_, _ = printStripped(w, "  Its draft does not read as a draft: %v\n", err)
 		return
 	}
-	_, _ = fmt.Fprintf(w, "  drafted by %s at %s\n", orDash(cmp.Or(p.AnsweredModel, p.Model)), orDash(p.Effort))
-	_, _ = fmt.Fprintf(w, "  pattern  %s\n", draft.Pattern)
-	_, _ = fmt.Fprintf(w, "  change   %s\n", draft.Change)
+	_, _ = printStripped(w, "  drafted by %s at %s\n", orDash(cmp.Or(p.AnsweredModel, p.Model)), orDash(p.Effort))
+	_, _ = printStripped(w, "  pattern  %s\n", draft.Pattern)
+	_, _ = printStripped(w, "  change   %s\n", draft.Change)
 	for n, e := range draft.Edits {
-		_, _ = fmt.Fprintf(w, "  edit %d\n", n+1)
+		_, _ = printStripped(w, "  edit %d\n", n+1)
 		for line := range strings.SplitSeq(e.Before, "\n") {
-			_, _ = fmt.Fprintf(w, "    - %s\n", line)
+			_, _ = printStripped(w, "    - %s\n", line)
 		}
 		for line := range strings.SplitSeq(e.After, "\n") {
-			_, _ = fmt.Fprintf(w, "    + %s\n", line)
+			_, _ = printStripped(w, "    + %s\n", line)
 		}
 	}
 	if len(draft.Edits) == 0 {
@@ -232,7 +232,7 @@ func writeProposal(w io.Writer, p store.PromptProposal) {
 	for i, n := range draft.Answers {
 		answered[i] = strconv.Itoa(n)
 	}
-	_, _ = fmt.Fprintf(w, "  answers  %d of %d misses: %s\n", len(draft.Answers), p.MissCount, strings.Join(answered, ", "))
+	_, _ = printStripped(w, "  answers  %d of %d misses: %s\n", len(draft.Answers), p.MissCount, strings.Join(answered, ", "))
 }
 
 func runGatesTrustList(cmd *cobra.Command, _ []string) error {
@@ -252,7 +252,7 @@ func runGatesTrustList(cmd *cobra.Command, _ []string) error {
 	for _, s := range answer.Rule.Shares {
 		shares = append(shares, earnedtrust.Percent(s))
 	}
-	_, _ = fmt.Fprintf(w, "A straight run of %d agreeing marks earns asking. Rungs 1 up show %s of the gate's drops.\n\n",
+	_, _ = printStripped(w, "A straight run of %d agreeing marks earns asking. Rungs 1 up show %s of the gate's drops.\n\n",
 		answer.Rule.Run, strings.Join(shares, ", "))
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "FAMILY\tRUNG\tRUN\tSTRAIGHT RUN\tSHOWS\tASKS\tPROMOTED BY")
@@ -261,7 +261,7 @@ func runGatesTrustList(cmd *cobra.Command, _ []string) error {
 		if g.AsksPromotion {
 			asks = "yes"
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%d\t%d\t%d of %d\t%s\t%s\t%s\n", g.Family, g.Rung, g.Run, g.StraightRun, g.Threshold,
+		_, _ = printStripped(table, "%s\t%d\t%d\t%d of %d\t%s\t%s\t%s\n", g.Family, g.Rung, g.Run, g.StraightRun, g.Threshold,
 			earnedtrust.Percent(g.Share), asks, orDash(g.PromotedBy))
 	}
 	if len(answer.Families) == 0 {
@@ -286,11 +286,11 @@ func runGatesTrustPromote(cmd *cobra.Command, args []string) error {
 	}
 	g := answer.Family
 	if g.Rung == 0 {
-		_, err = fmt.Fprintf(w, "Promoted %s. Its straight run is %d of %d, so it shows every drop until the run reaches %d.\n",
+		_, err = printStripped(w, "Promoted %s. Its straight run is %d of %d, so it shows every drop until the run reaches %d.\n",
 			g.Family, g.StraightRun, g.Threshold, g.Threshold)
 		return err
 	}
-	_, err = fmt.Fprintf(w, "Promoted %s to rung %d, which shows %s of the gate's drops and drops the rest as quality-drop.\n",
+	_, err = printStripped(w, "Promoted %s to rung %d, which shows %s of the gate's drops and drops the rest as quality-drop.\n",
 		g.Family, g.Rung, earnedtrust.Percent(g.Share))
 	return err
 }
@@ -309,12 +309,12 @@ func runGatesAgreement(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	l := report.Labels
-	_, _ = fmt.Fprintf(w, "%d items a person placed from review: %d personal, %d fleet, %d dropped. %d hold no quality answer.\n",
+	_, _ = printStripped(w, "%d items a person placed from review: %d personal, %d fleet, %d dropped. %d hold no quality answer.\n",
 		l.Items, l.Personal, l.Fleet, l.Drop, report.Unanswered)
 	writeGate(w, "quality gate, drop floor", report.Quality)
 	writeGate(w, "side guess, floor", report.Side)
 	for _, arm := range report.Arms {
-		_, _ = fmt.Fprintf(w, "\n%s arm on %d labeled items, beside the gate's answers to the same prompt\n", arm.Model, arm.Items)
+		_, _ = printStripped(w, "\n%s arm on %d labeled items, beside the gate's answers to the same prompt\n", arm.Model, arm.Items)
 		writeGate(w, arm.Model+" quality verdict, drop floor", arm.Arm.Quality)
 		writeGate(w, "the gate's quality verdict on the same items, drop floor", arm.Gate.Quality)
 		writeGate(w, arm.Model+" side guess, floor", arm.Arm.Side)
@@ -327,11 +327,11 @@ func runGatesAgreement(cmd *cobra.Command, _ []string) error {
 // writeNotes prints how each note's draft fared, a row overall and one for
 // each confidence band.
 func writeNotes(w io.Writer, n accuracy.NoteDrafts) {
-	_, _ = fmt.Fprintf(w, "\nnote drafts, floor %.2f\n", n.Floor)
+	_, _ = printStripped(w, "\nnote drafts, floor %.2f\n", n.Floor)
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "BY\tDRAFTS\tKEPT\tAPPLIED\tREWRITTEN\tWAITING\tOTHER\tKEPT SHARE")
 	row := func(by string, c accuracy.NoteCounts) {
-		_, _ = fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", by, c.Drafts, c.Kept, c.Applied, c.Rewritten, c.Waiting, c.Other, percent(c.KeptShare))
+		_, _ = printStripped(table, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", by, c.Drafts, c.Kept, c.Applied, c.Rewritten, c.Waiting, c.Other, percent(c.KeptShare))
 	}
 	row("all", n.Overall)
 	for _, b := range n.ByConfidence {
@@ -343,11 +343,11 @@ func writeNotes(w io.Writer, n accuracy.NoteDrafts) {
 // writeGate prints one gate's agreement as a table, a row overall and one for
 // each band, connector, model and prompt version.
 func writeGate(w io.Writer, title string, g accuracy.Gate) {
-	_, _ = fmt.Fprintf(w, "\n%s %.2f\n", title, g.Floor)
+	_, _ = printStripped(w, "\n%s %.2f\n", title, g.Floor)
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "BY\tCOMPARED\tAGREED\tDISAGREED\tUNSURE\tAGREEMENT\tANSWER BY PLACEMENT")
 	row := func(by string, c accuracy.Counts) {
-		_, _ = fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%s\t%s\n", by, c.Comparisons, c.Agreed, c.Disagreed, c.Unsure, percent(c.Agreement), pairs(c.Answers))
+		_, _ = printStripped(table, "%s\t%d\t%d\t%d\t%d\t%s\t%s\n", by, c.Comparisons, c.Agreed, c.Disagreed, c.Unsure, percent(c.Agreement), pairs(c.Answers))
 	}
 	row("all", g.Overall)
 	for _, b := range g.ByConfidence {

@@ -250,14 +250,14 @@ func runTUI(ctx context.Context, stderr io.Writer, o tuiOptions) error {
 	errs := []error{err}
 	for _, board := range boards {
 		announce := func(doing []string) {
-			_, _ = fmt.Fprintf(stderr, "ingestion tui waits for %d decision(s) to end: %s\n", len(doing), strings.Join(doing, "; "))
+			_, _ = printStripped(stderr, "ingestion tui waits for %d decision(s) to end: %s\n", len(doing), strings.Join(doing, "; "))
 		}
 		for _, ended := range board.AwaitWrites(announce) {
 			if ended.Failed {
 				errs = append(errs, errors.New(ended.Said))
 				continue
 			}
-			_, _ = fmt.Fprintln(stderr, ended.Said)
+			_, _ = printStripped(stderr, "%s\n", ended.Said)
 		}
 	}
 	return errors.Join(errs...)

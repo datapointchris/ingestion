@@ -282,18 +282,18 @@ func runItemsReplay(cmd *cobra.Command, _ []string) error {
 		stageWords += " (" + *answer.Model + ")"
 	}
 	if answer.Items == 0 {
-		_, err = fmt.Fprintf(w, "Queued nothing: %s runs on none of the selected items.\n", stageWords)
+		_, err = printStripped(w, "Queued nothing: %s runs on none of the selected items.\n", stageWords)
 		return err
 	}
 	if answer.Queued {
-		_, err = fmt.Fprintf(w, "Queued %s on %d items.\n", stageWords, answer.Items)
+		_, err = printStripped(w, "Queued %s on %d items.\n", stageWords, answer.Items)
 		return err
 	}
 	if e := answer.Estimate; e != nil {
-		_, err = fmt.Fprintf(w, "%s would run on %d items, estimated at uncached input %d, cache write %d, cache read %d and output %d tokens.\n",
+		_, err = printStripped(w, "%s would run on %d items, estimated at uncached input %d, cache write %d, cache read %d and output %d tokens.\n",
 			stageWords, answer.Items, e.UncachedInput, e.CacheWrite, e.CacheRead, e.Output)
 	} else {
-		_, err = fmt.Fprintf(w, "%s would run on %d items. No stored run of it gives an estimate of its tokens.\n", stageWords, answer.Items)
+		_, err = printStripped(w, "%s would run on %d items. No stored run of it gives an estimate of its tokens.\n", stageWords, answer.Items)
 	}
 	if err != nil {
 		return err
@@ -323,7 +323,7 @@ func runItemsList(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if answer.Next != nil && !asJSON {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "More items are held than the %d listed; a larger --limit lists them.\n", limit)
+		_, _ = printStripped(cmd.ErrOrStderr(), "More items are held than the %d listed; a larger --limit lists them.\n", limit)
 	}
 	w := cmd.OutOrStdout()
 	switch {
@@ -336,7 +336,7 @@ func runItemsList(cmd *cobra.Command, _ []string) error {
 		return err
 	case keys:
 		for _, it := range answer.Items {
-			if _, err := fmt.Fprintln(w, it.Key); err != nil {
+			if _, err := printStripped(w, "%s\n", it.Key); err != nil {
 				return err
 			}
 		}
@@ -401,7 +401,7 @@ func writeItems(w io.Writer, items []server.ItemListed) {
 		if it.WaitingAt != nil {
 			phase += " at " + *it.WaitingAt
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		_, _ = printStripped(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			it.Key, it.Zone, phase, it.Outcome, strings.Join(it.Connectors, ","), localTime(it.CreatedTS), orDash(it.Title))
 	}
 	if len(items) == 0 {
@@ -460,10 +460,10 @@ func writeItem(w io.Writer, a server.ItemAnswer) {
 	if it.WaitingAt != nil {
 		phase += " at " + *it.WaitingAt
 	}
-	_, _ = fmt.Fprintf(w, "%s   %s   %s\n", it.Key, it.Zone, phase)
+	_, _ = printStripped(w, "%s   %s   %s\n", it.Key, it.Zone, phase)
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	row := func(label, format string, args ...any) {
-		_, _ = fmt.Fprintf(table, "  %s\t"+format+"\n", append([]any{label}, args...)...)
+		_, _ = printStripped(table, "  %s\t"+format+"\n", append([]any{label}, args...)...)
 	}
 	if it.Title != nil {
 		row("title", "%s", *it.Title)
@@ -778,10 +778,10 @@ func runItemsDrop(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if status == http.StatusOK {
-		_, err = fmt.Fprintf(w, "%s was already dropped into %s, so nothing landed: it holds %s.\n", name, connector, itemCount(len(answer.Items)))
+		_, err = printStripped(w, "%s was already dropped into %s, so nothing landed: it holds %s.\n", name, connector, itemCount(len(answer.Items)))
 		return err
 	}
-	_, err = fmt.Fprintf(w, "Dropped %s into %s: it holds %s, %d of them new.\n", name, connector, itemCount(len(answer.Items)), created)
+	_, err = printStripped(w, "Dropped %s into %s: it holds %s, %d of them new.\n", name, connector, itemCount(len(answer.Items)), created)
 	return err
 }
 

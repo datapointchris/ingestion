@@ -64,7 +64,7 @@ func runItemsMark(cmd *cobra.Command, args []string) error {
 		_, err := w.Write(raw)
 		return err
 	}
-	_, err = fmt.Fprintln(w, markedSentence(answer))
+	_, err = printStripped(w, "%s\n", markedSentence(answer))
 	return err
 }
 

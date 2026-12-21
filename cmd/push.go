@@ -123,7 +123,7 @@ func runPush(cmd *cobra.Command, args []string) error {
 		if !pushed.Created {
 			landedWords = "found"
 		}
-		_, _ = fmt.Fprintf(stderr, "%s %s through %s, placed at %s\n", landedWords, pushed.Key, connector, push.Program)
+		_, _ = printStripped(stderr, "%s %s through %s, placed at %s\n", landedWords, pushed.Key, connector, push.Program)
 		target = "/api/v1/items/" + url.PathEscape(pushed.Key)
 	case errors.As(err, &refused) && refused.Code == server.CodeParseNotFound:
 	case err != nil:
@@ -183,10 +183,10 @@ func relateParse(ctx context.Context, config, api, target string, parse server.P
 		}
 		added = push.Enrich(item)
 		for _, left := range added.Left {
-			_, _ = fmt.Fprintln(stderr, left)
+			_, _ = printStripped(stderr, "%s\n", left)
 		}
 		if len(added.Left) > 0 {
-			_, _ = fmt.Fprintf(stderr, "`ingestion items show %s` says where each stage stands\n", parse.Key)
+			_, _ = printStripped(stderr, "`ingestion items show %s` says where each stage stands\n", parse.Key)
 		}
 	}
 	doc, err := push.Write(parse, added.Enriched)
@@ -197,7 +197,7 @@ func relateParse(ctx context.Context, config, api, target string, parse server.P
 	if len(added.From) > 0 {
 		enrichedWords = ", enriched by " + strings.Join(added.From, " and ")
 	}
-	_, _ = fmt.Fprintf(stderr, "pushing %s to %s relate: %s, %s, %s%s\n", doc.Key, push.Program,
+	_, _ = printStripped(stderr, "pushing %s to %s relate: %s, %s, %s%s\n", doc.Key, push.Program,
 		counted(len(doc.Units), "unit"), counted(len(doc.Findings), "finding"), counted(len(doc.Suggested), "suggestion"), enrichedWords)
 	return push.Relate(ctx, doc, psycheJSON, stdout, stderr)
 }
@@ -301,7 +301,7 @@ func waitForScan(ctx context.Context, config, api, target string, wait time.Dura
 		}
 		switch left := time.Until(deadline); {
 		case left > 0 && silent == nil && seen.Stage != said:
-			_, _ = fmt.Fprintf(stderr, "waiting up to %s for %s's %s\n", left.Round(time.Second), key, seen.Stage)
+			_, _ = printStripped(stderr, "waiting up to %s for %s's %s\n", left.Round(time.Second), key, seen.Stage)
 			said = seen.Stage
 		case left > 0:
 		case silent != nil && seen.Stage == "":

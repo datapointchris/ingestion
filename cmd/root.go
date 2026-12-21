@@ -9,6 +9,7 @@ import (
 
 	"github.com/datapointchris/goclikit"
 	"github.com/datapointchris/goselfupdate/autoupdate"
+	"github.com/datapointchris/gotermboard/terminalcontrol"
 	"github.com/datapointchris/gotermstyle/cobrahelp"
 	"github.com/spf13/cobra"
 
@@ -78,7 +79,8 @@ func Execute() {
 // exitCode prints what err leaves unsaid to w and answers the process's exit code.
 func exitCode(w io.Writer, err error) int {
 	if !errors.Is(err, goclikit.ErrReported) {
-		_, _ = fmt.Fprintln(w, err)
+		// An error can carry the service's words. It may run over several lines, as an invalid set's does.
+		_, _ = fmt.Fprintln(w, terminalcontrol.Strip(err.Error()))
 	}
 	// 2 says the command line was wrong rather than the run. A caller retries
 	// with different arguments only on this code.
