@@ -151,7 +151,7 @@ func runGatesRoutingRulesPut(cmd *cobra.Command, args []string) error {
 	body.Match.Field, _ = f.GetString("field")
 	body.Match.Values, _ = f.GetStringArray("value")
 	body.Proposal, _ = f.GetString("proposal")
-	if err := routingRuleUsage(block, keep != "", body.Match, f.Changed("review-share")); err != nil {
+	if err := routingRuleUsage(block, keep != "", body.Match, f.Changed("review-share"), share); err != nil {
 		return err
 	}
 	encoded, err := json.Marshal(body)
@@ -205,8 +205,9 @@ func runGatesRoutingRulesRetire(cmd *cobra.Command, args []string) error {
 }
 
 // routingRuleUsage is a usage error naming each part that put's command line
-// lacks or doubles, all in one sentence, so one retry writes the rule.
-func routingRuleUsage(block, keep bool, m connectors.Match, shareGiven bool) error {
+// lacks, doubles or gives out of range, all in one sentence, so one retry
+// writes the rule.
+func routingRuleUsage(block, keep bool, m connectors.Match, shareGiven bool, share float64) error {
 	var wrong []string
 	switch {
 	case block && keep:
@@ -222,8 +223,12 @@ func routingRuleUsage(block, keep bool, m connectors.Match, shareGiven bool) err
 	case m.Field != "" && len(m.Values) == 0:
 		wrong = append(wrong, "--field matches only the values that --value names, so give at least one --value")
 	}
-	if !shareGiven {
+	switch {
+	case !shareGiven:
 		wrong = append(wrong, "give --review-share, the share of matched items that wait in review, from 0 to 1")
+	// NaN parses as a share and compares false with both ends, so the range is what passes.
+	case !(share >= 0 && share <= 1):
+		wrong = append(wrong, fmt.Sprintf("--review-share runs from 0 to 1, not %v", share))
 	}
 	if len(wrong) == 0 {
 		return nil
