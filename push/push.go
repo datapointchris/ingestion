@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/datapointchris/ingestion/localprogram"
 	"github.com/datapointchris/ingestion/modelread"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/route"
@@ -302,7 +303,7 @@ func Relate(ctx context.Context, doc Document, asJSON bool, stdout, stderr io.Wr
 	if asJSON {
 		args = append(args, "--json")
 	}
-	c := exec.CommandContext(ctx, path, args...)
+	c := localprogram.Command(ctx, path, args...)
 	c.Stdin, c.Stdout, c.Stderr = bytes.NewReader(body), stdout, stderr
 	err = c.Run()
 	var exit *exec.ExitError

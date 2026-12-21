@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -21,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/connectors"
+	"github.com/datapointchris/ingestion/localprogram"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 )
@@ -232,7 +232,7 @@ func contains(ctx context.Context, dir, current string) error {
 	if !fullSHA.MatchString(current) {
 		return nil
 	}
-	git, err := gitAt(ctx, dir)
+	git, err := localprogram.GitIn(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -268,7 +268,7 @@ func appliedCommit(ctx context.Context, dir string, set connectors.Set) (string,
 	}
 	sum := sha256.Sum256(encoded)
 	digest := hex.EncodeToString(sum[:])[:12]
-	git, err := gitAt(ctx, dir)
+	git, err := localprogram.GitIn(ctx, dir)
 	if err != nil {
 		return "", err
 	}
@@ -288,32 +288,6 @@ func appliedCommit(ctx context.Context, dir string, set connectors.Set) (string,
 		commit += "+dirty." + digest
 	}
 	return commit, nil
-}
-
-// gitAt answers a builder of git commands that find their repository from dir.
-// Each runs without the variables `git rev-parse --local-env-vars` names, such
-// as the GIT_DIR a hook exports, so a run inside a hook reads dir's own
-// repository.
-func gitAt(ctx context.Context, dir string) (func(args ...string) *exec.Cmd, error) {
-	local, err := exec.CommandContext(ctx, "git", "rev-parse", "--local-env-vars").Output()
-	if err != nil {
-		return nil, fmt.Errorf("ask git which variables locate a repository: %w", err)
-	}
-	drop := map[string]bool{}
-	for _, name := range strings.Fields(string(local)) {
-		drop[name] = true
-	}
-	var env []string
-	for _, kv := range os.Environ() {
-		if name, _, _ := strings.Cut(kv, "="); !drop[name] {
-			env = append(env, kv)
-		}
-	}
-	return func(args ...string) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = env
-		return cmd
-	}, nil
 }
 
 // shortCommit is commit as a person reads it: a full SHA's first 7, with any

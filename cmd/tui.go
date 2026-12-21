@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/datapointchris/ingestion/localprogram"
 	"github.com/datapointchris/ingestion/push"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
@@ -364,7 +365,7 @@ func (s reviewService) Relate(ctx context.Context, key string) *exec.Cmd {
 		args = append(args, "--api", s.api)
 	}
 	script := `"$@"; status=$?; printf '\n%s' 'enter returns to the board '; read -r _; exit "$status"`
-	return exec.CommandContext(ctx, "sh", append([]string{"-c", script, "sh"}, args...)...)
+	return localprogram.Command(ctx, "sh", append([]string{"-c", script, "sh"}, args...)...)
 }
 
 // playlistsProgram lists the playlists that a watch picks from, on this machine.
@@ -378,7 +379,7 @@ func (s reviewService) Playlists(ctx context.Context) ([]review.Playlist, error)
 		return nil, fmt.Errorf("%s is not on this machine's PATH, so no playlist is listed: type one", playlistsProgram)
 	}
 	var stderr strings.Builder
-	cmd := exec.CommandContext(ctx, path, "playlists", "list", "--json")
+	cmd := localprogram.Command(ctx, path, "playlists", "list", "--json")
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {

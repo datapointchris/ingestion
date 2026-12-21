@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/datapointchris/ingestion/comments"
 	"github.com/datapointchris/ingestion/itemflow"
+	"github.com/datapointchris/ingestion/localprogram"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 )
@@ -56,7 +56,7 @@ func (b *Board) openSession(m *gotermboard.Model, it item, p parsed, note string
 		return nil
 	}
 	key := it.Key
-	cmd := exec.CommandContext(b.ctx, "claude", sessionArgs(dir, briefWithNote(sessionBrief(key, card, b.queue.Value().choices), note))...)
+	cmd := localprogram.Command(b.ctx, "claude", sessionArgs(dir, briefWithNote(sessionBrief(key, card, b.queue.Value().choices), note))...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(os.Environ(), sessionResourceAttributes(os.Getenv(resourceAttributesVariable), key))
 	return b.outside.HandOver(m, cmd, func(m *gotermboard.Model, err error, _ []byte) tea.Cmd {

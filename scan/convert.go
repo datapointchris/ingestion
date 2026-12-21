@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -20,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/datapointchris/ingestion/localprogram"
 	"github.com/datapointchris/ingestion/schemas"
 )
 
@@ -228,7 +228,11 @@ func atrCommit(ctx context.Context, c BuildConfig) (string, error) {
 	if c.ATRCommit != "" {
 		return c.ATRCommit, nil
 	}
-	out, err := exec.CommandContext(ctx, "git", "-C", c.ATRDir, "rev-parse", "HEAD").Output()
+	git, err := localprogram.GitIn(ctx, c.ATRDir)
+	if err != nil {
+		return "", err
+	}
+	out, err := git("rev-parse", "HEAD").Output()
 	if err != nil {
 		return "", fmt.Errorf("read the commit that %s holds: %w", c.ATRDir, err)
 	}
