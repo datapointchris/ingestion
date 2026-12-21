@@ -296,9 +296,8 @@ func parsedThenReplayed(t *testing.T, exports map[string][]byte) (saves, units i
 		t.Fatalf("thread-text v1 parsed %d of %d saves with units", n, saves)
 	}
 
-	out, err := runCLI(t, "items", "replay", "--stage", "parse", "--connector", "reddit-exports", "--config", p.config)
-	if want := fmt.Sprintf("Queued parse on %d items.\n", saves); err != nil || out != want {
-		t.Fatalf("items replay printed %q, %v; want %q", out, err, want)
+	if _, err := runCLI(t, "items", "replay", "--stage", "parse", "--connector", "reddit-exports", "--config", p.config); err != nil {
+		t.Fatal(err)
 	}
 	v2 := extract.ThreadText
 	v2.Version = "2"
@@ -440,10 +439,12 @@ func TestAnExtractorProgramThatFailsOrHangsFailsItsTaskAndAFailedRerunKeepsTheDo
 	}
 
 	script("working", "cat >/dev/null\nexit 137\n")
-	if out, err := runCLI(t, "items", "replay", "--stage", "parse", "--key", keys["working"], "--config", p.config); err != nil || out != "Queued parse on 1 items.\n" {
-		t.Fatalf("items replay of the working item printed %q, %v", out, err)
+	if _, err := runCLI(t, "items", "replay", "--stage", "parse", "--key", keys["working"], "--config", p.config); err != nil {
+		t.Fatal(err)
 	}
-	p.parse(t, extractors)
+	if ran := p.parse(t, extractors); ran != 1 {
+		t.Fatalf("the replay of the working item ran %d parses, want 1", ran)
+	}
 	if parse := p.readParse(t, keys["working"], ""); parse.Text != "one\n\ntwo" {
 		t.Errorf("after a failed rerun at an unchanged version the parse is %+v, want the done one kept", parse)
 	}

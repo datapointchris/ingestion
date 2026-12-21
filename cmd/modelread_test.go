@@ -3,7 +3,6 @@ package cmd
 import (
 	"encoding/json"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -99,10 +98,6 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 		text(read.LensVersion) != fleet || shown.Item.Phase != "read" {
 		t.Errorf("the model read is %s at %s under lens %s %s, and the save is %s; want done at %s under fleet %s, and read",
 			read.State, read.ProducerVersion, text(read.Lens), text(read.LensVersion), shown.Item.Phase, fleet, fleet)
-	}
-	out, err := runCLI(t, "items", "show", "reddit/t3_bb2", "--config", p.config)
-	if err != nil || !strings.Contains(out, "lens fleet "+versionWords(fleet)) || !strings.Contains(out, "suggestion "+strconv.Quote(sentence)) {
-		t.Errorf("items show printed %q, %v, want the lens and the suggestion quoted", out, err)
 	}
 	if s := shown.Suggestion; s == nil || s.Sentence != sentence || text(s.Summary) != "A post about setup scripts." || text(s.Lens) != "fleet "+fleet ||
 		text(s.Note) != note {

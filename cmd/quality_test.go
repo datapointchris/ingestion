@@ -586,9 +586,9 @@ func TestTheQualityGateJudgesEverySaveAfterItsRule(t *testing.T) {
 	if _, side, _ := p.decisions(t, "reddit/t3_cc3"); side.Verdict != route.VerdictReview || side.Cause != route.CauseGateWouldDrop {
 		t.Errorf("the junk save is %s for %s, want review for %s", side.Verdict, side.Cause, route.CauseGateWouldDrop)
 	}
-	if out, err := runCLI(t, "items", "show", "reddit/t3_cc3", "--config", p.config); err != nil ||
-		!strings.Contains(out, `idea "The drop idea in one line."`) || !strings.Contains(out, `reason "The opening decided drop."`) {
-		t.Errorf("items show on the junk save printed %q, %v, want its idea and reason quoted", out, err)
+	if a, err := qualitygate.DecodeAnswer(p.shown(t, "reddit/t3_cc3").QualityAnswer); err != nil ||
+		a.Idea != "The drop idea in one line." || a.Reason != "The opening decided drop." {
+		t.Errorf("the junk save's gate answer holds idea %q and reason %q, %v, want the gate's own", a.Idea, a.Reason, err)
 	}
 	want := map[string]int{store.ReasonQualityReview: 1, route.CauseBelowFloor: 1, route.CauseGateWouldDrop: 1}
 	if c := p.gated(t); !maps.Equal(c.review, want) {

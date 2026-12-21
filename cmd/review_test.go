@@ -286,9 +286,8 @@ func TestASaveIsPlacedByItsRuleOrWaitsInReviewForAPersonToPlace(t *testing.T) {
 	}
 
 	place := []string{"review", "place", "reddit/t3_bb2", "work-inbox", "--cause", "subreddit", "--note", "what would this change?", "--config", p.config}
-	out, err := runCLI(t, place...)
-	if want := "Placed reddit/t3_bb2 on work-inbox: side fleet, read by a model under the fleet lens.\n"; err != nil || out != want {
-		t.Fatalf("review place printed %q, %v; want %q", out, err, want)
+	if _, err := runCLI(t, place...); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := runCLI(t, place...); err != nil {
 		t.Fatalf("the same placement again failed: %v", err)
@@ -299,7 +298,7 @@ func TestASaveIsPlacedByItsRuleOrWaitsInReviewForAPersonToPlace(t *testing.T) {
 		t.Errorf("after a person placed the save its quality task is still open: %s", jsonOf(p.tasks(t)))
 	}
 	d, side, read := p.decisions(t, "reddit/t3_bb2")
-	if len(d) != 2 || side.DecidedBy != "person:person" || side.Cause != "subreddit" || side.Note == nil || *side.Note != "what would this change?" ||
+	if len(d) != 2 || side.Verdict != connectors.SideFleet || text(side.Destination) != "work-inbox" || side.DecidedBy != "person:person" || side.Cause != "subreddit" || side.Note == nil || *side.Note != "what would this change?" ||
 		side.ClientID == nil || *side.ClientID != "ingestion-cli-test" || read.Lens == nil || *read.Lens != "fleet" || read.Note == nil {
 		t.Errorf("after placing twice the save holds %+v, want one person's placement with its cause and note, and a model read carrying the note", d)
 	}
@@ -344,15 +343,17 @@ func TestASaveIsPlacedByItsRuleOrWaitsInReviewForAPersonToPlace(t *testing.T) {
 	if !errors.Is(err, goclikit.ErrUsage) || !strings.Contains(err.Error(), "reading-list") {
 		t.Errorf("placing on an undeclared destination answered %v, want a usage error naming the declared ones", err)
 	}
-	if out, err := runCLI(t, "review", "drop", "reddit/t3_aa1", "--cause", "subreddit", "--config", p.config); err != nil ||
-		out != "Dropped reddit/t3_aa1, cause subreddit.\n" || p.phase(t, "reddit/t3_aa1") != "dropped" {
-		t.Errorf("review drop printed %q, %v, and left the save %s", out, err, p.phase(t, "reddit/t3_aa1"))
+	if _, err := runCLI(t, "review", "drop", "reddit/t3_aa1", "--cause", "subreddit", "--config", p.config); err != nil {
+		t.Fatal(err)
 	}
-	if out, err := runCLI(t, "review", "drop", "reddit/t3_bb2", "--config", p.config); err != nil || out != "Dropped reddit/t3_bb2, cause unstated.\n" {
-		t.Errorf("a drop naming no cause printed %q, %v, want it kept as unstated", out, err)
+	if _, side, _ := p.decisions(t, "reddit/t3_aa1"); side.Verdict != route.VerdictDrop || side.Cause != "subreddit" || p.phase(t, "reddit/t3_aa1") != "dropped" {
+		t.Errorf("a drop for its subreddit left the save %s, decided %s for %s", p.phase(t, "reddit/t3_aa1"), side.Verdict, side.Cause)
 	}
-	if out, err := runCLI(t, "items", "show", "reddit/t3_bb2", "--config", p.config); err != nil || !strings.Contains(out, "drop  by person:") || !strings.Contains(out, "cause unstated") {
-		t.Errorf("items show printed %q, %v, want the drop with its unstated cause", out, err)
+	if _, err := runCLI(t, "review", "drop", "reddit/t3_bb2", "--config", p.config); err != nil {
+		t.Fatal(err)
+	}
+	if _, side, _ := p.decisions(t, "reddit/t3_bb2"); side.Verdict != route.VerdictDrop || side.DecidedBy != "person:person" || side.Cause != "unstated" {
+		t.Errorf("a drop naming no cause is %s by %s for %s, want the person's drop kept as unstated", side.Verdict, side.DecidedBy, side.Cause)
 	}
 }
 

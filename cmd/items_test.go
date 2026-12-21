@@ -71,9 +71,10 @@ func TestItemsListAndShowReadTheServiceAndUnpairedExits3OnAStrayBlob(t *testing.
 	if err != nil || out != strings.Join(landed[:2], "\n")+"\n" {
 		t.Errorf("items list --keys printed %q, %v; want %v one per line", out, err, landed[:2])
 	}
-	out, err = runCLI(t, "items", "show", "https://old.reddit.com/r/golang/comments/aq7ggd/a_post/?utm_source=share", "--config", config)
-	if err != nil || !strings.HasPrefix(out, "reddit/t3_aq7ggd   outside   landed\n") {
-		t.Errorf("items show of a Reddit link printed %q, %v", out, err)
+	out, err = runCLI(t, "items", "show", "https://old.reddit.com/r/golang/comments/aq7ggd/a_post/?utm_source=share", "--json", "--config", config)
+	var shown server.ItemAnswer
+	if err != nil || json.Unmarshal([]byte(out), &shown) != nil || shown.Item.Key != "reddit/t3_aq7ggd" {
+		t.Errorf("items show of a Reddit link printed %q, %v, want the item under reddit/t3_aq7ggd", out, err)
 	}
 	if _, err := runCLI(t, "items", "show", "reddit/aq7ggd", "--config", config); exitCode(io.Discard, err) != 2 {
 		t.Errorf("items show of a key that is not one answered %v, want exit 2", err)

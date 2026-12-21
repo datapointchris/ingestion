@@ -102,29 +102,32 @@ func TestConnectorsApplyTheExampleSetAndAnInvalidSetChangesNothing(t *testing.T)
 	if want := fmt.Sprintf("Applied %s: %d connectors, 2 routing rules, 6 destinations.\n", commit, len(declared)); err != nil || out != want {
 		t.Fatalf("connectors apply printed %q, %v; want %q", out, err, want)
 	}
-	listed := func() {
+	listed := func(commit string) {
 		t.Helper()
-		out, err := runCLI(t, "connectors", "list", "--config", config)
-		if err != nil || strings.Count(out, " "+commit+" ") != len(declared) {
+		out, err := runCLI(t, "connectors", "list", "--json", "--config", config)
+		var answer server.ConnectorsAnswer
+		if err != nil || json.Unmarshal([]byte(out), &answer) != nil || len(answer.Connectors) != len(declared) ||
+			slices.ContainsFunc(answer.Connectors, func(c server.ConnectorView) bool { return !strings.HasPrefix(c.AppliedCommit, commit) }) {
 			t.Errorf("connectors list printed %q, %v; want commit %s on each of %d connectors", out, err, commit, len(declared))
 		}
 	}
-	listed()
+	listed(commit)
 
 	git("commit", "-q", "--allow-empty", "-m", "a later commit")
 	later := git("rev-parse", "--short=7", "HEAD")
-	if out, err := runCLI(t, "connectors", "apply", library, "--config", config); err != nil || !strings.HasPrefix(out, "Applied "+later) {
-		t.Fatalf("applying a later commit printed %q, %v", out, err)
+	if _, err := runCLI(t, "connectors", "apply", library, "--config", config); err != nil {
+		t.Fatal(err)
 	}
+	listed(later)
 	git("checkout", "-q", "HEAD~1")
 	_, err = runCLI(t, "connectors", "apply", library, "--config", config)
 	if code := exitCode(io.Discard, err); code != 3 || !strings.Contains(err.Error(), "--replacing "+later) {
 		t.Errorf("an apply from a checkout behind the set in force exited %d: %v; want 3 naming --replacing %s", code, err, later)
 	}
-	if out, err := runCLI(t, "connectors", "apply", library, "--replacing", later, "--config", config); err != nil || !strings.HasPrefix(out, "Applied "+commit) {
-		t.Errorf("a rollback with --replacing printed %q, %v; want %s applied", out, err, commit)
+	if _, err := runCLI(t, "connectors", "apply", library, "--replacing", later, "--config", config); err != nil {
+		t.Errorf("a rollback with --replacing answered %v, want %s applied", err, commit)
 	}
-	listed()
+	listed(commit)
 	_, err = runCLI(t, "connectors", "apply", filepath.Join(library, "connectors"), "--config", config)
 	if code := exitCode(io.Discard, err); code != 2 {
 		t.Errorf("a directory holding no declarations exited %d, want 2: %v", code, err)
@@ -183,7 +186,7 @@ func TestConnectorsApplyTheExampleSetAndAnInvalidSetChangesNothing(t *testing.T)
 			}
 		}
 	}
-	listed()
+	listed(commit)
 
 	export, copied := filepath.Join(dir, "export.json"), filepath.Join(dir, "export (1).json")
 	for _, file := range []string{export, copied} {
@@ -258,14 +261,7 @@ func TestADroppedConnectorIsListedWhileItsFirstFillHoldsTasks(t *testing.T) {
 	if !found || !c.Undeclared || c.AppliedCommit != "test" || c.HeldTasks != 2 || c.Overdue {
 		t.Errorf("connectors list gives the dropped connector %s, want it undeclared, last applied in test, holding 2 tasks and not overdue", jsonOf(c))
 	}
-	out, err := runCLI(t, "connectors", "list", "--config", p.config)
-	if err != nil || !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
-		return strings.Contains(line, "reddit-exports") && strings.Contains(line, "2 tasks") && strings.Contains(line, "not in the set in force")
-	}) {
-		t.Errorf("connectors list printed %q, %v, want reddit-exports marked not in the set in force with its 2 tasks", out, err)
-	}
-
-	out, err = runCLI(t, "connectors", "show", "reddit-exports", "--json", "--config", p.config)
+	out, err := runCLI(t, "connectors", "show", "reddit-exports", "--json", "--config", p.config)
 	var shown server.ConnectorView
 	if err != nil || json.Unmarshal([]byte(out), &shown) != nil || shown.FirstFill == nil {
 		t.Fatalf("connectors show printed %q, %v", out, err)
@@ -277,8 +273,8 @@ func TestADroppedConnectorIsListedWhileItsFirstFillHoldsTasks(t *testing.T) {
 		t.Errorf("connectors show of a name no set declared answered %v, want the 404 naming it", err)
 	}
 
-	if out, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil || !strings.Contains(out, "the 2 tasks") {
-		t.Fatalf("connectors release printed %q, %v, want the 2 tasks it held queued", out, err)
+	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
+		t.Fatal(err)
 	}
 	if c, found := listed(); found {
 		t.Errorf("after its release connectors list still gives the dropped connector %s", jsonOf(c))

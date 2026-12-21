@@ -169,8 +169,8 @@ func TestAGateFamilyEarnsTrustBeforeItHidesAShareOfItsDrops(t *testing.T) {
 	if len(hidden) == 0 || len(hidden) == len(next) {
 		t.Fatalf("the draw hid %d of %d drops, want some shown and some hidden", len(hidden), len(next))
 	}
-	if out, err := runCLI(t, "items", "show", hidden[0], "--config", p.config); err != nil || !strings.Contains(out, `idea "The drop idea in one line."`) {
-		t.Errorf("items show on a hidden drop printed %q, %v, want its row and idea kept", out, err)
+	if a, err := qualitygate.DecodeAnswer(p.shown(t, hidden[0]).QualityAnswer); err != nil || a.Idea != "The drop idea in one line." {
+		t.Errorf("a hidden drop's gate answer holds idea %q, %v, want its idea kept", a.Idea, err)
 	}
 
 	marked := slices.DeleteFunc(slices.Clone(next), func(key string) bool { return slices.Contains(hidden[:2], key) })

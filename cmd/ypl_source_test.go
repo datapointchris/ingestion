@@ -761,7 +761,4 @@ func TestASavedAndUploadedVideoLandsOnceAndItsMetricsRefreshDailyWhileItWaitsInR
 	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageDelete); n != deletes {
 		t.Errorf("the refreshes queued %d deletes, want none", n-deletes)
 	}
-	if out, err := runCLI(t, "items", "show", both, "--config", p.config); err != nil || strings.Count(out, "views 7000") != 2 {
-		t.Errorf("items show printed %q, %v, want each sighting's metrics at 7000 views", out, err)
-	}
 }

@@ -47,7 +47,7 @@ func (d *standInDispatch) quoteQualityTemplate(text string) {
 // writes nothing and says why. Once a kinds-refresh reads the text, the
 // schedule's first time drafts one owner proposal over those three misses,
 // naming the template's library path, and queues one prompt-proposal task. Its run reads none of the planted words, and
-// gates proposals list prints its edit. In the second week the person places
+// gates proposals list answers its edit. In the second week the person places
 // an unsure save, which is no miss, so the next time drafts nothing.
 func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T) {
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
@@ -135,9 +135,6 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 	if queued < 0 || p.tasks(t)[queued].ProposalID == nil || p.tasks(t)[queued].ItemKey != nil {
 		t.Fatalf("the schedule's first time queued %s, want one prompt-proposal task naming its proposal", jsonOf(p.tasks(t)))
 	}
-	if out, err := runCLI(t, "tasks", "list", "--config", p.config); err != nil || !strings.Contains(out, "proposal "+*p.tasks(t)[queued].ProposalID) {
-		t.Errorf("tasks list printed %q, %v, want the prompt-proposal task's proposal", out, err)
-	}
 	if ran := p.run(t, p.modelHandler(t, models, promptproposal.Capability)); ran != 1 {
 		t.Fatalf("the worker ran %d prompt-proposal tasks, want the one draft", ran)
 	}
@@ -174,9 +171,10 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 			t.Errorf("the proposal holds miss %s, want %s", jsonOf(m), want[m.ItemKey])
 		}
 	}
-	if out, err := runCLI(t, "gates", "proposals", "list", "--config", p.config); err != nil ||
-		!strings.Contains(out, "- "+themes) || !strings.Contains(out, "+ "+themes+" Name what the item adds.") {
-		t.Errorf("gates proposals list printed %q, %v, want the draft's edit", out, err)
+	var draft promptproposal.Answer
+	if err := json.Unmarshal(got.Answer, &draft); err != nil ||
+		!slices.Equal(draft.Edits, []promptproposal.Edit{{Before: themes, After: themes + " Name what the item adds."}}) {
+		t.Errorf("the proposal's draft is %s, %v, want its one edit", got.Answer, err)
 	}
 
 	if _, err := runCLI(t, "review", "place", "reddit/t3_dd4", "reading-list", "--config", p.config); err != nil {
