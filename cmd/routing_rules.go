@@ -3,7 +3,6 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strings"
 	"text/tabwriter"
 
@@ -110,7 +109,7 @@ func runGatesRoutingRulesList(cmd *cobra.Command, _ []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
 	var answer server.RoutingRulesAnswer
-	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteRoutingRules, "/api/v1/routing-rules", &answer)
+	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteRoutingRules, server.RouteRoutingRules.Target(), &answer)
 	if err != nil {
 		return err
 	}
@@ -159,7 +158,7 @@ func runGatesRoutingRulesPut(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	var answer server.RoutingRuleAnswer
-	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteRoutingRule, ruleTarget(args[0], ""), encoded, &answer)
+	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteRoutingRule, server.RouteRoutingRule.Target(strings.TrimSpace(args[0])), encoded, &answer)
 	if err := argumentRefusal(err, server.CodeInvalidBody, server.CodeRoutingRuleRefused); err != nil {
 		return err
 	}
@@ -186,7 +185,7 @@ func runGatesRoutingRulesRetire(cmd *cobra.Command, args []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
 	var answer server.RoutingRuleAnswer
-	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteRoutingRuleRetire, ruleTarget(args[0], "/retire"), []byte(`{}`), &answer)
+	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteRoutingRuleRetire, server.RouteRoutingRuleRetire.Target(strings.TrimSpace(args[0])), []byte(`{}`), &answer)
 	if err := argumentRefusal(err, server.CodeInvalidBody, server.CodeRoutingRuleNotFound); err != nil {
 		return err
 	}
@@ -235,10 +234,6 @@ func routingRuleUsage(block, keep bool, m connectors.Match, shareGiven bool, sha
 	}
 	return fmt.Errorf("%w: %s; as in `ingestion gates routing-rules put quiet-feed --block --connector feed-reader --review-share 0.1`",
 		goclikit.ErrUsage, strings.Join(wrong, "; "))
-}
-
-func ruleTarget(name, verb string) string {
-	return "/api/v1/routing-rules/" + url.PathEscape(strings.TrimSpace(name)) + verb
 }
 
 // matchWords says what a match holds for, each condition joined by and.

@@ -268,7 +268,7 @@ func runItemsReplay(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	var answer server.ReplayAnswer
-	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteReplays, "/api/v1/replays", body, &answer)
+	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteReplays, server.RouteReplays.Target(), body, &answer)
 	if err := argumentRefusal(err); err != nil {
 		return err
 	}
@@ -373,7 +373,7 @@ func listItems(ctx context.Context, config, api string, q itemsQuery) (server.It
 			query.Set("after", *answer.Next)
 		}
 		var page server.ItemsAnswer
-		if _, err := getJSON(ctx, config, api, server.RouteItems, "/api/v1/items?"+query.Encode(), &page); err != nil {
+		if _, err := getJSON(ctx, config, api, server.RouteItems, server.RouteItems.Target()+"?"+query.Encode(), &page); err != nil {
 			return answer, err
 		}
 		if q.outcome != "" && page.SchemaVersion < server.ItemsOutcomeVersion {
@@ -416,7 +416,7 @@ func runItemsShow(cmd *cobra.Command, args []string) error {
 	api, _ := cmd.Flags().GetString("api")
 	// The server resolves a URL to its key, so a CLI of another release reaches
 	// the item that the service's own itemkey names.
-	target := "/api/v1/items/" + url.PathEscape(strings.TrimSpace(args[0]))
+	target := server.RouteItem.Target(strings.TrimSpace(args[0]))
 	if asResource {
 		return printItemResource(cmd, api, target)
 	}
@@ -754,7 +754,7 @@ func runItemsDrop(cmd *cobra.Command, args []string) error {
 	sum := sha256.Sum256(append([]byte(connector+"\x00"+name+"\x00"+mediaType+"\x00"), body...))
 	var answer server.PushAnswer
 	status, raw, err := callJSON(cmd.Context(), configPath(cmd), api, call{
-		Route: server.RouteConnectorDrops, Target: "/api/v1/connectors/" + url.PathEscape(connector) + "/drops",
+		Route: server.RouteConnectorDrops, Target: server.RouteConnectorDrops.Target(connector),
 		Header: http.Header{
 			"Content-Type":        {mediaType},
 			"Content-Disposition": {mime.FormatMediaType("attachment", map[string]string{"filename": name})},

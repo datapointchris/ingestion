@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -66,6 +68,27 @@ func (r Route) Method() string {
 func (r Route) Path() string {
 	_, path, _ := strings.Cut(r.Pattern, " ")
 	return path
+}
+
+// Target is the path of one request to the route: its Path with each {wildcard} filled by the
+// value at its place in values, escaped as one segment. It panics unless values holds one for each
+// wildcard, because only a caller's code can get that wrong.
+func (r Route) Target(values ...string) string {
+	segments := strings.Split(r.Path(), "/")
+	wildcards := 0
+	for i, segment := range segments {
+		if !strings.HasPrefix(segment, "{") {
+			continue
+		}
+		if wildcards < len(values) {
+			segments[i] = url.PathEscape(values[wildcards])
+		}
+		wildcards++
+	}
+	if wildcards != len(values) {
+		panic(fmt.Sprintf("server: %s takes %d values, and was given %d", r.Pattern, wildcards, len(values)))
+	}
+	return strings.Join(segments, "/")
 }
 
 // The route table. Each package registers its rows with Router.Handle, and a

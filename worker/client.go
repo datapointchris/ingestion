@@ -56,18 +56,18 @@ func NewClient(base string, hc *http.Client) *Client {
 // Claim asks for tasks.
 func (c *Client) Claim(ctx context.Context, req server.ClaimRequest) (server.ClaimAnswer, error) {
 	var answer server.ClaimAnswer
-	err := c.post(ctx, "/api/v1/tasks/claims", req, &answer)
+	err := c.post(ctx, server.RouteTaskClaims.Target(), req, &answer)
 	return answer, err
 }
 
 // Heartbeat extends the lease on task id.
 func (c *Client) Heartbeat(ctx context.Context, id string, req server.HeartbeatRequest) error {
-	return c.post(ctx, "/api/v1/tasks/"+url.PathEscape(id)+"/heartbeats", req, nil)
+	return c.post(ctx, server.RouteTaskHeartbeats.Target(id), req, nil)
 }
 
 // Report ends the lease on task id.
 func (c *Client) Report(ctx context.Context, id string, req server.ReportRequest) error {
-	return c.post(ctx, "/api/v1/tasks/"+url.PathEscape(id)+"/reports", req, nil)
+	return c.post(ctx, server.RouteTaskReports.Target(id), req, nil)
 }
 
 // TaskParse reads the newest done parse that pick names of the item that task
@@ -93,7 +93,7 @@ func (c *Client) ScannedParse(ctx context.Context, task Task) (server.TaskParseA
 func (c *Client) taskParse(ctx context.Context, id string, token int64, pick store.ParsePick, rules string) (server.TaskParseAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, blobTimeout)
 	defer cancel()
-	path := "/api/v1/tasks/" + url.PathEscape(id) + "/parse"
+	path := server.RouteTaskParse.Target(id)
 	query := url.Values{"token": {strconv.FormatInt(token, 10)}}
 	if pick.Extractor != "" {
 		query.Set("extractor", pick.Extractor)
@@ -151,7 +151,7 @@ const blobTimeout = 10 * time.Minute
 // closes the body.
 func (c *Client) Blob(ctx context.Context, sum string) (io.ReadCloser, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, blobTimeout)
-	path := "/api/v1/blobs/" + url.PathEscape(sum)
+	path := server.RouteBlob.Target(sum)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, http.NoBody)
 	if err != nil {
 		cancel()
@@ -193,7 +193,7 @@ func Keep(ctx context.Context, blobs BlobWriter, mediaType string, body []byte) 
 func (c *Client) PutBlob(ctx context.Context, sum, mediaType string, r io.Reader) (server.BlobAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, blobTimeout)
 	defer cancel()
-	path := "/api/v1/blobs/" + url.PathEscape(sum)
+	path := server.RouteBlobWrite.Target(sum)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base+path, r)
 	if err != nil {
 		return server.BlobAnswer{}, err

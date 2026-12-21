@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -237,7 +236,7 @@ func runReviewList(cmd *cobra.Command, _ []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
 	var answer server.ReviewAnswer
-	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteReview, "/api/v1/review", &answer)
+	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteReview, server.RouteReview.Target(), &answer)
 	if err != nil {
 		return err
 	}
@@ -291,12 +290,12 @@ func runReviewPlace(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("%w: --%s asks %s relate for its JSON, so it goes with the %s choice, which runs %s relate here",
 				goclikit.ErrUsage, psycheJSONFlag, push.Program, push.Program, push.Program)
 		}
-		return sendReview(cmd, server.RouteReviewPlace, args[0], "place", body, body.Rating)
+		return sendReview(cmd, server.RouteReviewPlace, args[0], body, body.Rating)
 	}
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
 	ctx, config, stdout, stderr := cmd.Context(), configPath(cmd), cmd.OutOrStdout(), cmd.ErrOrStderr()
-	answer, raw, err := decideReview(ctx, config, api, server.RouteReviewPlace, args[0], "place", body)
+	answer, raw, err := decideReview(ctx, config, api, server.RouteReviewPlace, args[0], body)
 	if err := reviewRefusal(err); err != nil {
 		return err
 	}
@@ -314,17 +313,16 @@ func runReviewPlace(cmd *cobra.Command, args []string) error {
 // as a push of a landed item does, asking for psyche's JSON where psycheJSON is
 // set.
 func relateHere(ctx context.Context, config, api, key string, psycheJSON bool, out, stderr io.Writer) error {
-	target := "/api/v1/items/" + url.PathEscape(key)
 	var parse server.ParseAnswer
-	_, err := getJSON(ctx, config, api, server.RouteItemParse, target+"/parse", &parse)
+	_, err := getJSON(ctx, config, api, server.RouteItemParse, server.RouteItemParse.Target(key), &parse)
 	var refused *refusal
 	if err != nil && (!errors.As(err, &refused) || refused.Code != server.CodeParseNotFound || refused.Status >= http.StatusInternalServerError) {
 		return argumentRefusal(err)
 	}
-	if parse, _, err = scannedParse(ctx, config, api, target, parse, push.Wait, stderr); err != nil {
+	if parse, _, err = scannedParse(ctx, config, api, key, parse, push.Wait, stderr); err != nil {
 		return err
 	}
-	return relateParse(ctx, config, api, target, parse, false, psycheJSON, out, stderr)
+	return relateParse(ctx, config, api, key, parse, false, psycheJSON, out, stderr)
 }
 
 func runReviewArchive(cmd *cobra.Command, args []string) error {
@@ -337,7 +335,7 @@ func runReviewArchive(cmd *cobra.Command, args []string) error {
 	if body.Rating, err = ratingOf(cmd); err != nil {
 		return err
 	}
-	return sendReview(cmd, server.RouteReviewArchive, args[0], "archive", body, body.Rating)
+	return sendReview(cmd, server.RouteReviewArchive, args[0], body, body.Rating)
 }
 
 func runReviewDrop(cmd *cobra.Command, args []string) error {
@@ -350,7 +348,7 @@ func runReviewDrop(cmd *cobra.Command, args []string) error {
 	if body.Rating, err = ratingOf(cmd); err != nil {
 		return err
 	}
-	return sendReview(cmd, server.RouteReviewDrop, args[0], "drop", body, body.Rating)
+	return sendReview(cmd, server.RouteReviewDrop, args[0], body, body.Rating)
 }
 
 // argumentRefusal is err as a usage error where the server refused what the
@@ -366,12 +364,12 @@ func argumentRefusal(err error, codes ...string) error {
 	return err
 }
 
-// sendReview posts body to the item's verb under route, and prints what the
-// decisions it made placed.
-func sendReview(cmd *cobra.Command, route server.Route, key, verb string, body any, rating *server.Rating) error {
+// sendReview posts body to route for the item, and prints what the decisions
+// it made placed.
+func sendReview(cmd *cobra.Command, route server.Route, key string, body any, rating *server.Rating) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
-	answer, raw, err := decideReview(cmd.Context(), configPath(cmd), api, route, key, verb, body)
+	answer, raw, err := decideReview(cmd.Context(), configPath(cmd), api, route, key, body)
 	if err := reviewRefusal(err); err != nil {
 		return err
 	}
@@ -391,16 +389,16 @@ func reviewRefusal(err error) error {
 		server.CodeChapterOfBook, server.CodeInvalidBody, server.CodeChoiceRefused)
 }
 
-// decideReview posts body to the item's verb under route, on the server the
-// config file at path names, or api where it is set. It answers the
-// decisions the server made and the body as it came.
-func decideReview(ctx context.Context, path, api string, route server.Route, key, verb string, body any) (server.PlacementAnswer, []byte, error) {
+// decideReview posts body to route for the item, on the server the config file
+// at path names, or api where it is set. It answers the decisions the server
+// made and the body as it came.
+func decideReview(ctx context.Context, path, api string, route server.Route, key string, body any) (server.PlacementAnswer, []byte, error) {
 	var answer server.PlacementAnswer
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return answer, nil, err
 	}
-	raw, err := sendJSON(ctx, path, api, route, "/api/v1/review/"+url.PathEscape(strings.TrimSpace(key))+"/"+verb, encoded, &answer)
+	raw, err := sendJSON(ctx, path, api, route, route.Target(strings.TrimSpace(key)), encoded, &answer)
 	return answer, raw, err
 }
 

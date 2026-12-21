@@ -103,9 +103,8 @@ func runPush(cmd *cobra.Command, args []string) error {
 	ctx, config, ref := cmd.Context(), configPath(cmd), strings.TrimSpace(args[0])
 	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
 	// The server resolves a URL to its key, as items show relies on.
-	target := "/api/v1/items/" + url.PathEscape(ref)
 	var parse server.ParseAnswer
-	_, err := getJSON(ctx, config, api, server.RouteItemParse, target+"/parse", &parse)
+	_, err := getJSON(ctx, config, api, server.RouteItemParse, server.RouteItemParse.Target(ref), &parse)
 	var refused *refusal
 	outcome := push.Outcome{SchemaVersion: push.OutcomeVersion}
 	switch {
@@ -124,12 +123,12 @@ func runPush(cmd *cobra.Command, args []string) error {
 			landedWords = "found"
 		}
 		_, _ = printStripped(stderr, "%s %s through %s, placed at %s\n", landedWords, pushed.Key, connector, push.Program)
-		target = "/api/v1/items/" + url.PathEscape(pushed.Key)
+		ref = pushed.Key
 	case errors.As(err, &refused) && refused.Code == server.CodeParseNotFound:
 	case err != nil:
 		return argumentRefusal(err)
 	}
-	parse, ended, err := scannedParse(ctx, config, api, target, parse, wait, stderr)
+	parse, ended, err := scannedParse(ctx, config, api, ref, parse, wait, stderr)
 	if asJSON && ended.Stage != "" {
 		outcome.Key, outcome.Stage, outcome.State = ended.Key, ended.Stage, ended.State
 		line, merr := json.Marshal(outcome)
@@ -143,7 +142,7 @@ func runPush(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	return relateParse(ctx, config, api, target, parse, enriched, psycheJSON, stdout, stderr)
+	return relateParse(ctx, config, api, ref, parse, enriched, psycheJSON, stdout, stderr)
 }
 
 // psycheJSONFlag passes --json on to psyche relate. It is a flag of its own
@@ -158,27 +157,28 @@ const (
 // where no read of the item answered.
 type waitEnd struct{ Key, Stage, State string }
 
-// scannedParse is the parse of the item at target once a scan has read it.
-// Where parse, as read, holds no scan, it waits up to wait for one.
-func scannedParse(ctx context.Context, config, api, target string, parse server.ParseAnswer, wait time.Duration,
+// scannedParse is the parse of the item that ref names, by key or URL, once a
+// scan has read it. Where parse, as read, holds no scan, it waits up to wait
+// for one.
+func scannedParse(ctx context.Context, config, api, ref string, parse server.ParseAnswer, wait time.Duration,
 	stderr io.Writer,
 ) (server.ParseAnswer, waitEnd, error) {
 	if parse.RulesVersion != nil {
 		return parse, waitEnd{Key: parse.Key, Stage: store.StageScan, State: store.ProgressDone}, nil
 	}
-	return waitForScan(ctx, config, api, target, wait, stderr)
+	return waitForScan(ctx, config, api, ref, wait, stderr)
 }
 
-// relateParse hands the landed item at target, whose scanned parse is parse,
-// to psyche relate on this machine, asking for psyche's JSON where psycheJSON
-// is set.
-func relateParse(ctx context.Context, config, api, target string, parse server.ParseAnswer,
+// relateParse hands the landed item that ref names, whose scanned parse is
+// parse, to psyche relate on this machine, asking for psyche's JSON where
+// psycheJSON is set.
+func relateParse(ctx context.Context, config, api, ref string, parse server.ParseAnswer,
 	enriched, psycheJSON bool, stdout, stderr io.Writer,
 ) error {
 	var added push.Enrichment
 	if enriched {
 		var item server.ItemAnswer
-		if _, err := getJSON(ctx, config, api, server.RouteItem, target, &item); err != nil {
+		if _, err := getJSON(ctx, config, api, server.RouteItem, server.RouteItem.Target(ref), &item); err != nil {
 			return err
 		}
 		added = push.Enrich(item)
@@ -238,7 +238,7 @@ func pushOne(ctx context.Context, config, api string, req server.PushRequest, id
 		header.Set(server.IdempotencyKey, idempotencyKey)
 	}
 	var answer server.PushAnswer
-	if _, _, err := callJSON(ctx, config, api, call{Route: server.RouteItemsPush, Target: "/api/v1/items", Header: header, Body: body}, &answer); err != nil {
+	if _, _, err := callJSON(ctx, config, api, call{Route: server.RouteItemsPush, Target: server.RouteItemsPush.Target(), Header: header, Body: body}, &answer); err != nil {
 		return server.PushedItem{}, err
 	}
 	if len(answer.Items) != 1 {
@@ -257,16 +257,15 @@ const (
 	waitReadFloor   = 2 * time.Second
 )
 
-// waitForScan reads the parse of the item at target until a scan has read it,
-// for up to wait. Each read that finds none reads the item too, to name the
+// waitForScan reads the parse of the item that ref names until a scan has read
+// it, for up to wait. Each read that finds none reads the item too, to name the
 // stage that it waits at, and stops where no run of that stage is left to end
 // it. Each read ends by the wait's end, and a read that the server gave no
 // answer to is polled again until then. It says on stderr which stage it
 // waits at, each time that changes. Every return names where the wait ended.
-func waitForScan(ctx context.Context, config, api, target string, wait time.Duration, stderr io.Writer) (server.ParseAnswer, waitEnd, error) {
+func waitForScan(ctx context.Context, config, api, ref string, wait time.Duration, stderr io.Writer) (server.ParseAnswer, waitEnd, error) {
 	deadline := time.Now().Add(wait)
-	key, _ := url.PathUnescape(strings.TrimPrefix(target, "/api/v1/items/"))
-	pause, said := waitPollFloor, ""
+	key, pause, said := ref, waitPollFloor, ""
 	var seen waitEnd
 	for {
 		var limit time.Duration
@@ -274,14 +273,14 @@ func waitForScan(ctx context.Context, config, api, target string, wait time.Dura
 			limit = max(min(answerDeadline, time.Until(deadline)), waitReadFloor)
 		}
 		var parse server.ParseAnswer
-		_, _, err := callJSON(ctx, config, api, call{Route: server.RouteItemParse, Target: target + "/parse", Deadline: limit}, &parse)
+		_, _, err := callJSON(ctx, config, api, call{Route: server.RouteItemParse, Target: server.RouteItemParse.Target(ref), Deadline: limit}, &parse)
 		var refused *refusal
 		switch {
 		case err == nil && parse.RulesVersion != nil:
 			return parse, waitEnd{Key: parse.Key, Stage: store.StageScan, State: store.ProgressDone}, nil
 		case err == nil, errors.As(err, &refused) && refused.Code == server.CodeParseNotFound:
 			var item server.ItemAnswer
-			if _, _, err = callJSON(ctx, config, api, call{Route: server.RouteItem, Target: target, Deadline: limit}, &item); err == nil {
+			if _, _, err = callJSON(ctx, config, api, call{Route: server.RouteItem, Target: server.RouteItem.Target(ref), Deadline: limit}, &item); err == nil {
 				key = item.Item.Key
 				stage, state, ended := push.WaitingOn(item)
 				seen = waitEnd{Key: key, Stage: stage, State: state}

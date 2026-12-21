@@ -281,6 +281,6 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 // in its body, as a caller that names destinations rather than choices does.
 func placeOnDestination(t *testing.T, p *pipeline, key, destination string) (string, error) {
 	t.Helper()
-	answer, _, err := decideReview(t.Context(), p.config, "", server.RouteReviewPlace, key, "place", server.PlaceRequest{Destination: destination})
+	answer, _, err := decideReview(t.Context(), p.config, "", server.RouteReviewPlace, key, server.PlaceRequest{Destination: destination})
 	return jsonOf(answer), err
 }

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -320,13 +319,13 @@ type reviewService tuiOptions
 
 func (s reviewService) Queue(ctx context.Context) (server.ReviewAnswer, error) {
 	var answer server.ReviewAnswer
-	_, err := getJSON(ctx, s.config, s.api, server.RouteReview, "/api/v1/review", &answer)
+	_, err := getJSON(ctx, s.config, s.api, server.RouteReview, server.RouteReview.Target(), &answer)
 	return answer, err
 }
 
 func (s reviewService) Parse(ctx context.Context, key string) (server.ParseAnswer, bool, error) {
 	var answer server.ParseAnswer
-	_, err := getJSON(ctx, s.config, s.api, server.RouteItemParse, "/api/v1/items/"+url.PathEscape(key)+"/parse", &answer)
+	_, err := getJSON(ctx, s.config, s.api, server.RouteItemParse, server.RouteItemParse.Target(key), &answer)
 	var refused *refusal
 	if errors.As(err, &refused) && refused.Code == server.CodeParseNotFound {
 		return answer, false, nil
@@ -337,19 +336,19 @@ func (s reviewService) Parse(ctx context.Context, key string) (server.ParseAnswe
 func (s reviewService) Place(ctx context.Context, key string, body server.PlaceRequest) (string, error) {
 	bare := body
 	bare.Presented, bare.DecidedAfterMS = nil, nil
-	return s.decide(ctx, server.RouteReviewPlace, key, "place", body, bare, body.Rating)
+	return s.decide(ctx, server.RouteReviewPlace, key, body, bare, body.Rating)
 }
 
 func (s reviewService) Drop(ctx context.Context, key string, body server.DropRequest) (string, error) {
 	bare := body
 	bare.Presented, bare.DecidedAfterMS = nil, nil
-	return s.decide(ctx, server.RouteReviewDrop, key, "drop", body, bare, body.Rating)
+	return s.decide(ctx, server.RouteReviewDrop, key, body, bare, body.Rating)
 }
 
 func (s reviewService) Archive(ctx context.Context, key string, body server.ArchiveRequest) (string, error) {
 	bare := body
 	bare.Presented, bare.DecidedAfterMS = nil, nil
-	return s.decide(ctx, server.RouteReviewArchive, key, "archive", body, bare, body.Rating)
+	return s.decide(ctx, server.RouteReviewArchive, key, body, bare, body.Rating)
 }
 
 // Relate is `ingestion push <key> --to psyche --relate` under the same config and server, which
@@ -395,11 +394,11 @@ func (s reviewService) Playlists(ctx context.Context) ([]review.Playlist, error)
 // decide sends body, and sends bare, the same decision with no card, where a server built before
 // the tab sent a card refuses body for the card alone. The decision is the person's, so it lands
 // either way, and the sentence says the card was not kept.
-func (s reviewService) decide(ctx context.Context, route server.Route, key, verb string, body, bare any, rating *server.Rating) (string, error) {
-	answer, _, err := decideReview(ctx, s.config, s.api, route, key, verb, body)
+func (s reviewService) decide(ctx context.Context, route server.Route, key string, body, bare any, rating *server.Rating) (string, error) {
+	answer, _, err := decideReview(ctx, s.config, s.api, route, key, body)
 	var refused *refusal
 	if errors.As(err, &refused) && refused.Code == server.CodeUnknownField && (refused.Field == "presented" || refused.Field == "decided_after_ms") {
-		if answer, _, err = decideReview(ctx, s.config, s.api, route, key, verb, bare); err == nil {
+		if answer, _, err = decideReview(ctx, s.config, s.api, route, key, bare); err == nil {
 			return placedSentence(answer, rating) + " The service reads no card yet, so the card as shown was not kept.", nil
 		}
 	}
@@ -411,7 +410,7 @@ func (s reviewService) decide(ctx context.Context, route server.Route, key, verb
 
 func (s reviewService) Comments(ctx context.Context, key string) (server.ReviewComments, error) {
 	var answer server.ItemCommentsAnswer
-	if _, err := sendJSON(ctx, s.config, s.api, server.RouteItemComments, "/api/v1/items/"+url.PathEscape(key)+"/comments", []byte("{}"), &answer); err != nil {
+	if _, err := sendJSON(ctx, s.config, s.api, server.RouteItemComments, server.RouteItemComments.Target(key), []byte("{}"), &answer); err != nil {
 		return server.ReviewComments{}, err
 	}
 	return answer.Comments, nil
@@ -419,7 +418,7 @@ func (s reviewService) Comments(ctx context.Context, key string) (server.ReviewC
 
 func (s reviewService) Critique(ctx context.Context, key string) (server.ReviewCritique, error) {
 	var answer server.ItemCritiqueAnswer
-	if _, err := sendJSON(ctx, s.config, s.api, server.RouteItemCritique, "/api/v1/items/"+url.PathEscape(key)+"/critique", []byte("{}"), &answer); err != nil {
+	if _, err := sendJSON(ctx, s.config, s.api, server.RouteItemCritique, server.RouteItemCritique.Target(key), []byte("{}"), &answer); err != nil {
 		return server.ReviewCritique{}, err
 	}
 	return answer.Critique, nil

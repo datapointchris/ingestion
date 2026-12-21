@@ -3,7 +3,6 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -55,7 +54,7 @@ func runItemsMark(cmd *cobra.Command, args []string) error {
 	}
 	var answer server.MarkAnswer
 	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteItemMarks,
-		"/api/v1/items/"+url.PathEscape(strings.TrimSpace(args[0]))+"/marks", encoded, &answer)
+		server.RouteItemMarks.Target(strings.TrimSpace(args[0])), encoded, &answer)
 	if err := argumentRefusal(err, server.CodeInvalidBody); err != nil {
 		return err
 	}

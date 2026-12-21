@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -170,7 +169,7 @@ func runGatesProposalsList(cmd *cobra.Command, _ []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
 	var answer promptproposal.List
-	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteGateProposals, "/api/v1/gates/proposals", &answer)
+	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteGateProposals, server.RouteGateProposals.Target(), &answer)
 	if err != nil {
 		return err
 	}
@@ -239,7 +238,7 @@ func runGatesTrustList(cmd *cobra.Command, _ []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
 	var answer server.GateTrustAnswer
-	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteGateTrust, "/api/v1/gates/trust", &answer)
+	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteGateTrust, server.RouteGateTrust.Target(), &answer)
 	if err != nil {
 		return err
 	}
@@ -275,7 +274,7 @@ func runGatesTrustPromote(cmd *cobra.Command, args []string) error {
 	api, _ := cmd.Flags().GetString("api")
 	var answer server.PromotionAnswer
 	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteGateTrustPromote,
-		"/api/v1/gates/trust/"+url.PathEscape(args[0])+"/promote", []byte(`{}`), &answer)
+		server.RouteGateTrustPromote.Target(args[0]), []byte(`{}`), &answer)
 	if err := argumentRefusal(err, server.CodeFamilyNotFound); err != nil {
 		return err
 	}
@@ -299,7 +298,7 @@ func runGatesAgreement(cmd *cobra.Command, _ []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
 	var report accuracy.Report
-	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteGateAgreement, "/api/v1/gates/agreement", &report)
+	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteGateAgreement, server.RouteGateAgreement.Target(), &report)
 	if err != nil {
 		return err
 	}

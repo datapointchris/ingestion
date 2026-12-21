@@ -121,7 +121,7 @@ func runTasksList(cmd *cobra.Command, _ []string) error {
 		q.Set("workers", "all")
 	}
 	var answer server.TasksAnswer
-	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteTasks, "/api/v1/tasks?"+q.Encode(), &answer)
+	raw, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteTasks, server.RouteTasks.Target()+"?"+q.Encode(), &answer)
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func runTasksRetry(cmd *cobra.Command, args []string) error {
 	id := strings.TrimSpace(args[0])
 	var answer server.TaskRetryAnswer
 	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteTaskRetries,
-		"/api/v1/tasks/"+url.PathEscape(id)+"/retries", []byte("{}"), &answer)
+		server.RouteTaskRetries.Target(id), []byte("{}"), &answer)
 	if err := argumentRefusal(err, server.CodeTaskNotFound, server.CodeTaskDone, server.CodeTaskSuperseded); err != nil {
 		return err
 	}
