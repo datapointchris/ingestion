@@ -3913,7 +3913,7 @@
           "runs_here",
           "missing"
         ],
-        "description": "ReviewChoice is one of review's choices under the set in force: the side and the destination it places an item on, each nil for archive and drop, whether its pick names a playlist, whether the client that picks it runs psyche relate on its own machine, and why it places nothing where the set declares no destination it takes."
+        "description": "ReviewChoice is one of review's choices under the set in force: the side and the destination it places an item on, each nil for archive and drop, whether its pick names a playlist, and why it places nothing where the set declares no destination it takes."
       },
       "ReviewComments": {
         "properties": {

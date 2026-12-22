@@ -1214,7 +1214,7 @@ type ReviewAnswer struct {
 	WatchDefaultPlaylist *string              `json:"watch_default_playlist"`
 }
 
-// ReviewChoice ReviewChoice is one of review's choices under the set in force: the side and the destination it places an item on, each nil for archive and drop, whether its pick names a playlist, whether the client that picks it runs psyche relate on its own machine, and why it places nothing where the set declares no destination it takes.
+// ReviewChoice ReviewChoice is one of review's choices under the set in force: the side and the destination it places an item on, each nil for archive and drop, whether its pick names a playlist, and why it places nothing where the set declares no destination it takes.
 type ReviewChoice struct {
 	Choice      string  `json:"choice"`
 	Destination *string `json:"destination"`

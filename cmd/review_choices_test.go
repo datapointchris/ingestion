@@ -62,7 +62,7 @@ func choiceSet(t *testing.T) string {
 //     no attempt spent. Its insert lands and the gateway loses the answer, so the retry finds the
 //     video in the playlist and adds it no second time. A watch naming another playlist is
 //     refused, and so is a placement on the watch destination, which picks no playlist
-//   - psyche places it at psyche, and psyche relate reads its parse on this machine
+//   - psyche places it at psyche, and runs nothing on this machine
 //   - archive keeps it on the personal side with no destination and no delivery, with what was
 //     liked as its cause and the read mark. A channel like keeps the match on the channel's id
 //   - a drop for low quality keeps its cause and writes the low-quality mark
@@ -226,8 +226,8 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 
 	kept := installFakePsyche(t)
 	place("psychevid01", route.ChoicePsyche)
-	if args, err := os.ReadFile(filepath.Join(kept, "args")); err != nil || !strings.HasPrefix(string(args), "relate --parse -") {
-		t.Errorf("the psyche choice ran psyche with %q, %v, want relate --parse -", args, err)
+	if args, err := os.ReadFile(filepath.Join(kept, "args")); !os.IsNotExist(err) {
+		t.Errorf("the psyche choice ran psyche with %q, %v, want the item placed and nothing run", args, err)
 	}
 	if _, side, read := p.decisions(t, "youtube/psychevid01"); text(side.Destination) != route.PsycheDestination || read.Verdict != connectors.ReadAsIs {
 		t.Errorf("psyche decided %+v and read %+v, want the item at psyche, read as is", side, read)

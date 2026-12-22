@@ -36,9 +36,6 @@ type Service interface {
 	Place(ctx context.Context, key string, body server.PlaceRequest) (string, error)
 	Archive(ctx context.Context, key string, body server.ArchiveRequest) (string, error)
 	Drop(ctx context.Context, key string, body server.DropRequest) (string, error)
-	// Relate is the command that hands the item to psyche relate on this machine, which the psyche
-	// choice hands the terminal to.
-	Relate(ctx context.Context, key string) *exec.Cmd
 	// Playlists lists the playlists that a watch can add a video to, as this machine reads them.
 	Playlists(ctx context.Context) ([]Playlist, error)
 	// Comments asks for the read of what the item's top comments say, and
@@ -121,8 +118,8 @@ type Board struct {
 	// parses holds the parse of each item the cursor has rested on. Each is read off the screen's
 	// loop, as the cursor lands, rather than one per row on every read of the queue.
 	parses *gotermboard.Source[map[string]parsed]
-	// choiceKeys asks what a choice's key needs, such as a watch's playlist, and relates a psyche
-	// placement, as the history tab's keys do.
+	// choiceKeys asks what a choice's key needs, such as a watch's playlist, as the history
+	// tab's keys do.
 	choiceKeys *ChoiceKeys
 	cursor     atomic.Pointer[string]
 	renderer   *markdown.Renderer

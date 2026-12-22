@@ -50,9 +50,6 @@ type Choice struct {
 	DestinationName string
 	Read            string
 	Lens            string
-	// RunsHere says the client that chose it hands the item to psyche relate on its own machine once
-	// the placement lands, and nothing in the service runs it.
-	RunsHere bool
 	// Help is the choice's line in the CLI's help and the review tab's keys.
 	Help string
 }
@@ -76,8 +73,8 @@ var Choices = []Choice{
 		Help: "added to the playlist you pick at its source, or the default",
 	},
 	{
-		Name: ChoicePsyche, Side: connectors.SidePersonal, DestinationName: PsycheDestination, Read: connectors.ReadAsIs, RunsHere: true,
-		Help: "placed at psyche, and psyche relate reads it here at once",
+		Name: ChoicePsyche, Side: connectors.SidePersonal, DestinationName: PsycheDestination, Read: connectors.ReadAsIs,
+		Help: "placed at psyche, and nothing opens or runs",
 	},
 	{
 		Name: ChoiceArchive,

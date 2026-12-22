@@ -118,7 +118,7 @@
       }
     },
     "choices": {
-      "description": "Each of review's choices, in the order the review tab binds them: articles, learning, suggestion, watch and psyche place an item through POST /api/v1/review/{key}/place, archive through /api/v1/review/{key}/archive, and drop through /api/v1/review/{key}/drop. side and destination are where a placing choice puts an item under the set in force, and null for archive and drop. missing says why a placing choice places nothing, where the set declares no destination that it takes. playlist is true for the choice whose placement names a playlist, and runs_here for the choice whose client runs psyche relate on its own machine. Null where the set in force could not be read.",
+      "description": "Each of review's choices, in the order the review tab binds them: articles, learning, suggestion, watch and psyche place an item through POST /api/v1/review/{key}/place, archive through /api/v1/review/{key}/archive, and drop through /api/v1/review/{key}/drop. side and destination are where a placing choice puts an item under the set in force, and null for archive and drop. missing says why a placing choice places nothing, where the set declares no destination that it takes. playlist is true for the choice whose placement names a playlist. runs_here is false for every choice. Null where the set in force could not be read.",
       "type": ["array", "null"],
       "items": {
         "type": "object",
@@ -129,7 +129,7 @@
           "side": {"enum": ["personal", "fleet", null]},
           "destination": {"type": ["string", "null"]},
           "playlist": {"description": "Whether the choice's deliverer adds the item to the playlist that the placement names, or to watch_default_playlist where it names none.", "type": "boolean"},
-          "runs_here": {"description": "Whether the client that picks the choice hands the item's parse to psyche relate on its own machine once it places the item.", "type": "boolean"},
+          "runs_here": {"description": "Always false: every choice only places the item, and the client that picks it runs no program.", "type": "boolean"},
           "missing": {"description": "Why the choice places nothing under the set in force, and null where it places, or where it is archive or drop.", "type": ["string", "null"]}
         }
       }

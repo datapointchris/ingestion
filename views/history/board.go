@@ -85,8 +85,8 @@ type Board struct {
 	itemsErr atomic.Pointer[error]
 	// choices holds the choices that each key checks before it places, read as review's are.
 	choices *gotermboard.Source[offered]
-	// choiceKeys asks what a choice's key needs, such as a watch's playlist, and relates a psyche
-	// placement, as the review tab's keys do.
+	// choiceKeys asks what a choice's key needs, such as a watch's playlist, as the review
+	// tab's keys do.
 	choiceKeys *review.ChoiceKeys
 	// filterAt is the outcome filter in force, as an index into filters.
 	filterAt atomic.Int32

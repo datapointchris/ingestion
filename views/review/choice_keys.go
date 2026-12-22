@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,17 +20,13 @@ import (
 
 // ChoiceService is the part of a tab's service that ChoiceKeys calls.
 type ChoiceService interface {
-	// Relate is the command that hands the item to psyche relate on this machine, which the psyche
-	// choice hands the terminal to.
-	Relate(ctx context.Context, key string) *exec.Cmd
 	// Playlists lists the playlists that a watch can add a video to, as this machine reads them.
 	Playlists(ctx context.Context) ([]Playlist, error)
 }
 
 // ChoiceKeys is what a choice's key does on each tab that places items, the review tab and the
-// history tab alike: the playlist that a watch asks for, what an archive liked, the relate that a
-// psyche placement hands the terminal to, and the URL that o opens. Each tab sends the write
-// itself, so it keeps its own row once the write starts.
+// history tab alike: the playlist that a watch asks for, what an archive liked, and the URL that o
+// opens. Each tab sends the write itself, so it keeps its own row once the write starts.
 type ChoiceKeys struct {
 	ctx     context.Context
 	service ChoiceService
@@ -45,14 +40,8 @@ type ChoiceKeys struct {
 	fleetNotes noteDrafts
 }
 
-// NewChoiceKeys declares the playlists' read, reading nothing yet. Where outside.HandOver is nil,
-// the relate takes the terminal as gotermboard.Model.HandOver does.
+// NewChoiceKeys declares the playlists' read, reading nothing yet.
 func NewChoiceKeys(ctx context.Context, service ChoiceService, outside Outside) *ChoiceKeys {
-	if outside.HandOver == nil {
-		outside.HandOver = func(m *gotermboard.Model, cmd *exec.Cmd, then func(*gotermboard.Model, error, []byte) tea.Cmd) tea.Cmd {
-			return m.HandOver(cmd, then)
-		}
-	}
 	k := &ChoiceKeys{ctx: ctx, service: service, outside: outside}
 	k.playlists = gotermboard.NewSource(sourcePlaylists, time.Hour, k.readPlaylists)
 	return k
@@ -102,7 +91,7 @@ func ChoiceIn(choices []server.ReviewChoice, name string) (server.ReviewChoice, 
 // offering watchDefault. A choice on the fleet side then asks for a note for the fleet, which the
 // model read answers and the item's fleet inbox row carries.
 func (k *ChoiceKeys) Pick(m *gotermboard.Model, key string, choice server.ReviewChoice, watchDefault *string, body server.PlaceRequest,
-	place func(body server.PlaceRequest, landed chan<- bool) tea.Cmd,
+	place func(body server.PlaceRequest) tea.Cmd,
 ) tea.Cmd {
 	return AskRating(m, key, shownName(choice.Choice), func(rating *server.Rating) tea.Cmd {
 		body.Rating = rating
@@ -136,55 +125,18 @@ func (k *ChoiceKeys) Placed(key string, err error) error {
 // onFleetSide says whether side names the fleet side, where a placement's note goes to the fleet.
 func onFleetSide(side *string) bool { return side != nil && *side == connectors.SideFleet }
 
-// pick places the rated item. A choice that runs here hands the terminal to psyche relate on this
-// machine once the placement lands, and relates nothing where it does not.
+// pick places the rated item, asking first which playlist a watch adds it to.
 func (k *ChoiceKeys) pick(m *gotermboard.Model, key string, choice server.ReviewChoice, watchDefault *string, body server.PlaceRequest,
-	place func(body server.PlaceRequest, landed chan<- bool) tea.Cmd,
+	place func(body server.PlaceRequest) tea.Cmd,
 ) tea.Cmd {
 	body.Choice = choice.Choice
 	if choice.Playlist {
 		return k.watch(m, key, choice.Choice, watchDefault, func(playlist string) tea.Cmd {
 			body.Playlist = playlist
-			return place(body, nil)
+			return place(body)
 		})
 	}
-	if !choice.RunsHere {
-		return place(body, nil)
-	}
-	landed := make(chan bool, 1)
-	write := place(body, landed)
-	relate := func() tea.Msg {
-		select {
-		case ok := <-landed:
-			if !ok {
-				return nil
-			}
-		case <-k.ctx.Done():
-			return nil
-		}
-		return k.outside.HandOver(m, k.service.Relate(k.ctx, key), func(m *gotermboard.Model, err error, stderr []byte) tea.Cmd {
-			if err != nil {
-				m.Say("the relate of " + Outsider(key) + " failed: " + gotermboard.LastLine(stderr, err) + ". `ingestion push " + key + " --to psyche --relate` runs it again")
-			} else {
-				m.Say("related " + Outsider(key) + " in psyche")
-			}
-			return nil
-		})()
-	}
-	return tea.Batch(write, relate)
-}
-
-// Landed tells landed whether the placement landed, where landed is not nil, and says on a failure
-// that nothing went to psyche.
-func Landed(landed chan<- bool, err error) error {
-	if landed == nil {
-		return err
-	}
-	landed <- err == nil
-	if err != nil {
-		return fmt.Errorf("%w; nothing went to psyche", err)
-	}
-	return nil
+	return place(body)
 }
 
 // watch asks which playlist a pick by choice adds the video to. It lists the service's default

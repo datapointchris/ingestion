@@ -111,9 +111,9 @@ type ReviewAnswer struct {
 
 // ReviewChoice is one of review's choices under the set in force: the side and
 // the destination it places an item on, each nil for archive and drop, whether
-// its pick names a playlist, whether the client that picks it runs psyche
-// relate on its own machine, and why it places nothing where the set declares
-// no destination it takes.
+// its pick names a playlist, and why it places nothing where the set declares
+// no destination it takes. RunsHere is false for every choice, because a
+// choice only places the item, and readers of the published answer require it.
 type ReviewChoice struct {
 	Choice      string  `json:"choice"`
 	Side        *string `json:"side"`
@@ -499,7 +499,7 @@ func (h reviewHandlers) destinations(r *http.Request) ([]ReviewDestination, []Re
 	}
 	choices := make([]ReviewChoice, 0, len(route.Choices))
 	for _, c := range route.Choices {
-		choice := ReviewChoice{Choice: c.Name, Playlist: c.TakesPlaylist(), RunsHere: c.RunsHere}
+		choice := ReviewChoice{Choice: c.Name, Playlist: c.TakesPlaylist()}
 		destination, missing := c.Destination(set)
 		if destination != nil {
 			choice.Side, choice.Destination = &destination.Side, &destination.Name

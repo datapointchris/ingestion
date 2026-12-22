@@ -1134,14 +1134,14 @@ func (e *PlaylistDestinationError) Error() string {
 		e.Choice, e.Destination, e.Choice)
 }
 
-// PushOnlyError is a placement on a push-only destination, whose program only
-// a push or the psyche choice hands the item to.
+// PushOnlyError is a placement on a push-only destination, which only a push
+// or the psyche choice places an item on.
 type PushOnlyError struct {
 	Destination string
 }
 
 func (e *PushOnlyError) Error() string {
-	return fmt.Sprintf("only a push or the %s choice places an item at %s, since each hands the item to its program, so choose %s instead",
+	return fmt.Sprintf("only a push or the %s choice places an item at %s, so choose %s instead",
 		ChoicePsyche, e.Destination, ChoicePsyche)
 }
 

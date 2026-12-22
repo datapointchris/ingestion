@@ -3,7 +3,6 @@ package review
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -26,16 +25,13 @@ import (
 	"github.com/datapointchris/ingestion/ypl"
 )
 
-// fakeService answers the queue and the playlists it holds, and keeps each placement, archive and
-// relate it is sent.
+// fakeService answers the queue and the playlists it holds, and keeps each placement and
+// archive it is sent.
 type fakeService struct {
 	answer    server.ReviewAnswer
 	playlists []Playlist
 	placed    []server.PlaceRequest
 	archived  []server.ArchiveRequest
-	related   []string
-	// refuse is the error that the next placement answers, once.
-	refuse error
 	// parse is every item's parse, and nil for none.
 	parse *server.ParseAnswer
 }
@@ -43,11 +39,6 @@ type fakeService struct {
 func (f *fakeService) Archive(_ context.Context, key string, body server.ArchiveRequest) (string, error) {
 	f.archived = append(f.archived, body)
 	return "archived " + key, nil
-}
-
-func (f *fakeService) Relate(ctx context.Context, key string) *exec.Cmd {
-	f.related = append(f.related, key)
-	return exec.CommandContext(ctx, "true")
 }
 
 func (f *fakeService) Playlists(context.Context) ([]Playlist, error) { return f.playlists, nil }
@@ -61,10 +52,6 @@ func (f *fakeService) Parse(context.Context, string) (server.ParseAnswer, bool, 
 }
 
 func (f *fakeService) Place(_ context.Context, key string, body server.PlaceRequest) (string, error) {
-	if err := f.refuse; err != nil {
-		f.refuse = nil
-		return "", err
-	}
 	f.placed = append(f.placed, body)
 	return "placed " + key, nil
 }
@@ -115,7 +102,7 @@ func deck() server.ReviewAnswer {
 		Choices: []server.ReviewChoice{
 			{Choice: route.ChoiceSuggestion, Side: &fleet, Destination: &inbox},
 			{Choice: route.ChoiceWatch, Side: &personal, Destination: &watch, Playlist: true},
-			{Choice: route.ChoicePsyche, Side: &personal, Destination: &psyche, RunsHere: true},
+			{Choice: route.ChoicePsyche, Side: &personal, Destination: &psyche},
 			{Choice: route.ChoiceArchive},
 			{Choice: route.ChoiceDrop},
 		},
@@ -320,32 +307,24 @@ func TestWatchAsksForThePlaylistWithTheDefaultFirst(t *testing.T) {
 	}
 }
 
-// P places the item at psyche and hands the terminal to psyche relate on this machine once the
-// placement lands, and relates nothing where the placement is refused. E asks what
+// P places the item at psyche and opens nothing, as every other choice's key does. E asks what
 // was liked, and archives it with the like picked.
-func TestPsycheRelatesHereAndArchiveAsksWhatWasLiked(t *testing.T) {
+func TestPsycheOnlyPlacesAndArchiveAsksWhatWasLiked(t *testing.T) {
 	service := &fakeService{answer: deck()}
-	b := NewBoard(t.Context(), service, Outside{HandOver: func(m *gotermboard.Model, cmd *exec.Cmd, then func(*gotermboard.Model, error, []byte) tea.Cmd) tea.Cmd {
-		return func() tea.Msg { return then(m, cmd.Run(), nil) }
+	b := NewBoard(t.Context(), service, Outside{HandOver: func(_ *gotermboard.Model, cmd *exec.Cmd, _ func(*gotermboard.Model, error, []byte) tea.Cmd) tea.Cmd {
+		t.Errorf("the terminal went to %v, want the board kept on screen", cmd.Args)
+		return nil
 	}})
 	if err := b.ReadAll(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	m := gotermboard.NewModel(b, gotermstyle.PaletteFor(nil))
 	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
-	first := m.Cursor()
-	service.refuse = errors.New("422 choice_refused: psyche is not declared")
-	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	first, enter := m.Cursor(), tea.KeyPressMsg{Code: tea.KeyEnter}
 	runKey(m, letter(ChoiceBindings[route.ChoicePsyche].Key[0]))
 	runKey(m, enter)
-	if len(service.related) != 0 {
-		t.Fatalf("P on %s related %v though its placement was refused, want nothing sent to psyche", first, service.related)
-	}
-	m.MoveCursorTo(first)
-	runKey(m, letter(ChoiceBindings[route.ChoicePsyche].Key[0]))
-	runKey(m, enter)
-	if len(service.placed) != 1 || service.placed[0].Choice != route.ChoicePsyche || !slices.Equal(service.related, []string{first}) {
-		t.Fatalf("P on %s placed %+v and related %v, want it placed at psyche and related here", first, service.placed, service.related)
+	if len(service.placed) != 1 || service.placed[0].Choice != route.ChoicePsyche {
+		t.Fatalf("P on %s placed %+v, want it placed by the psyche choice", first, service.placed)
 	}
 	next := m.Cursor()
 	runKey(m, letter(ChoiceBindings[route.ChoiceArchive].Key[0]))

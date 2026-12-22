@@ -23,7 +23,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/datapointchris/ingestion/localprogram"
-	"github.com/datapointchris/ingestion/push"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/views/history"
@@ -81,9 +80,8 @@ func tuiTabList() []tuiTab {
 				tuiChoiceLines() +
 				"\n" +
 				review.ChoiceBindings[route.ChoiceWatch].Key + " asks which playlist, listing the service's default first and then the\n" +
-				"playlists that `" + playlistsProgram + " playlists list` reads on this machine. " + review.ChoiceBindings[route.ChoicePsyche].Key + " hands the\n" +
-				"terminal to " + push.Program + " relate on this machine once the placement lands, and enter\n" +
-				"returns to the board. " + review.ChoiceBindings[route.ChoiceArchive].Key + " asks what you liked: the channel, the theme or this\n" +
+				"playlists that `" + playlistsProgram + " playlists list` reads on this machine.\n" +
+				review.ChoiceBindings[route.ChoiceArchive].Key + " asks what you liked: the channel, the theme or this\n" +
 				"item alone, and the decision keeps the answer as its cause. " + review.KeyDrop + " drops the item\n" +
 				"after asking what decided it, and a drop for low quality marks it low quality\n" +
 				"too. " + review.KeyNote + " writes a note in $VISUAL or $EDITOR, then places the item with the\n" +
@@ -350,22 +348,6 @@ func (s reviewService) Archive(ctx context.Context, key string, body server.Arch
 	bare := body
 	bare.Presented, bare.DecidedAfterMS = nil, nil
 	return s.decide(ctx, server.RouteReviewArchive, key, body, bare, body.Rating)
-}
-
-// Relate is `ingestion push <key> --to psyche --relate` under the same config and server, which
-// hands the item's parse to psyche here and places nothing, then waits for enter, so its answer
-// stays on the screen until the person reads it.
-func (s reviewService) Relate(ctx context.Context, key string) *exec.Cmd {
-	self, err := os.Executable()
-	if err != nil {
-		self = product
-	}
-	args := []string{self, "push", key, "--to", push.Program, "--relate", "--config", s.config}
-	if s.api != "" {
-		args = append(args, "--api", s.api)
-	}
-	script := `"$@"; status=$?; printf '\n%s' 'enter returns to the board '; read -r _; exit "$status"`
-	return localprogram.Command(ctx, "sh", append([]string{"-c", script, "sh"}, args...)...)
 }
 
 // playlistsProgram lists the playlists that a watch picks from, on this machine.

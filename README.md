@@ -1477,7 +1477,7 @@ tab binds one key to each choice:
 | `L` | `learning` | delivery to the destination whose deliverer is `learning-resources`, whatever the quality gate answered | at once |
 | `F` | `suggestion`, shown as `fleet` | the fleet side's default destination, read by a model under the `fleet` lens after a note's draft | in the background |
 | `W` | `watch` | the `ypl-watch` deliverer adds the video to the playlist picked, or to `[watch] default_playlist` | at once |
-| `P` | `psyche` | the destination named `psyche`, then `psyche relate` on the machine that placed it, as `ingestion push --to psyche --relate` runs it | at once |
+| `P` | `psyche` | the destination named `psyche`, where the item stays | at once |
 | `E` | `archive` | nowhere: the record stays on the personal side with no destination, with the `read` mark | at once |
 | `d` | `drop` | the drop, with the cause picked from the drop menu, and the `low-quality` mark for a drop for low quality | at once |
 
@@ -1503,11 +1503,9 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   names `destination` rather than `choice`, and a caller sends one of the two. A name that is
   both a choice's and a destination's is read as the choice. The tab's note menu numbers each
   such destination after the choices.
-- **A psyche placement lands first, then `psyche relate` reads the item's parse and its scan on
-  the machine that placed it.** The service keeps nothing of the relate. Where it fails, the item
-  stays at psyche, and `ingestion push <key> --to psyche --relate` runs it again. psyche's answer
-  goes to stdout. `--json` prints the placement ahead of it, as it does for every choice, and
-  `--psyche-json` asks psyche for its JSON. `--psyche-json` with any other choice exits 2.
+- **A psyche placement only places the item.** psyche does not open, and nothing relates the item.
+  No deliverer reaches `psyche`, so the item stays in ingestion under that destination.
+  `ingestion push <key> --to psyche --relate` relates one on this machine.
 - **An archive is done with the item, such as a video watched elsewhere.** Its side decision is
   the person's, on the personal side with no destination. Its read decision has verdict
   `archive`, so nothing is delivered, and the item's phase reads `archived`. It writes the `read`

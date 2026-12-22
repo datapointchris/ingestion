@@ -405,10 +405,9 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 		t.Errorf("push --json on a failed parse printed %s, want its parse failed", jsonOf(o))
 	}
 
-	// review's psyche choice places the item even where psyche cannot read its parse.
-	_, err = runCLI(t, "review", "place", "youtube/pushedvid02", "psyche", "--config", p.config)
-	if code := exitCode(io.Discard, err); code != 1 || !strings.Contains(fmt.Sprint(err), "parse failed") {
-		t.Errorf("the psyche choice on a failed parse exited %d (%v), want 1 naming the parse", code, err)
+	// review's psyche choice only places the item, so a failed parse does not refuse it.
+	if _, err = runCLI(t, "review", "place", "youtube/pushedvid02", "psyche", "--config", p.config); err != nil {
+		t.Errorf("the psyche choice on a failed parse: %v, want it placed", err)
 	}
 	if _, side, _ := p.decisions(t, "youtube/pushedvid02"); text(side.Destination) != "psyche" || side.DecidedBy != route.ByPerson("person") {
 		t.Errorf("the psyche choice left %+v, want the person's placement at psyche", side)

@@ -83,7 +83,7 @@ func (b *Board) onItem(act func(*gotermboard.Model, server.ItemListed) tea.Cmd) 
 }
 
 // chooseBy places it by the choice named name, once the service's choices say that the set in
-// force takes it, as review.ChoiceKeys.Pick asks and relates.
+// force takes it, as review.ChoiceKeys.Pick asks.
 func (b *Board) chooseBy(name string) func(*gotermboard.Model, server.ItemListed) tea.Cmd {
 	return func(m *gotermboard.Model, it server.ItemListed) tea.Cmd {
 		offer := b.choices.Value()
@@ -92,14 +92,14 @@ func (b *Board) chooseBy(name string) func(*gotermboard.Model, server.ItemListed
 			m.Say(why)
 			return nil
 		}
-		return b.choiceKeys.Pick(m, it.Key, choice, offer.watchDefault, server.PlaceRequest{}, func(body server.PlaceRequest, landed chan<- bool) tea.Cmd {
+		return b.choiceKeys.Pick(m, it.Key, choice, offer.watchDefault, server.PlaceRequest{}, func(body server.PlaceRequest) tea.Cmd {
 			doing := "placing " + it.Key + " by " + body.Choice
 			if body.Playlist != "" {
 				doing += " into " + body.Playlist
 			}
 			return b.writeRow(m, it.Key, doing, func() (string, error) {
 				said, err := b.service.Place(b.ctx, it.Key, body)
-				return said, b.choiceKeys.Placed(it.Key, review.Landed(landed, err))
+				return said, b.choiceKeys.Placed(it.Key, err)
 			})
 		})
 	}

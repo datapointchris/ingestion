@@ -162,20 +162,16 @@ func noteEntries(h held) []noteEntry {
 	return out[:min(len(out), 9)]
 }
 
-// pick places it by choice, with a note where one was written, as ChoiceKeys.Pick asks and
-// relates.
+// pick places it by choice, with a note where one was written, as ChoiceKeys.Pick asks.
 func (b *Board) pick(m *gotermboard.Model, it item, choice server.ReviewChoice, note *string) tea.Cmd {
 	return b.choiceKeys.Pick(m, it.Key, choice, b.queue.Value().watchDefault, server.PlaceRequest{Note: note},
-		func(body server.PlaceRequest, landed chan<- bool) tea.Cmd {
-			return b.placeWrite(m, it, body, landed)
-		})
+		func(body server.PlaceRequest) tea.Cmd { return b.placeWrite(m, it, body) })
 }
 
 // placeWrite sends body, the placement of it, with the card as presented. Once it lands, the
 // drafts of the item's notes go. Where it does not, they stay, and the error names the key that
-// opens on each. Where landed is not nil, it carries whether the placement landed, and a failure
-// says that nothing went to psyche.
-func (b *Board) placeWrite(m *gotermboard.Model, it item, body server.PlaceRequest, landed chan<- bool) tea.Cmd {
+// opens on each.
+func (b *Board) placeWrite(m *gotermboard.Model, it item, body server.PlaceRequest) tea.Cmd {
 	key := it.Key
 	body.Presented, body.DecidedAfterMS = b.presented(m, key, time.Now())
 	doing := "placing " + key + " by " + body.Choice
@@ -187,7 +183,7 @@ func (b *Board) placeWrite(m *gotermboard.Model, it item, body server.PlaceReque
 	}
 	return b.writeRow(m, key, doing, func() (string, error) {
 		said, err := b.service.Place(b.ctx, key, body)
-		err = b.choiceKeys.Placed(key, Landed(landed, err))
+		err = b.choiceKeys.Placed(key, err)
 		switch {
 		case err == nil:
 			b.notes.keep(key, "")
@@ -381,7 +377,7 @@ func (b *Board) placeNote(m *gotermboard.Model, it item, note string, placing []
 			switch {
 			case e.destination != nil:
 				return AskRating(m, it.Key, e.destination.Name, func(rating *server.Rating) tea.Cmd {
-					return b.placeWrite(m, it, server.PlaceRequest{Destination: e.destination.Name, Note: &note, Rating: rating}, nil)
+					return b.placeWrite(m, it, server.PlaceRequest{Destination: e.destination.Name, Note: &note, Rating: rating})
 				})
 			case e.choice.Missing != nil:
 				return kept(*e.choice.Missing)
