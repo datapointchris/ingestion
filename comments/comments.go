@@ -30,12 +30,21 @@ const (
 	SchemaVersion = 1
 )
 
+// readAttempts is how many claims a task makes of a read that its source fails
+// before the task fails. A read that fails the same way each time would
+// otherwise repeat for good, and the card would read as reading throughout.
+const readAttempts = 4
+
+// ErrSourceWaits marks a failed read where nothing about the item failed, such
+// as while its source is busy, paused or restarting. It never ends the task,
+// however many claims have met it.
+var ErrSourceWaits = errors.New("the source asks to wait")
+
 // Thread is one top-level comment as a source answers it: its text, and how
-// many likes and replies it drew.
+// many likes it drew.
 type Thread struct {
-	Text    string
-	Likes   int64
-	Replies int64
+	Text  string
+	Likes int64
 }
 
 // Read is an item's top comments, most relevant first, and Disabled where
@@ -45,7 +54,9 @@ type Read struct {
 	Threads  []Thread
 }
 
-// Reader reads the top comments of an item that holds no bytes, by its key.
+// Reader reads the top comments of an item that holds no bytes, by its key. It
+// marks an error that no later read clears modelport.ErrRefused, and one that
+// waits on the source ErrSourceWaits.
 type Reader interface {
 	Comments(ctx context.Context, key string) (Read, error)
 }

@@ -23,7 +23,8 @@ import (
 
 // c on a video's card queues one read of its top comments, and a second c queues none. While no
 // worker heard from lately claims comments tasks, the read says so. A video whose comments are off
-// fails its read with no model call, and c asks again. Once its comments are on, a worker reads
+// fails its read with no model call, and c asks again. A read that ypl fails on every claim ends
+// too, so the card says why rather than reading for good. Once its comments are on, a worker reads
 // them through ypl and asks the model port once, on the smallest model, quoting each comment. A
 // later claim reads the run that waited, and starts no other. The store keeps the answer as the
 // comments stage's output, and the card shows it.
@@ -108,11 +109,25 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 	if state := snapshot().Items[0].Item.Comments.State; state != server.CommentsFailed || len(commentRuns()) != 0 {
 		t.Fatalf("with the video's comments off the read is %s after %d model runs, want failed with none", state, len(commentRuns()))
 	}
+	stand.mu.Lock()
+	stand.failing["cmtvid00001"] = 4
+	stand.mu.Unlock()
+	runKey(t, m, letter('c'))
+	for claim := 1; claim <= 4; claim++ {
+		if state := snapshot().Items[0].Item.Comments.State; state == server.CommentsFailed {
+			t.Fatalf("the read failed before claim %d of 4, while ypl may still answer", claim)
+		}
+		p.run(t, read)
+		p.advance(5 * time.Minute)
+	}
+	if c := snapshot().Items[0].Item.Comments; c.State != server.CommentsFailed || c.Error == nil || !strings.Contains(*c.Error, "youtube_read_failed") {
+		t.Fatalf("after ypl failed four reads the read is %s, want failed naming ypl's refusal", jsonOf(c))
+	}
 	viewer := "UCviewertwo"
 	stand.mu.Lock()
 	stand.comments["cmtvid00001"] = []ypl.Comment{
-		{ID: "c1", Author: "viewer one", Text: "The second half explains the pump well.", LikeCount: 12, ReplyCount: 1, PublishedAt: "2026-11-21T08:00:00Z"},
-		{ID: "c2", Author: "viewer two", AuthorChannelID: &viewer, Text: "The audio drops out at ten minutes.", LikeCount: 3, PublishedAt: "2026-11-21T09:00:00Z"},
+		{ID: "c1", Author: "viewer one", Text: "The second half explains the pump well.", LikeCount: 12},
+		{ID: "c2", Author: "viewer two", AuthorChannelID: &viewer, Text: "The audio drops out at ten minutes.", LikeCount: 3},
 	}
 	stand.mu.Unlock()
 	runKey(t, m, letter('c'))

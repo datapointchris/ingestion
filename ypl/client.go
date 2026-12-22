@@ -108,6 +108,11 @@ const MaxVideos = 500
 // client sets.
 const callTimeout = 2 * time.Minute
 
+// commentsTimeout bounds a read of a video's comments. It sits above the
+// longest that ypl holds one, which wire_test.go reads from
+// video_read_budgets.json.
+const commentsTimeout = 5 * time.Minute
+
 // captionsTimeout bounds a read of a video's captions. It sits above the
 // longest that ypl holds a captions read, which ypl's door and its captions
 // route set, so a slow ypl still answers within it. ypl's suite writes that
@@ -331,15 +336,16 @@ type Comment struct {
 	AuthorChannelID *string `json:"author_channel_id"`
 	Text            string  `json:"text"`
 	LikeCount       int64   `json:"like_count"`
-	ReplyCount      int64   `json:"reply_count"`
-	PublishedAt     string  `json:"published_at"`
+	// PublishedAbout is worked out from the age YouTube shows, such as "2
+	// months ago", and is nil where it shows none.
+	PublishedAbout *string `json:"published_about"`
 }
 
-// Comments reads video's top-level comments through ypl, in one read that ypl
-// counts against its quota.
+// Comments reads video's top-level comments through ypl, which waits for its
+// turn at ypl's yt-dlp door and answers once the read ends.
 func (c *Client) Comments(ctx context.Context, video string) (VideoComments, error) {
 	var out VideoComments
-	err := c.do(ctx, http.MethodGet, "/api/v1/youtube/videos/"+url.PathEscape(video)+"/comments", nil, http.StatusOK, &out)
+	err := c.doWithin(ctx, commentsTimeout, http.MethodGet, "/api/v1/youtube/videos/"+url.PathEscape(video)+"/comments", nil, http.StatusOK, &out)
 	return out, err
 }
 

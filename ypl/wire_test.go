@@ -38,7 +38,7 @@ func wireDocument(t *testing.T, name string, into any) []byte {
 	return raw
 }
 
-// captionsTimeout and audioWait each outlast the longest that ypl holds such a
+// commentsTimeout, captionsTimeout and audioWait each outlast the longest that ypl holds such a
 // read before its answer begins. One that ends sooner gives up on a read that
 // ypl goes on making, so every long video fails while ypl still downloads it.
 // A push's default wait outlasts a door wait and a captions read, so a pushed
@@ -46,12 +46,16 @@ func wireDocument(t *testing.T, name string, into any) []byte {
 func TestTheClientWaitsLongerThanYPLHoldsARead(t *testing.T) {
 	var budgets struct {
 		DoorWaitSeconds     int64 `json:"door_wait_seconds"`
+		CommentsReadSeconds int64 `json:"comments_read_seconds"`
 		CaptionsReadSeconds int64 `json:"captions_read_seconds"`
 		AudioReadSeconds    int64 `json:"audio_read_seconds"`
 	}
 	wireDocument(t, "video_read_budgets", &budgets)
-	if budgets.CaptionsReadSeconds == 0 || budgets.AudioReadSeconds == 0 {
-		t.Fatalf("ypl's read budgets name no captions or audio read: %+v", budgets)
+	if budgets.CommentsReadSeconds == 0 || budgets.CaptionsReadSeconds == 0 || budgets.AudioReadSeconds == 0 {
+		t.Fatalf("ypl's read budgets name no comments, captions or audio read: %+v", budgets)
+	}
+	if most := time.Duration(budgets.CommentsReadSeconds) * time.Second; commentsTimeout <= most {
+		t.Errorf("commentsTimeout is %s, and ypl holds a comments read for up to %s", commentsTimeout, most)
 	}
 	if most := time.Duration(budgets.CaptionsReadSeconds) * time.Second; captionsTimeout <= most {
 		t.Errorf("captionsTimeout is %s, and ypl holds a captions read for up to %s", captionsTimeout, most)

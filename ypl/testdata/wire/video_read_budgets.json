@@ -1,5 +1,6 @@
 {
   "door_wait_seconds": 120,
+  "comments_read_seconds": 245,
   "captions_read_seconds": 305,
   "audio_read_seconds": 1925
 }

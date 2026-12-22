@@ -339,6 +339,9 @@ func (s *standInYPL) videoComments(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusNotFound, "not_found", "video not found", 0)
 		return
 	}
+	if !s.readable(w, id) {
+		return
+	}
 	s.commentReads = append(s.commentReads, id)
 	comments, on := s.comments[id]
 	if !on {

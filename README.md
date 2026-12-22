@@ -1755,6 +1755,9 @@ stands, and null where no source of the build reads its comments:
 - **The stage sits on no item's line.** It moves no phase, places nothing and delivers nothing.
 - **A video whose comments are off, or that holds none, fails its task with no model call.**
   `c` asks again, and so does `tasks retry`.
+- **So does a read that ypl cannot make.** One that ypl refuses for good fails its task at once,
+  such as a members-only video's. One that ypl fails fails it after 4 claims. While ypl is busy,
+  paused or restarting, the task waits and asks again.
 - **The route refuses other items.** An item whose media type no source reads comments of gets
   422 `comments_not_read`.
 
