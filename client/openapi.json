@@ -2290,7 +2290,10 @@
           },
           "zone": {
             "type": "string",
-            "description": "Zone, Title, URL and LandedTS are the item's too, so a deliverer writes\nit holding no scope to read items. A deliver task's Title, URL and\nSourceTS are its delivery's, as they were when it was first queued, so\na retry sends what the first attempt sent. SourceTS is when the item\nwas made at its source, and null where its source gave no time. Path\nis a deliver task's file below its deliverer's root, kept the same way,\nand absent for a deliverer that writes no file. A poll carries none of\nthem."
+            "description": "Zone and LandedTS are the item's too, so a deliverer writes it holding\nno scope to read items. A delivery's task carries the delivery's Title,\nURL, SourceTS, Path, Playlist and Chapter, as they were when it was\nfirst queued, so a retry sends what the first attempt sent. Every other\ntask carries the item's Title and URL alone, and a poll carries none of\nthem."
+          },
+          "landed_ts": {
+            "type": "string"
           },
           "title": {
             "anyOf": [
@@ -2312,22 +2315,21 @@
               }
             ]
           },
-          "landed_ts": {
-            "type": "string"
-          },
           "source_ts": {
-            "type": "string"
+            "type": "string",
+            "description": "SourceTS is when the item was made at its source, such as a Reddit\npost's creation, and absent where its source gave no time."
           },
           "path": {
-            "type": "string"
+            "type": "string",
+            "description": "Path is the item's file below its deliverer's root, and absent for a\ndeliverer that writes no file."
           },
           "playlist": {
             "type": "string",
-            "description": "Playlist is a watch's deliver task's: the playlist that the delivery\nadds the video to, kept the same way. Every other task carries none."
+            "description": "Playlist is the playlist that a watch adds the video to, and absent for\nevery other deliverer."
           },
           "chapter": {
             "$ref": "#/components/schemas/ChapterInBook",
-            "description": "Chapter is a deliver task's of a book's chapter, kept the same way:\nthe destination's id for its book's record, and where the chapter\nsits in the book. Every other task carries none."
+            "description": "Chapter is where a book's chapter sits in its book's record, and absent\nfor every other item."
           },
           "chapters": {
             "items": {

@@ -99,26 +99,13 @@ func Names() []string {
 type Item struct {
 	// Key is the item's key, which a destination keeps as its record's
 	// source key.
-	Key   string
-	Zone  store.Zone
-	Title *string
-	URL   *string
+	Key  string
+	Zone store.Zone
 	// MediaType is the item's, as the claim read it.
 	MediaType string
 	// LandedTS is when the item first landed, as a store stamp.
 	LandedTS string
-	// SourceTS is when the item was made at its source, such as a Reddit
-	// post's creation, as a store stamp, and nil where its source gave none.
-	SourceTS *string
-	// Path is the item's file below its deliverer's root, as the delivery
-	// first kept it, and nil for a deliverer that writes no file.
-	Path *string
-	// Chapter is where a book's chapter sits in its book's record, as the
-	// delivery first kept it, and nil for every other item.
-	Chapter *store.ChapterInBook
-	// Playlist is the playlist that a watch adds the video to, as the
-	// delivery first kept it, and nil for every other deliverer.
-	Playlist *string
+	store.DeliverySnapshot
 	// Attempt counts this task's claims that ended with no answer, this one
 	// included. A claim that the destination asked to wait is not counted, so
 	// an attempt past the first follows one whose write may have landed
@@ -248,8 +235,8 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
 	}
 	o := h.deliverer.Deliver(itemflow.Join(ctx, task.FlowID, *task.ItemKey), Item{
-		Key: *task.ItemKey, Zone: task.Zone, Title: task.Title, URL: task.URL, MediaType: task.MediaType, LandedTS: task.LandedTS, SourceTS: task.SourceTS,
-		Path: task.Path, Chapter: task.Chapter, Playlist: task.Playlist, Attempt: task.Attempts,
+		Key: *task.ItemKey, Zone: task.Zone, MediaType: task.MediaType, LandedTS: task.LandedTS,
+		DeliverySnapshot: task.DeliverySnapshot, Attempt: task.Attempts,
 	})
 	delivery := &server.ReportDelivery{Outcome: o.Outcome, DestinationID: o.DestinationID, Error: o.Error}
 	switch {

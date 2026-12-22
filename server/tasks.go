@@ -96,27 +96,15 @@ type LeasedTask struct {
 	// is null where the item holds no bytes.
 	MediaType  string  `json:"media_type"`
 	BlobSHA256 *string `json:"blob_sha256"`
-	// Zone, Title, URL and LandedTS are the item's too, so a deliverer writes
-	// it holding no scope to read items. A deliver task's Title, URL and
-	// SourceTS are its delivery's, as they were when it was first queued, so
-	// a retry sends what the first attempt sent. SourceTS is when the item
-	// was made at its source, and null where its source gave no time. Path
-	// is a deliver task's file below its deliverer's root, kept the same way,
-	// and absent for a deliverer that writes no file. A poll carries none of
+	// Zone and LandedTS are the item's too, so a deliverer writes it holding
+	// no scope to read items. A delivery's task carries the delivery's Title,
+	// URL, SourceTS, Path, Playlist and Chapter, as they were when it was
+	// first queued, so a retry sends what the first attempt sent. Every other
+	// task carries the item's Title and URL alone, and a poll carries none of
 	// them.
 	Zone     store.Zone `json:"zone,omitempty"`
-	Title    *string    `json:"title"`
-	URL      *string    `json:"url"`
 	LandedTS string     `json:"landed_ts,omitempty"`
-	SourceTS *string    `json:"source_ts,omitempty"`
-	Path     *string    `json:"path,omitempty"`
-	// Playlist is a watch's deliver task's: the playlist that the delivery
-	// adds the video to, kept the same way. Every other task carries none.
-	Playlist *string `json:"playlist,omitempty"`
-	// Chapter is a deliver task's of a book's chapter, kept the same way:
-	// the destination's id for its book's record, and where the chapter
-	// sits in the book. Every other task carries none.
-	Chapter *store.ChapterInBook `json:"chapter,omitempty"`
+	store.DeliverySnapshot
 	// Chapters is a chapter-descriptions task's: each chapter of the book as
 	// its newest sections held it when claimed, which the prompt quotes and
 	// the answer names by number. Every other task carries none.
@@ -670,12 +658,11 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 			Kind: kind,
 			ID:   t.ID, ItemKey: t.ItemKey, FlowID: t.Item.FlowID, Connector: t.Connector, Source: t.Source, Stage: t.Stage, Capability: t.Capability, Attempts: t.Attempts,
 			LeaseToken: *t.LeaseToken, LeaseExpiresTS: *t.LeaseExpiresTS, MediaType: t.Item.MediaType, BlobSHA256: t.Item.BlobSHA256,
-			Zone: t.Item.Zone, Title: t.Item.Title, URL: t.Item.URL, LandedTS: t.Item.CreatedTS, Destination: t.Destination,
+			Zone: t.Item.Zone, LandedTS: t.Item.CreatedTS, DeliverySnapshot: store.DeliverySnapshot{Title: t.Item.Title, URL: t.Item.URL}, Destination: t.Destination,
 			Model: t.Model, ProposalID: t.ProposalID, WaitedSeconds: waited(t.Task), Keys: keysOf[t.ID],
 		}
 		if d := t.Delivery; d != nil {
-			leased.Title, leased.URL, leased.SourceTS, leased.Path, leased.Chapter = d.Title, d.URL, d.SourceTS, d.Path, d.Chapter()
-			leased.Playlist = d.Playlist
+			leased.DeliverySnapshot = d.Snapshot()
 		}
 		if d := t.Described; d != nil {
 			leased.Description, leased.DescriptionWritten, leased.DestinationID = d.Description, d.DescriptionWritten, d.DestinationID

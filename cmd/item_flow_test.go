@@ -125,10 +125,12 @@ func TestEachDeliveryAndModelRunCarriesItsItemsFlow(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.QueueDelivery(ctx, item, nil, nil, nil, "learning-plan", deliver.LearningResources); err != nil {
+		snapshot := store.DeliverySnapshot{Title: item.Title, URL: item.URL}
+		if _, err := tx.QueueDelivery(ctx, video, snapshot, "learning-plan", deliver.LearningResources); err != nil {
 			return err
 		}
-		_, err = tx.QueueDelivery(ctx, item, nil, nil, ptr("Later"), "watch", route.WatchDeliverer)
+		snapshot.Playlist = ptr("Later")
+		_, err = tx.QueueDelivery(ctx, video, snapshot, "watch", route.WatchDeliverer)
 		return err
 	}); err != nil {
 		t.Fatal(err)

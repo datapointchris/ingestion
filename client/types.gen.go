@@ -686,9 +686,8 @@ type LeasedTask struct {
 	BlobSha256 *string `json:"blob_sha256"`
 	Capability string  `json:"capability"`
 
-	// Chapter Chapter is a deliver task's of a book's chapter, kept the same way:
-	// the destination's id for its book's record, and where the chapter
-	// sits in the book. Every other task carries none.
+	// Chapter Chapter is where a book's chapter sits in its book's record, and absent
+	// for every other item.
 	Chapter *ChapterInBook `json:"chapter,omitempty"`
 
 	// Chapters Chapters is a chapter-descriptions task's: each chapter of the book as
@@ -764,10 +763,13 @@ type LeasedTask struct {
 	// that the stage reads. The task's call reads it, and its output names it.
 	// It is absent where the stage quotes no parse or the item holds none.
 	Parse *ParseRef `json:"parse,omitempty"`
-	Path  *string   `json:"path,omitempty"`
 
-	// Playlist Playlist is a watch's deliver task's: the playlist that the delivery
-	// adds the video to, kept the same way. Every other task carries none.
+	// Path Path is the item's file below its deliverer's root, and absent for a
+	// deliverer that writes no file.
+	Path *string `json:"path,omitempty"`
+
+	// Playlist Playlist is the playlist that a watch adds the video to, and absent for
+	// every other deliverer.
 	Playlist *string `json:"playlist,omitempty"`
 
 	// Proposal LeasedProposal is the prompt proposal that a prompt-proposal task drafts: the prompt it changes, at the version it changes, and the misses labeled after LabeledAfter, through LabeledThrough, as one JSON array.
@@ -789,8 +791,11 @@ type LeasedTask struct {
 	// the item from. Every other task carries none.
 	Sighting *LeasedSighting `json:"sighting,omitempty"`
 	Source   *string         `json:"source,omitempty"`
-	SourceTS *string         `json:"source_ts,omitempty"`
-	Stage    string          `json:"stage"`
+
+	// SourceTS SourceTS is when the item was made at its source, such as a Reddit
+	// post's creation, and absent where its source gave no time.
+	SourceTS *string `json:"source_ts,omitempty"`
+	Stage    string  `json:"stage"`
 
 	// StageOutputs StageOutputs are the item's outputs at a model stage's task's stage,
 	// so a task whose run is already dispatched follows that run rather than
@@ -803,13 +808,11 @@ type LeasedTask struct {
 	// task waits, and 0 where none has.
 	WaitedSeconds *int `json:"waited_seconds,omitempty"`
 
-	// Zone Zone, Title, URL and LandedTS are the item's too, so a deliverer writes
-	// it holding no scope to read items. A deliver task's Title, URL and
-	// SourceTS are its delivery's, as they were when it was first queued, so
-	// a retry sends what the first attempt sent. SourceTS is when the item
-	// was made at its source, and null where its source gave no time. Path
-	// is a deliver task's file below its deliverer's root, kept the same way,
-	// and absent for a deliverer that writes no file. A poll carries none of
+	// Zone Zone and LandedTS are the item's too, so a deliverer writes it holding
+	// no scope to read items. A delivery's task carries the delivery's Title,
+	// URL, SourceTS, Path, Playlist and Chapter, as they were when it was
+	// first queued, so a retry sends what the first attempt sent. Every other
+	// task carries the item's Title and URL alone, and a poll carries none of
 	// them.
 	Zone *string `json:"zone,omitempty"`
 }

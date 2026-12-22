@@ -326,7 +326,8 @@ func TestASavePlacedOnLifesReadingListIsSavedThereOnceUnderItsKey(t *testing.T) 
 		t.Errorf("reddit/t3_aa1 holds source time %s, want its post's, %s", text(item.SourceTS), redditPosted)
 	}
 	repeat := deliver.NewLifeArticles(life.URL, client).Deliver(t.Context(), deliver.Item{
-		Key: item.Key, Zone: item.Zone, Title: item.Title, URL: item.URL, LandedTS: item.CreatedTS, SourceTS: item.SourceTS,
+		Key: item.Key, Zone: item.Zone, LandedTS: item.CreatedTS,
+		DeliverySnapshot: store.DeliverySnapshot{Title: item.Title, URL: item.URL, SourceTS: item.SourceTS},
 	})
 	if a, _ := life.counts(); repeat.Outcome != store.DeliveryDelivered || text(repeat.DestinationID) != "3" || a != articles {
 		t.Errorf("the same body again answered %s as %s and left %d articles, want delivered as 3 and %d",

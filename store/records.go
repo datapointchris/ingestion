@@ -674,25 +674,20 @@ type Delivery struct {
 	Outcome       string  `json:"outcome"`
 	Attempts      int     `json:"attempts"`
 	LastError     *string `json:"last_error"`
-	// Title, URL and SourceTS are the item's when the delivery was first
-	// queued, which every attempt sends. So is Path, for a deliverer that
-	// writes an item by its file: its live home's path below the root that
-	// the deliverer's config names. It is nil for every other deliverer.
-	Title    *string `json:"title"`
-	URL      *string `json:"url"`
-	SourceTS *string `json:"source_ts"`
-	Path     *string `json:"path"`
-	// BookDestinationID and the pages are a book's chapter's, kept the same
-	// way from its ChapterInBook, and nil for every other item.
+	// Title through Playlist are the columns of the delivery's
+	// DeliverySnapshot, which newDelivery writes and Snapshot reads back.
+	// BookDestinationID and the pages are its Chapter's, and nil for an item
+	// that is no chapter.
+	Title             *string `json:"title"`
+	URL               *string `json:"url"`
+	SourceTS          *string `json:"source_ts"`
+	Path              *string `json:"path"`
 	BookDestinationID *string `json:"book_destination_id"`
 	PDFPageStart      *int    `json:"pdf_page_start"`
 	PDFPageEnd        *int    `json:"pdf_page_end"`
 	PrintedPageStart  *string `json:"printed_page_start"`
 	PrintedPageEnd    *string `json:"printed_page_end"`
-	// Playlist is the playlist that a watch adds the video to, from the side
-	// decision when the delivery was first queued, which every attempt sends,
-	// and nil for every other deliverer.
-	Playlist *string `json:"playlist"`
+	Playlist          *string `json:"playlist"`
 	// Description is a book's chapter's, from the newest answer of its book's
 	// chapter-descriptions stage, and nil until one names the chapter. A newer
 	// answer replaces it and clears DescriptionDeliveredTS, so the newer text
@@ -720,16 +715,50 @@ type ChapterInBook struct {
 	PrintedPageEnd    *string `json:"printed_page_end"`
 }
 
-// Chapter is where the delivery's chapter sits in its book's record, as the
-// delivery first kept it, and nil where the delivery is no chapter's.
-func (d Delivery) Chapter() *ChapterInBook {
-	if d.BookDestinationID == nil || d.PDFPageStart == nil || d.PDFPageEnd == nil {
-		return nil
+// DeliverySnapshot is what a delivery keeps of its item when it is first
+// queued. Every attempt sends it, so a retry sends what the first attempt
+// sent, whatever the item holds by then.
+type DeliverySnapshot struct {
+	Title *string `json:"title"`
+	URL   *string `json:"url"`
+	// SourceTS is when the item was made at its source, such as a Reddit
+	// post's creation, and absent where its source gave no time.
+	SourceTS *string `json:"source_ts,omitempty"`
+	// Path is the item's file below its deliverer's root, and absent for a
+	// deliverer that writes no file.
+	Path *string `json:"path,omitempty"`
+	// Playlist is the playlist that a watch adds the video to, and absent for
+	// every other deliverer.
+	Playlist *string `json:"playlist,omitempty"`
+	// Chapter is where a book's chapter sits in its book's record, and absent
+	// for every other item.
+	Chapter *ChapterInBook `json:"chapter,omitempty"`
+}
+
+// newDelivery is the pending delivery of the item under key to destination,
+// whose attempts send s.
+func newDelivery(key, destination string, s DeliverySnapshot) Delivery {
+	d := Delivery{
+		ItemKey: key, Destination: destination, Outcome: DeliveryPending,
+		Title: s.Title, URL: s.URL, SourceTS: s.SourceTS, Path: s.Path, Playlist: s.Playlist,
 	}
-	return &ChapterInBook{
-		BookDestinationID: *d.BookDestinationID, PDFPageStart: *d.PDFPageStart, PDFPageEnd: *d.PDFPageEnd,
-		PrintedPageStart: d.PrintedPageStart, PrintedPageEnd: d.PrintedPageEnd,
+	if c := s.Chapter; c != nil {
+		d.BookDestinationID, d.PDFPageStart, d.PDFPageEnd = &c.BookDestinationID, &c.PDFPageStart, &c.PDFPageEnd
+		d.PrintedPageStart, d.PrintedPageEnd = c.PrintedPageStart, c.PrintedPageEnd
 	}
+	return d
+}
+
+// Snapshot is what the delivery kept of its item when it was first queued.
+func (d Delivery) Snapshot() DeliverySnapshot {
+	s := DeliverySnapshot{Title: d.Title, URL: d.URL, SourceTS: d.SourceTS, Path: d.Path, Playlist: d.Playlist}
+	if d.BookDestinationID != nil && d.PDFPageStart != nil && d.PDFPageEnd != nil {
+		s.Chapter = &ChapterInBook{
+			BookDestinationID: *d.BookDestinationID, PDFPageStart: *d.PDFPageStart, PDFPageEnd: *d.PDFPageEnd,
+			PrintedPageStart: d.PrintedPageStart, PrintedPageEnd: d.PrintedPageEnd,
+		}
+	}
+	return s
 }
 
 // A connector's first fill: none until an item reaches a model stage, held

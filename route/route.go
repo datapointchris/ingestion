@@ -1032,13 +1032,13 @@ func reconcileDelivery(ctx context.Context, tx *store.Tx, set connectors.Set, it
 	if err := tx.WithdrawDeliveries(ctx, item.Key, keep); err != nil || keep == "" {
 		return false, err
 	}
-	var chapter *store.ChapterInBook
+	snapshot := store.DeliverySnapshot{Title: item.Title, URL: item.URL, SourceTS: item.SourceTS, Path: due.Path, Playlist: side.Playlist}
 	if item.PlacedThroughParent() {
-		if chapter, err = chapterInBook(ctx, tx, item.Key, due.BookDestinationID); err != nil {
+		if snapshot.Chapter, err = chapterInBook(ctx, tx, item.Key, due.BookDestinationID); err != nil {
 			return false, err
 		}
 	}
-	return tx.QueueDelivery(ctx, item, due.Path, chapter, side.Playlist, due.Destination.Name, due.Destination.Deliverer)
+	return tx.QueueDelivery(ctx, item.Key, snapshot, due.Destination.Name, due.Destination.Deliverer)
 }
 
 // chapterInBook is where the chapter under key sits in the record book: at
