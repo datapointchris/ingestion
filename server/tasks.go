@@ -676,19 +676,17 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 		if d := t.Delivery; d != nil {
 			leased.Title, leased.URL, leased.SourceTS, leased.Path, leased.Chapter = d.Title, d.URL, d.SourceTS, d.Path, d.Chapter()
 			leased.Playlist = d.Playlist
-			if t.Stage == store.StageDeliverDescription {
-				leased.Description, leased.DescriptionWritten, leased.DestinationID = d.Description, d.DescriptionWritten, d.DestinationID
-			}
+		}
+		if d := t.Described; d != nil {
+			leased.Description, leased.DescriptionWritten, leased.DestinationID = d.Description, d.DescriptionWritten, d.DestinationID
 		}
 		leased.Chapters = t.Chapters
+		leased.Lens = t.Lens
 		if t.Read != nil {
-			leased.Lens = t.Read.Lens
-			if t.Stage == store.StageModelRead {
-				if note, drafted := route.NoteOf(*t.Read, t.Draft); drafted {
-					leased.NoteDraft = note
-				} else {
-					leased.Note = note
-				}
+			if note, drafted := route.NoteOf(*t.Read, t.Draft); drafted {
+				leased.NoteDraft = note
+			} else {
+				leased.Note = note
 			}
 		}
 		for _, o := range t.Outputs {
@@ -709,7 +707,7 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 			}
 			leased.StageOutputs = append(leased.StageOutputs, stageOutput(p.StageRun))
 		}
-		if t.Stage == store.StagePoll && t.Connector != nil {
+		if t.Connector != nil {
 			if t.Cursor != nil {
 				leased.Cursor = t.Cursor.Position
 			}

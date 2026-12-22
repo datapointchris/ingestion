@@ -500,25 +500,30 @@ func (c Claim) slotPartitions() (partition string, args []any, bounds map[string
 // outputs at its stage, each replacement that waits beside a done one
 // included, so a task whose run is already dispatched reads that run rather
 // than starting another. A model read's task carries the item's
-// newest read decision, whose lens and note the read answers, and the item's
+// newest read decision, whose note the read answers, and the item's
 // newest done note draft, which the read answers where the decision took it.
-// A note task carries the newest read decision too, whose lens it drafts
-// under. A task of a stage whose prompt quotes a parse carries the done parse
+// A task of a stage whose prompt quotes a parse carries the done parse
 // that its stage quotes, which its call reads and its output names. A poll carries
 // its connector's cursor, whose position it reads on from. A delete task
 // carries the sighting whose source it removes the item from. A prompt-proposal task
 // carries the prompt proposal that it drafts, which holds its run's dispatch.
-// A chapter-descriptions task carries its book's chapters, and a
-// deliver-description task the delivery whose description it writes.
+// A chapter-descriptions task carries its book's chapters. claimInputs names
+// the stages that carry each input past Parse.
 type Leased struct {
 	Task
 	Item     Item
 	Delivery *Delivery
-	Outputs  []Output
-	Parse    *Output
+	// Described is Delivery on a deliver-description task, which writes that
+	// delivery's description, and nil on every other task.
+	Described *Delivery
+	Outputs   []Output
+	Parse     *Output
 	// Scan is the newest done scan of Parse, on a scan judge's task, whose
 	// findings the judge reads.
-	Scan     *Output
+	Scan *Output
+	// Lens is the lens of the item's newest read decision, which a note is
+	// drafted under and a model read answers.
+	Lens     *string
 	Read     *Decision
 	Draft    *Output
 	Cursor   *Cursor
@@ -663,72 +668,9 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 				}
 				leased.Parse = PickedParse(parses, pick)
 			}
-			if task.Stage == StageScanJudge && leased.Parse != nil {
-				scans, err := readInto[Output](ctx, tx.tx, table("outputs"), `item_key = ? AND stage = ? AND state = ?
-					AND input_producer = ? AND input_version = ? ORDER BY created_ts, rowid`,
-					*task.ItemKey, StageScan, OutputDone, leased.Parse.Producer, leased.Parse.ProducerVersion)
-				if err != nil {
+			for _, load := range claimInputs[task.Stage] {
+				if err := load(ctx, tx, &leased); err != nil {
 					return err
-				}
-				if len(scans) > 0 {
-					leased.Scan = &scans[len(scans)-1]
-				}
-			}
-			if (task.Stage == StageModelRead || task.Stage == StageNote) && task.ItemKey != nil {
-				read, ok, err := tx.NewestDecision(ctx, *task.ItemKey, GateRead)
-				if err != nil {
-					return err
-				}
-				if ok {
-					leased.Read = &read
-				}
-			}
-			if task.Stage == StageModelRead && task.ItemKey != nil {
-				drafts, err := readInto[Output](ctx, tx.tx, table("outputs"), `item_key = ? AND stage = ?`, *task.ItemKey, StageNote)
-				if err != nil {
-					return err
-				}
-				leased.Draft = NewestDone(drafts, StageNote)
-			}
-			if task.Stage == StageChapterDescriptions && task.ItemKey != nil {
-				if leased.Chapters, err = tx.ChapterOutlines(ctx, *task.ItemKey); err != nil {
-					return err
-				}
-			}
-			if (task.Stage == StageDeliver || task.Stage == StageDeliverDescription) && task.ItemKey != nil && task.Destination != nil {
-				d, ok, err := tx.Delivery(ctx, *task.ItemKey, *task.Destination)
-				if err != nil {
-					return err
-				}
-				if ok {
-					leased.Delivery = &d
-				}
-			}
-			if task.Stage == StagePoll && task.Connector != nil {
-				cur, ok, err := tx.Cursor(ctx, *task.Connector)
-				if err != nil {
-					return err
-				}
-				if ok {
-					leased.Cursor = &cur
-				}
-			}
-			if task.Stage == StageDelete && task.ItemKey != nil && task.SightingConnector != nil {
-				s, ok, err := tx.Sighting(ctx, *task.ItemKey, *task.SightingConnector)
-				if err != nil {
-					return err
-				}
-				if ok {
-					leased.Sighting = &s
-				}
-			}
-			if task.ProposalID != nil {
-				p, ok, err := tx.PromptProposal(ctx, *task.ProposalID)
-				if err != nil {
-					return err
-				}
-				if ok {
-					leased.Proposal = &p
 				}
 			}
 			claimed = append(claimed, leased)
