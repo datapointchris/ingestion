@@ -124,6 +124,8 @@ var itemsReplayCmd = &cobra.Command{
 		"first prints how many items it would run on and an estimate of their tokens\n" +
 		"by kind, the median of its newest stored runs times that count, and queues\n" +
 		"only with --yes. A model-free stage, such as parse, queues at once.\n" +
+		"Where a replay of one --key queues nothing, it prints the item's phase, its\n" +
+		"scan, its placement and the stage's last output.\n" +
 		"\n" +
 		"A structure replay profiles each PDF again, such as with a new pdf-structure,\n" +
 		"and its end writes the PDF's sections beside the old. Where the PDF already\n" +
@@ -281,6 +283,14 @@ func runItemsReplay(cmd *cobra.Command, _ []string) error {
 	if answer.Model != nil {
 		stageWords += " (" + *answer.Model + ")"
 	}
+	if answer.Items == 0 && answer.Key != nil {
+		var item server.ItemAnswer
+		if _, err := getJSON(cmd.Context(), configPath(cmd), api, server.RouteItem, server.RouteItem.Target(*answer.Key), &item); err != nil {
+			_, err = printStripped(w, "Queued nothing: %s does not run on %s. Reading why failed: %s\n", stageWords, *answer.Key, err)
+			return err
+		}
+		return writeNothingQueued(w, stageWords, answer, item)
+	}
 	if answer.Items == 0 {
 		_, err = printStripped(w, "Queued nothing: %s runs on none of the selected items.\n", stageWords)
 		return err
@@ -299,6 +309,69 @@ func runItemsReplay(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	_, err = fmt.Fprintln(w, "Nothing is queued. --yes queues them.")
+	return err
+}
+
+// writeNothingQueued prints that the replay queued nothing on the one item it
+// named, then the state of that item that each stage decides from: its phase,
+// why it waits, its scan, its placement, and what the stage last left on it.
+// The service alone holds each stage's rule, so it prints the state and names
+// no rule.
+func writeNothingQueued(w io.Writer, stageWords string, replay server.ReplayAnswer, a server.ItemAnswer) error {
+	if _, err := printStripped(w, "Queued nothing: %s does not run on %s as it stands.\n", stageWords, a.Item.Key); err != nil {
+		return err
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	row := func(label, format string, args ...any) {
+		_, _ = printStripped(table, "  %s\t"+format+"\n", append([]any{label}, args...)...)
+	}
+	if c := replay.Connector; c != nil && !slices.ContainsFunc(a.Sightings, func(s server.SightingView) bool { return s.Connector == *c }) {
+		row("connector", "%s never sighted it", *c)
+	}
+	phase := a.Item.Phase
+	if a.Item.WaitingAt != nil {
+		phase += " at " + *a.Item.WaitingAt
+	}
+	row("phase", "%s", phase)
+	if wt := a.Waiting; wt != nil {
+		row("waiting", "%s: %s", wt.Reason, wt.Message)
+	}
+	scan := "not cleared"
+	if a.ScanCleared {
+		scan = "cleared"
+	}
+	row("scan", "%s", scan)
+	placement := "no side decision"
+	for _, d := range a.Decisions {
+		if d.Gate == store.GateSide {
+			placement = d.Verdict + "  by " + d.DecidedBy
+		}
+	}
+	row("placed", "%s", placement)
+	if replay.Stage == store.StageDeliver {
+		for _, d := range a.Deliveries {
+			row("delivery", "%s  %s", d.Destination, d.Outcome)
+		}
+		if u := a.Undelivered; u != nil {
+			row("delivery", "none: %s", u.Message)
+		}
+	} else {
+		output := "none"
+		for _, o := range a.Outputs {
+			if o.Stage != replay.Stage {
+				continue
+			}
+			output = o.State + "  " + o.Producer + " " + versionWords(o.ProducerVersion)
+			if o.InputProducer != nil && o.InputVersion != nil {
+				output += " over " + *o.InputProducer + " " + versionWords(*o.InputVersion)
+			}
+		}
+		row("last output", "%s", output)
+	}
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	_, err := printStripped(w, "`ingestion items show %s` prints every record it holds.\n", a.Item.Key)
 	return err
 }
 
