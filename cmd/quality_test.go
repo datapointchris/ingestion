@@ -142,9 +142,15 @@ func newStandInDispatch(t *testing.T, provider *authtest.Provider) *standInDispa
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
+		// A key names its dispatch only while the dispatch's run is unfinished,
+		// so a call sent again after that starts another run.
 		if id, ok := d.byKey[key]; ok {
-			writeDispatch(w, http.StatusAccepted, d.view(d.dispatches[id]))
-			return
+			held := d.dispatches[id]
+			d.settle(held)
+			if held.finished.IsZero() {
+				writeDispatch(w, http.StatusAccepted, d.view(held))
+				return
+			}
 		}
 		template, ok := d.kinds[body.Agent]
 		if !ok {

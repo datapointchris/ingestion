@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/datapointchris/gotermboard"
@@ -23,8 +24,9 @@ import (
 // c on a video's card queues one read of its top comments, and a second c queues none. While no
 // worker heard from lately claims comments tasks, the read says so. A video whose comments are off
 // fails its read with no model call, and c asks again. Once its comments are on, a worker reads
-// them through ypl and asks the model port once, on the smallest model, quoting each comment. The
-// store keeps the answer as the comments stage's output, and the card shows it.
+// them through ypl and asks the model port once, on the smallest model, quoting each comment. A
+// later claim reads the run that waited, and starts no other. The store keeps the answer as the
+// comments stage's output, and the card shows it.
 func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *testing.T) {
 	const key = "youtube/cmtvid00001"
 	stand, api := newStandInYPL(t)
@@ -118,7 +120,10 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 		t.Fatalf("c after the failed read left %d reads queued, want the failed one asked again", n)
 	}
 
+	dispatch.set(func(d *standInDispatch) { d.hold = "queued behind another run" })
 	p.run(t, read)
+	dispatch.set(func(d *standInDispatch) { d.hold = "" })
+	p.advance(time.Minute)
 	p.run(t, read)
 	started := commentRuns()
 	if len(started) != 1 || len(stand.commentReads) != 2 {

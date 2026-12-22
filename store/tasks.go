@@ -181,8 +181,10 @@ type modelStage struct {
 	waitsOnJudge bool
 }
 
-// modelStageQuotes is each stage that reads an item with a model, where a
-// connector's first fill holds every item after the first to reach one. The
+// modelStageQuotes is each stage that quotes an item's parse to a model, where
+// a connector's first fill holds every item after the first to reach one. The
+// comments stage is not one, because a person asks for each read and it quotes
+// no parse. RegisterKindStage holds every stage that sends an agent run. The
 // note and the model read follow a side decision, which waited on the judge
 // already. The contents stage runs beside the scan. The chapter descriptions
 // follow a book's delivery, which followed its side decision.
@@ -213,7 +215,7 @@ var modelStages = func() []string {
 	return stages
 }()
 
-// ModelStages are the stages that read an item with a model.
+// ModelStages are the stages that quote an item's parse to a model.
 func ModelStages() []string { return slices.Clone(modelStages) }
 
 // LineModelStages are the model stages on the line, in its order: each one
@@ -642,7 +644,7 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 					return err
 				}
 			}
-			if task.ItemKey != nil && slices.Contains(modelStages, task.Stage) {
+			if _, dispatches := KindStageOf(task.Stage); dispatches && task.ItemKey != nil {
 				if leased.Outputs, err = readInto[Output](ctx, tx.tx, table("outputs"), `item_key = ? AND stage = ? ORDER BY created_ts, rowid`,
 					*task.ItemKey, task.Stage); err != nil {
 					return err
