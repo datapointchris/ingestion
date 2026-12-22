@@ -170,26 +170,53 @@ func afterStageUnder(lander *landing.Lander, log *slog.Logger, noteFloor float64
 	}
 }
 
-// replayableStages is how a replay queues each stage again, keyed by the
-// stage. A deliver replay queues the delivery of each item read as is whose
-// delivery is not settled.
-func replayableStages(st *store.Store, extractors *extract.Registry) map[string]server.Replayable {
-	return map[string]server.Replayable{
-		store.StageParse:               extractors.Replayable(),
-		store.StageStructure:           sections.Replayable(),
-		store.StageContents:            contents.Replayable(st),
-		store.StageTopics:              topics.Replayable(st),
-		store.StageScan:                scan.Replayable(extractors),
-		store.StageScanJudge:           scanjudge.Replayable(st),
-		store.StageQuality:             qualitygate.Replayable(st),
-		store.StageQualityArm:          qualitygate.ArmReplayable(st),
-		store.StageModelRead:           modelread.Replayable(st),
-		store.StageCritique:            critique.Replayable(st),
-		store.StageChapterDescriptions: chapterdescriptions.Replayable(st),
-		store.StageDeliver: {Queue: func(ctx context.Context, tx *store.Tx, item store.Item) (bool, error) {
+// stageReplay is one stage that a replay runs again, and how it queues it.
+type stageReplay struct {
+	stage string
+	of    func(*store.Store, *extract.Registry) server.Replayable
+}
+
+// stageReplays is every stage that a replay runs again, in the order that
+// `items replay` names them. A deliver replay queues the delivery of each item
+// read as is whose delivery is not settled.
+var stageReplays = []stageReplay{
+	{store.StageParse, func(_ *store.Store, x *extract.Registry) server.Replayable { return x.Replayable() }},
+	{store.StageStructure, func(*store.Store, *extract.Registry) server.Replayable { return sections.Replayable() }},
+	{store.StageContents, func(st *store.Store, _ *extract.Registry) server.Replayable { return contents.Replayable(st) }},
+	{store.StageScan, func(_ *store.Store, x *extract.Registry) server.Replayable { return scan.Replayable(x) }},
+	{store.StageScanJudge, func(st *store.Store, _ *extract.Registry) server.Replayable { return scanjudge.Replayable(st) }},
+	{store.StageTopics, func(st *store.Store, _ *extract.Registry) server.Replayable { return topics.Replayable(st) }},
+	{store.StageQuality, func(st *store.Store, _ *extract.Registry) server.Replayable { return qualitygate.Replayable(st) }},
+	{store.StageQualityArm, func(st *store.Store, _ *extract.Registry) server.Replayable { return qualitygate.ArmReplayable(st) }},
+	{store.StageModelRead, func(st *store.Store, _ *extract.Registry) server.Replayable { return modelread.Replayable(st) }},
+	{store.StageCritique, func(st *store.Store, _ *extract.Registry) server.Replayable { return critique.Replayable(st) }},
+	{store.StageChapterDescriptions, func(st *store.Store, _ *extract.Registry) server.Replayable {
+		return chapterdescriptions.Replayable(st)
+	}},
+	{store.StageDeliver, func(*store.Store, *extract.Registry) server.Replayable {
+		return server.Replayable{Queue: func(ctx context.Context, tx *store.Tx, item store.Item) (bool, error) {
 			return route.QueueDelivery(ctx, tx, item.Key)
-		}},
+		}}
+	}},
+}
+
+// replayableStageNames are the stages of stageReplays, in its order.
+func replayableStageNames() []string {
+	names := make([]string, len(stageReplays))
+	for i, r := range stageReplays {
+		names[i] = r.stage
 	}
+	return names
+}
+
+// replayableStages is how a replay queues each stage of stageReplays again,
+// keyed by the stage.
+func replayableStages(st *store.Store, extractors *extract.Registry) map[string]server.Replayable {
+	stages := make(map[string]server.Replayable, len(stageReplays))
+	for _, r := range stageReplays {
+		stages[r.stage] = r.of(st, extractors)
+	}
+	return stages
 }
 
 func runServe(cmd *cobra.Command, _ []string) error {

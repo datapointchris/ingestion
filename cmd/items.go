@@ -118,7 +118,7 @@ var itemsReplayCmd = &cobra.Command{
 		"extractor version, rule set or prompt is replayed this way, and its output is\n" +
 		"written beside the old one's.\n" +
 		"\n" +
-		wrapHelp("", "", strings.Fields("--stage is one of "+strings.Join(server.ReplayStages, ", ")+".")) + "\n" +
+		wrapHelp("", "", strings.Fields("--stage is one of "+strings.Join(replayableStageNames(), ", ")+".")) + "\n" +
 		"The service refuses a stage that it holds no replay for, a --key that names\n" +
 		"no item, and a --connector that sighted no item. A stage that calls a model\n" +
 		"first prints how many items it would run on and an estimate of their tokens\n" +
@@ -218,7 +218,7 @@ func init() {
 	itemsListCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
 	itemsShowCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
 	itemsShowCmd.Flags().Bool("resource", false, "Print the item as JSON in gofleetresources' resource shape")
-	itemsReplayCmd.Flags().String("stage", "", "Run this stage again: "+strings.Join(server.ReplayStages, ", "))
+	itemsReplayCmd.Flags().String("stage", "", "Run this stage again: "+strings.Join(replayableStageNames(), ", "))
 	itemsReplayCmd.Flags().String("connector", "", "Run it over the items this connector sighted")
 	itemsReplayCmd.Flags().String("key", "", "Run it over the item under this key or URL")
 	itemsReplayCmd.Flags().String("placed-by", "", "Run it only over the items that this placed from review: "+store.PlacedByPerson)
@@ -241,8 +241,8 @@ func runItemsReplay(cmd *cobra.Command, _ []string) error {
 	yes, _ := cmd.Flags().GetBool("yes")
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
-	if !slices.Contains(server.ReplayStages, stage) {
-		return fmt.Errorf("%w: --stage is one of %s, not %q", goclikit.ErrUsage, strings.Join(server.ReplayStages, ", "), stage)
+	if !slices.Contains(replayableStageNames(), stage) {
+		return fmt.Errorf("%w: --stage is one of %s, not %q", goclikit.ErrUsage, strings.Join(replayableStageNames(), ", "), stage)
 	}
 	req := server.ReplayRequest{Stage: stage, Confirm: yes}
 	if cmd.Flags().Changed("placed-by") {

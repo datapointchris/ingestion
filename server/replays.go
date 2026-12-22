@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -42,14 +43,6 @@ const (
 	// store.KindTemplatesFreshFor, so no stored answer of it counts as stale.
 	CodeKindVersionsStale = "kind_versions_stale"
 )
-
-// ReplayStages are the stages that a replay request may name, as
-// schemas/replay.schema.json's stage enum holds them. ReplayRoutes takes the
-// stages that the service replays.
-var ReplayStages = []string{
-	store.StageParse, store.StageStructure, store.StageContents, store.StageScan, store.StageScanJudge, store.StageTopics,
-	store.StageQuality, store.StageQualityArm, store.StageModelRead, store.StageCritique, store.StageChapterDescriptions, store.StageDeliver,
-}
 
 // ReplayRequest asks to run Stage again over the items that Connector and Key
 // select, each absent selecting every item. PlacedBy store.PlacedByPerson
@@ -130,13 +123,10 @@ func (h replayHandlers) replay(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	if !slices.Contains(ReplayStages, body.Stage) {
-		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "stage is one of %s, not %q", strings.Join(ReplayStages, ", "), body.Stage)
-		return
-	}
 	stage, ok := h.stages[body.Stage]
 	if !ok {
-		Refuse(w, http.StatusUnprocessableEntity, CodeStageNotReplayable, "the service holds no replay of the %s stage, so nothing was queued", body.Stage)
+		Refuse(w, http.StatusUnprocessableEntity, CodeStageNotReplayable, "the service replays %s, not %q, so nothing was queued",
+			strings.Join(slices.Sorted(maps.Keys(h.stages)), ", "), body.Stage)
 		return
 	}
 	if kinds, ok := store.KindStageOf(body.Stage); ok {
