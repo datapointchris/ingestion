@@ -22,9 +22,16 @@ const ScopeItemsRead = "ingestion.items.read"
 // DefaultItemsListed bounds a list whose caller names no limit, and
 // MaxItemsListed bounds every page. A larger limit answers a page of
 // MaxItemsListed and its next cursor, so a caller pages on without knowing it.
+//
+// store.Items holds every record of a page's items in memory at once, so
+// MaxItemsListed bounds what one list costs serve. Production's request and
+// kernel logs gave the sizes, under the 512Mi limit in deploy/serve.yaml: a
+// 500-item page answered on 2026-12-13, and 1000-item pages got serve killed
+// for memory on 2026-12-13 and 2026-12-22. 200 is two fifths of the page that
+// answered, which leaves room for items with more records.
 const (
 	DefaultItemsListed = 100
-	MaxItemsListed     = 1000
+	MaxItemsListed     = 200
 )
 
 // ItemsAnswer is what GET /api/v1/items answers:
