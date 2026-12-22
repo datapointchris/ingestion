@@ -22,9 +22,10 @@
 //
 // The note band reads every note's draft by its confidence. A draft is kept
 // where a person's placement took it, and rewritten where a person's note took
-// its place. It is applied where it reached the floor and the read gate made
-// it the read's note with no person, waiting where the item waits in review as
-// note-unclear, and other where the item left a read by a model. Kept over kept
+// its place. It is applied where the read gate made it the read's note unseen,
+// because it reached the floor or a person had placed the item. It is waiting
+// where the item waits in review as note-unclear, and other where the item
+// left a read by a model. Kept over kept
 // and rewritten counts only what a person decided, so it shows where the note
 // floor would sit.
 package accuracy

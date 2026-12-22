@@ -112,9 +112,10 @@ const (
 	// gate and at the read gate.
 	CausePush = "push"
 	// CauseNoteDraft is a read by a model whose note is the note stage's
-	// draft: the model's own where the draft reached the note floor, and a
-	// person's where they took a draft that fell below it. CauseNoteUnclear
-	// sends to review an item whose draft fell below the floor.
+	// draft: the model's own where the draft reached the note floor or a
+	// person placed the item, and a person's where they took a draft already
+	// done. CauseNoteUnclear sends to review an item that a tag or a rule
+	// placed and whose draft fell below the floor.
 	CauseNoteDraft   = "note-draft"
 	CauseNoteUnclear = "note-unclear"
 	// CauseLearningRefused sends to review a learning sort that the quality
@@ -142,7 +143,7 @@ var ReviewReasons = []ReviewReason{
 	{store.ReasonQualityReview, "the quality gate sent it to review"},
 	{CauseGateWouldDrop, "the quality gate would drop it, and its family has not earned hiding it, or the family's draw showed it"},
 	{CauseRuleWouldHide, "a routing rule would drop it or place it without you, and the rule's review share drew it"},
-	{CauseNoteUnclear, "a model read waits on its note, whose draft fell below the note floor: write a note, or place it with none to take the draft"},
+	{CauseNoteUnclear, "a tag or a rule placed it, and its note's draft fell below the note floor: write a note, or place it with none to take the draft"},
 	{store.ReasonShelved, "you put it on the shelf, which review does not offer: choose where it goes"},
 	{CauseLearningRefused, "you sorted it to learning, and the quality gate's newest answer did not pass it: choose where it goes"},
 	{CauseBelowFloor, "the quality gate guessed fleet, or its guess fell below its floor"},
@@ -155,8 +156,8 @@ var ReviewReasons = []ReviewReason{
 }
 
 // DefaultNoteFloor is the confidence at or above which a note's draft becomes
-// the read's note, where serve's [note] floor names none. Below it, the item
-// waits in review as note-unclear.
+// the read's note, where serve's [note] floor names none. Below it, an item
+// that a tag or a rule placed waits in review as note-unclear.
 const DefaultNoteFloor = 0.7
 
 // GuessFloor is the confidence at or above which the quality gate's personal

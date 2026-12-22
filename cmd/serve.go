@@ -85,8 +85,9 @@ var serveCmd = &cobra.Command{
 		"                    books\n" +
 		"\n" +
 		"Where a read by a model carries no person's note, a note stage drafts one. A\n" +
-		"draft whose confidence reaches the floor becomes the read's note, and one\n" +
-		"below it sends the item to review as note-unclear:\n" +
+		"draft becomes the read's note where a person placed the item, or where its\n" +
+		"confidence reaches the floor. One below it sends an item that a tag or a rule\n" +
+		"placed to review as note-unclear:\n" +
 		"\n" +
 		"  [note]\n" +
 		"  floor             a confidence from 0 to 1 (default " + strconv.FormatFloat(route.DefaultNoteFloor, 'f', -1, 64) + ")\n" +

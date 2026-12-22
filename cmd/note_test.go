@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	"github.com/datapointchris/slate/client/slatefake"
 
 	"github.com/datapointchris/ingestion/accuracy"
+	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/lens"
 	"github.com/datapointchris/ingestion/lens/slatestandin"
@@ -126,20 +129,32 @@ func (d *standInDispatch) promptOfRun(id string) string {
 	return ""
 }
 
-// A person places saves on the fleet side with no note, and a model drafts
-// each one's note under the fleet lens's kind, from its opening beside the owner's
-// current work that the stand-in slate answers. A draft at or above the note
-// floor becomes the read's note: the model read quotes its questions under
-// their own heading, beside the same current work, which slate answered once
-// for the batch. A draft below the floor waits in review as note-unclear,
-// showing its summary, relation and idea in the review list and the review
-// tab. The person then places it with a note, which the read answers in the
-// draft's place. A worker that opens no context reader drafts without the
-// current work, and placing its save with no note takes its draft below the
-// floor. No draft reaches a decision's note, and gates agreement counts each
-// draft by its confidence as kept, applied or rewritten.
-func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
+// A rule places two saves on the fleet side and a person places a third, each
+// with no note. A model drafts each one's note under the fleet lens's kind,
+// from its opening beside the owner's current work that the stand-in slate
+// answers. The rule's draft at or above the note floor becomes the read's
+// note: the model read quotes its questions under their own heading, beside
+// the same current work, which slate answered once for the batch. The rule's
+// draft below the floor waits in review as note-unclear, showing its summary,
+// relation and idea in the review list and the review tab. Placing it with no
+// note takes the draft, and placing it with one answers that note in the
+// draft's place. The person's save is read from its draft at once, though the
+// draft is below the floor, and never returns to review. Its worker opens no
+// context reader, so it drafts without the current work. No draft reaches a
+// decision's note, and gates agreement counts each draft by its confidence as
+// applied or rewritten.
+func TestOnlyARulesUnclearDraftWaitsOnAPersonAndAPersonsPlacementIsReadAtOnce(t *testing.T) {
+	set := lifeSet(t, withLife)
+	rules := filepath.Join(set, connectors.RoutingRulesFile)
+	declared, err := os.ReadFile(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rules, append(declared, "  - name: build-subreddits\n    match:\n      connector: reddit-exports\n"+
+		"      field: subreddit\n      values: [golang]\n    destination: work-inbox\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := newGatedPipeline(t, set)
 	stand := newStandInDispatch(t, p.provider)
 	stand.note = func(prompt string) map[string]any {
 		switch {
@@ -154,7 +169,7 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 	life := newStandInLife(t, p.provider)
 	slate := newStandInSlate(t, p.provider)
 	p.landExports(t, map[string][]byte{"first": redditExport(
-		redditSave("t3_aa1", "Cooking"), redditSave("t3_bb2", "golang"), redditSave("t3_cc3", "golang"), redditSave("t3_dd4", "golang"),
+		redditSave("t3_aa1", "Cooking"), redditSave("t3_bb2", "golang"), redditSave("t3_cc3", "golang"), redditSave("t3_dd4", "selfhosted"),
 	)})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
@@ -164,8 +179,6 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 			t.Fatal(err)
 		}
 	}
-	place("reddit/t3_bb2")
-	place("reddit/t3_cc3")
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
@@ -250,6 +263,16 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 		}
 	}
 
+	place("reddit/t3_cc3")
+	if ran := p.run(t, reader); ran != 1 {
+		t.Fatalf("placing the unclear save with no note ran %d tasks, want its model read of the draft", ran)
+	}
+	shown, read, prompt = readOf("reddit/t3_cc3")
+	ledger := draftedNote(t, shown)
+	if !strings.Contains(prompt, draftedInput) || !strings.Contains(prompt, "What would the ledger change?") ||
+		text(read.NoteDigest) != text(store.NoteDigest(&ledger)) {
+		t.Errorf("placing the unclear save with no note did not read its draft")
+	}
 	own := "how would each receipt land as a row?"
 	place("reddit/t3_cc3", "--note", own)
 	if ran := p.run(t, reader); ran != 1 {
@@ -264,25 +287,19 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 	}
 
 	place("reddit/t3_dd4")
-	if ran := p.run(t, p.noteDrafter(t, models, nil), reader); ran != 1 {
-		t.Fatalf("the worker with no context reader ran %d tasks, want the draft alone", ran)
+	if ran := p.run(t, p.noteDrafter(t, models, nil), reader); ran != 2 {
+		t.Fatalf("the person's save ran %d tasks, want its draft below the floor and the model read of it", ran)
 	}
-	last := stand.starts()[len(stand.starts())-1]
-	if last.Agent != store.KindNotePrefix+"fleet" || strings.Contains(stand.prompt(last.Key), currentWork) {
+	starts = stand.starts()
+	drafting := starts[len(starts)-2]
+	if drafting.Agent != store.KindNotePrefix+"fleet" || strings.Contains(stand.prompt(drafting.Key), currentWork) {
 		t.Errorf("the draft with no context reader carries the owner's current work")
-	}
-	if got := p.shown(t, "reddit/t3_dd4"); got.Item.Phase != "review" {
-		t.Errorf("the save drafted below the floor is %s, want review", got.Item.Phase)
-	}
-	place("reddit/t3_dd4")
-	if ran := p.run(t, reader); ran != 1 {
-		t.Fatalf("placing the unclear save with no note ran %d tasks, want its model read of the draft", ran)
 	}
 	shown, read, prompt = readOf("reddit/t3_dd4")
 	compost := draftedNote(t, shown)
-	if !strings.Contains(prompt, draftedInput) || !strings.Contains(prompt, "What would the compost change?") ||
+	if shown.Item.Phase != "read" || !strings.Contains(prompt, draftedInput) || !strings.Contains(prompt, "What would the compost change?") ||
 		text(read.NoteDigest) != text(store.NoteDigest(&compost)) {
-		t.Errorf("placing the unclear save with no note did not read its draft")
+		t.Errorf("the person's save is %s, want read from its draft below the floor", shown.Item.Phase)
 	}
 
 	if n := p.count(t, `SELECT count(*) FROM decisions WHERE note IS NOT NULL AND note != ?`, own); n != 0 {
@@ -298,9 +315,9 @@ func TestANoteDraftAtTheFloorIsTheReadsNoteAndOneBelowWaitsOnAPerson(t *testing.
 		t.Fatal(err)
 	}
 	n := report.Note
-	if o := n.Overall; n.Floor != route.DefaultNoteFloor || o.Drafts != 3 || o.Kept != 1 || o.Applied != 1 || o.Rewritten != 1 || o.Waiting != 0 ||
+	if o := n.Overall; n.Floor != route.DefaultNoteFloor || o.Drafts != 3 || o.Kept != 0 || o.Applied != 2 || o.Rewritten != 1 || o.Waiting != 0 ||
 		len(n.ByConfidence) != 3 || n.ByConfidence[0].From != 0.4 || n.ByConfidence[0].To != 0.5 || n.ByConfidence[0].Rewritten != 1 {
-		t.Errorf("the note band is %s, want three drafts in three bands at the default floor: one kept, one applied and the lowest rewritten", jsonOf(n))
+		t.Errorf("the note band is %s, want three drafts in three bands at the default floor: two applied and the lowest rewritten", jsonOf(n))
 	}
 }
 

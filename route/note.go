@@ -158,10 +158,12 @@ func takeDraft(ctx context.Context, tx *store.Tx, key string, read, side store.D
 
 // AfterDraft is the hook that serve runs in the write that ends a note task
 // done. Where the item's newest read still waits on a draft, it appends the
-// read gate's decision on the newest done draft: a read by a model of the
-// draft, as note-draft, where its confidence reaches floor, and a review, as
-// note-unclear, below it. That decision then brings the item's model read
-// and its chapters in line. A read that a person's note or placement decided
+// read gate's decision on the newest done draft. It is a read by a model of
+// the draft, as note-draft, where a person placed the item or the draft's
+// confidence reaches floor. It is a review, as note-unclear, where a tag or a
+// rule placed the item and the draft falls below floor, so a person who chose
+// the item's place is never asked for it twice. That decision then brings the
+// item's model read and its chapters in line. A read that a person's note or placement decided
 // while the draft ran is left as it is.
 func AfterDraft(floor float64) func(context.Context, *store.Tx, store.Task) error {
 	return func(ctx context.Context, tx *store.Tx, task store.Task) error {
@@ -194,7 +196,7 @@ func AfterDraft(floor float64) func(context.Context, *store.Tx, store.Task) erro
 			ItemKey: key, Gate: store.GateRead, Verdict: connectors.ReadModel, DecidedBy: ByModel(draft.Run()), Confidence: &confidence,
 			Cause: CauseNoteDraft, Lens: read.Lens,
 		}
-		if confidence < floor {
+		if confidence < floor && !side.ByPerson() {
 			decision.Verdict, decision.Cause = VerdictReview, CauseNoteUnclear
 		}
 		written, err := tx.AddDecision(ctx, decision)

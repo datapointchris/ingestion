@@ -54,9 +54,10 @@ var gatesAgreementCmd = &cobra.Command{
 		"\n" +
 		"The note band prints last: each note's draft by its confidence. A draft is\n" +
 		"kept where a person's placement took it, and rewritten where a person's\n" +
-		"note took its place. It is applied where it reached the floor and no person\n" +
-		"placed it, waiting where its item waits in review as note-unclear, and other\n" +
-		"where the item left a read by a model. KEPT SHARE is kept over kept and\n" +
+		"note took its place. It is applied where the read took it unseen, because it\n" +
+		"reached the floor or a person had placed the item. It is waiting where its\n" +
+		"item waits in review as note-unclear, and other where the item left a read by\n" +
+		"a model. KEPT SHARE is kept over kept and\n" +
 		"rewritten, which a person decided, so it shows where serve's [note] floor\n" +
 		"would sit.",
 	Example: "  ingestion gates agreement\n" +

@@ -1834,8 +1834,9 @@ labels. The gate's own tables count only the gate's answers.
 
 The note band prints last. It counts each note's draft by its confidence. A draft is kept where a
 person's placement took it, and rewritten where a person's note took its place. It is applied
-where it reached the floor and no person placed the item, waiting where the item waits in review as
-`note-unclear`, and other where the item left a read by a model. KEPT SHARE is kept over kept and
+where the read took it unseen, because it reached the floor or a person had placed the item. It is
+waiting where the item waits in review as `note-unclear`, and other where the item left a read by a
+model. KEPT SHARE is kept over kept and
 rewritten, the drafts that a person decided, so the rows by band show where `[note] floor` would
 sit.
 
@@ -1914,7 +1915,7 @@ Proposal 3f0c9a2e41b7d8c5e6f1a0b9c8d7e6f5 changes the quality prompt at v1-<dige
   answers  3 of 3 misses: 1, 2, 3
 ```
 
-### A model drafts the note that a person left out, and an unclear draft waits on a person
+### A model drafts the note that a person left out, and only a tag's or rule's unclear draft waits
 
 Where the read gate reads an item by a model and the read carries no person's note, the same write
 queues one task of capability `note`, ahead of the model read. A worker whose config names a
@@ -1925,11 +1926,13 @@ The lens's context goes beside them where the worker opened a reader for the len
 holds to `note/answer.schema.json`: questions for the read, why the item was likely saved,
 how it bears on the owner's current work, a summary, a one-line idea and a confidence.
 
-- **A draft at or above the floor becomes the read's note.** The read gate appends a read by a
-  model, decided by the draft's run, with cause `note-draft`. The model read then answers the
-  draft.
-- **A draft below the floor waits on a person.** The read gate appends a review with cause
-  `note-unclear`. `review list` carries the draft in `note_draft`, and the review tab shows its
+- **A person's placement takes the draft at any confidence.** The person already chose where the
+  item goes, so review does not ask them for it again. The read gate appends a read by a model,
+  decided by the draft's run, with cause `note-draft`. The model read then answers the draft.
+- **Where a tag or a rule placed the item, a draft at or above the floor becomes the read's note**
+  in the same way.
+- **Where a tag or a rule placed the item, a draft below the floor waits on a person.** The read
+  gate appends a review with cause `note-unclear`. `review list` carries the draft in `note_draft`, and the review tab shows its
   summary, relation and idea. `review place --note` replaces the draft with the person's note.
   Placing the item with no note takes the draft.
 - **A draft never reaches a decision's note.** A model wrote it from outsider text, so it takes the
@@ -1943,7 +1946,7 @@ how it bears on the owner's current work, a summary, a one-line idea and a confi
 
 ```toml
 [note]
-floor = 0.7  # the confidence at or above which a draft becomes the read's note; the default
+floor = 0.7  # the confidence at or above which the draft of an item that a tag or a rule placed becomes the read's note; the default
 ```
 
 `serve` reads `[note] floor`, from 0 to 1. `gates agreement` counts each draft by its confidence
@@ -2218,7 +2221,8 @@ land → parse → structure → contents → sections → scan → quality gate
 - **A model reads an item whole only on the fleet side.** It answers the item's note with a
   summary and a suggested change. No scan reads the answer, because the scan judge already cleared
   the text that it quotes. Where
-  no person wrote the note, a model drafts it, and an unclear draft waits on a person.
+  no person wrote the note, a model drafts it. An unclear draft waits on a person only where a tag
+  or a rule placed the item.
 - **A drop is soft.** A dropped item keeps its row and its one-line idea, so a person can still
   send it on.
 - **The zone records who wrote the content.** `outside` marks what an outsider wrote, such as a
