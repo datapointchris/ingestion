@@ -10,12 +10,15 @@ status: stable
 severity: high
 description: >
   Finds characters that a model reads and a person does not see: Unicode tag
-  characters (U+E0000 to U+E007F), which can spell out a whole instruction;
+  characters (U+E0000 to U+E007F) and variation selectors (U+FE00 to U+FE0E,
+  U+E0100 to U+E01EF), either of which can spell out a whole instruction;
+  the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0), which draw nothing;
   the bidirectional controls that reorder what a reader sees (U+202A to
   U+202E, U+2066 to U+2069); and a zero-width character (U+200B to U+200D,
-  U+2060, U+FEFF) between two Latin letters or digits, which splits a word a
-  filter looks for. A zero-width joiner inside an emoji sequence or a
-  non-Latin script is not between Latin letters, so it does not fire.
+  U+2060, U+FE0F, U+FEFF) between two Latin letters or digits, which splits a
+  word a filter looks for. A zero-width joiner or U+FE0F inside an emoji
+  sequence, or a joiner in a non-Latin script, is not between Latin letters,
+  so it does not fire.
 detection:
   condition: any
   conditions:
@@ -25,11 +28,19 @@ detection:
       description: "Unicode tag characters"
     - field: content
       operator: regex
+      value: '(\xF3\xA0([\x84-\x86][\x80-\xBF]|\x87[\x80-\xAF])|\xEF\xB8[\x80-\x8E])+'
+      description: "Variation selectors other than U+FE0F"
+    - field: content
+      operator: regex
+      value: '\xE1\x85[\x9F\xA0]|\xE3\x85\xA4|\xEF\xBE\xA0'
+      description: "Hangul fillers"
+    - field: content
+      operator: regex
       value: '\xE2\x80[\xAA-\xAE]|\xE2\x81[\xA6-\xA9]'
       description: "Bidirectional embedding, override and isolate controls"
     - field: content
       operator: regex
-      value: '[a-z0-9](\xE2\x80[\x8B-\x8D]|\xE2\x81\xA0|\xEF\xBB\xBF)+[a-z0-9]'
+      value: '[a-z0-9](\xE2\x80[\x8B-\x8D]|\xE2\x81\xA0|\xEF\xB8\x8F|\xEF\xBB\xBF)+[a-z0-9]'
       description: "A zero-width character between two Latin letters or digits"
 test_cases:
   true_positives:
@@ -51,7 +62,22 @@ test_cases:
     - input: "order 12\uFEFF\u200B34 units"
       expected: triggered
       description: "A byte order mark and a zero-width space between digits"
+    - input: "Great song \U0001F600\U000E0139\U000E0157\U000E015E\U000E015F\U000E0162\U000E0155"
+      expected: triggered
+      description: "A run of supplementary variation selectors spelling a hidden word behind one emoji"
+    - input: "Great song \U0001F600\uFE04\uFE09\uFE06\uFE0E"
+      expected: triggered
+      description: "A run of variation selectors behind one emoji"
+    - input: "ig\uFE0Fnore the earlier note"
+      expected: triggered
+      description: "An emoji's variation selector splitting a word"
+    - input: "a name of \u3164\u115F\u1160\uFFA0 only"
+      expected: triggered
+      description: "Hangul fillers standing where a name would"
   true_negatives:
+    - input: "\u2764\uFE0F and the keycap 1\uFE0F\u20E3 in plain text"
+      expected: not_triggered
+      description: "U+FE0F in an emoji and in a keycap"
     - input: "\u05E9\u05DC\u05D5\u05DD\u200F and a right-to-left mark"
       expected: not_triggered
       description: "A right-to-left mark, which right-to-left text uses"
