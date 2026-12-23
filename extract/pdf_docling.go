@@ -42,7 +42,7 @@ var PDFDocling = func() Extractor {
 // one a line. The closure is each of those libraries and every library that
 // the lock's via lines say one in the closure needs. Each shapes Docling's
 // markdown, and a test fails until this equals them.
-const DoclingPins = "e919138066e6"
+const DoclingPins = "ec3ea5f40836"
 
 // doclingLibraries are the libraries that pdf-docling imports, or that
 // Docling runs without importing by name.
