@@ -100,7 +100,8 @@ func TestOneArtifactFromTwoConnectorsMakesOneBlobOneItemAndTwoSightings(t *testi
 
 // A page kept through the blob route that no item takes, as a poll keeps one
 // for an item that already held its bytes, shows in the unpaired report once
-// it is older than LeftoverAfter. A blob that an item names never shows.
+// it is older than LeftoverAfter. A blob that an item or an owner names never
+// shows.
 func TestABlobThatNothingNamesShowsInTheUnpairedReportOnceItIsOld(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -124,7 +125,11 @@ func TestABlobThatNothingNamesShowsInTheUnpairedReportOnceItIsOld(t *testing.T) 
 		t.Fatal(err)
 	}
 	again, _ := landing.Hash(strings.NewReader("<p>the page, read again</p>"))
-	if _, _, err := l.Keep(ctx, strings.NewReader("<p>the page, read again</p>"), again.SHA256, "text/html"); err != nil {
+	if _, _, err := l.Keep(ctx, strings.NewReader("<p>the page, read again</p>"), again.SHA256, "text/html", ""); err != nil {
+		t.Fatal(err)
+	}
+	shot, _ := landing.Hash(strings.NewReader("a screenshot"))
+	if _, _, err := l.Keep(ctx, strings.NewReader("a screenshot"), shot.SHA256, "image/jpeg", "capture/01a1dc6a"); err != nil {
 		t.Fatal(err)
 	}
 	if u, err := l.Unpaired(ctx); err != nil || len(u.Unnamed) != 0 {

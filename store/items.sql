@@ -1,6 +1,8 @@
 -- An item is one artifact under the key that itemkey derives. A sighting is
 -- one connector's arrival of it. A blob is landed bytes under their SHA-256,
--- and a home names where a file already lives on disk. A sighting's fields
+-- and a home names where a file already lives on disk. A blob's owner is a
+-- record outside ingestion whose file the blob holds, so no item names it. A
+-- sighting's fields
 -- are values its connector read from the source's payload, such as a Reddit
 -- save's subreddit, which a routing rule matches. A sighting's metrics hold
 -- the source's counts by name, such as a video's views. No outsider wrote
@@ -60,6 +62,14 @@ CREATE TABLE IF NOT EXISTS blobs (
     created_ts TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS blobs_by_stamp ON blobs (created_ts);
+
+CREATE TABLE IF NOT EXISTS blob_owners (
+    blob_sha256 TEXT NOT NULL,
+    owner       TEXT NOT NULL,
+    created_ts  TEXT NOT NULL,
+    PRIMARY KEY (blob_sha256, owner)
+);
+CREATE INDEX IF NOT EXISTS blob_owners_by_stamp ON blob_owners (created_ts);
 
 CREATE TABLE IF NOT EXISTS homes (
     blob_sha256 TEXT NOT NULL,

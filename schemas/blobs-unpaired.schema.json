@@ -13,7 +13,7 @@
     "unrowed": {"description": "Each blob in the volume that no row names, such as the bytes of a landing whose write failed.", "type": "array", "items": {"$ref": "#/$defs/file"}},
     "missing": {"description": "Each row whose bytes neither the volume nor a live home holds.", "type": "array", "items": {"$ref": "blob.schema.json"}},
     "leftovers": {"description": "Each file in the volume that is not a blob, such as a temporary file that no rename finished.", "type": "array", "items": {"$ref": "#/$defs/file"}},
-    "unnamed": {"description": "Each row older than an hour that no item, home or output names, such as a page that a poll kept for an item that already held its bytes.", "type": "array", "items": {"$ref": "blob.schema.json"}}
+    "unnamed": {"description": "Each row older than an hour that no item, owner, home or output names, such as a page that a poll kept for an item that already held its bytes.", "type": "array", "items": {"$ref": "blob.schema.json"}}
   },
   "$defs": {
     "file": {

@@ -27,9 +27,10 @@ var blobsUnpairedCmd = &cobra.Command{
 		"the volume that is not a blob and is too old for a write to be running it,\n" +
 		"such as a temporary file that no rename finished.\n" +
 		"\n" +
-		"It also lists each blob row older than an hour that no item, home or output\n" +
-		"names. A poll leaves one when it keeps a page for an item that already held\n" +
-		"its bytes, or when its report never lands.\n" +
+		"It also lists each blob row older than an hour that no item, owner, home or\n" +
+		"output names. A poll leaves one when it keeps a page for an item that already\n" +
+		"held its bytes, or when its report never lands. An owner is a record outside\n" +
+		"ingestion whose file the blob holds, such as a fleet capture's screenshot.\n" +
 		"\n" +
 		"It exits 3 where the volume and the rows disagree, because only a person can\n" +
 		"fix that, and 1 where it could not compare. A blob that nothing names sets no\n" +

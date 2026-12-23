@@ -125,6 +125,7 @@ const (
 	CodeUnknownField   = "unknown_field"
 	CodeInvalidKey     = "invalid_key"
 	CodeInvalidBlob    = "invalid_blob"
+	CodeInvalidOwner   = "invalid_owner"
 	CodeBlobNotFound   = "blob_not_found"
 	// CodeBlobBytesMissing is a blob whose row holds and whose bytes are gone,
 	// which the unpaired report also names.

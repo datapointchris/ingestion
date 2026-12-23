@@ -230,6 +230,12 @@ func (t *Tx) PutBlob(ctx context.Context, b Blob) error {
 	return t.put(ctx, table("blobs"), b)
 }
 
+// PutBlobOwner records that owner's file is the blob sum. An owner already
+// recorded is left as it is.
+func (t *Tx) PutBlobOwner(ctx context.Context, sum, owner string) error {
+	return t.put(ctx, table("blob_owners"), BlobOwner{BlobSHA256: sum, Owner: owner, CreatedTS: t.stamp()})
+}
+
 // PutHome records where a file lives. gone marks it gone from its root, and
 // the item stays.
 func (t *Tx) PutHome(ctx context.Context, h Home, gone bool) error {

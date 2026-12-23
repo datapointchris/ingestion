@@ -655,12 +655,35 @@ func recordHome(ctx context.Context, tx *store.Tx, h Home, sum, modified string)
 	return false, true, tx.PutHome(ctx, *here, false)
 }
 
-// Keep writes bytes that a worker made, such as an extractor's output, under
-// sum, and records their row where none is. It refuses bytes whose SHA-256 is
-// not sum with ErrDigestMismatch, and says whether the row is new.
-func (l *Lander) Keep(ctx context.Context, r io.Reader, sum, mediaType string) (store.Blob, bool, error) {
+// ErrInvalidOwner is an owner that CheckOwner refuses.
+var ErrInvalidOwner = errors.New("an owner is <kind>/<id>, such as capture/01a1dc6a")
+
+// blobOwner is an owner's form: a kind in lowercase letters, digits and
+// hyphens, then an id.
+var blobOwner = regexp.MustCompile(`^[a-z][a-z0-9-]*/[A-Za-z0-9._-]{1,200}$`)
+
+// CheckOwner refuses an owner not of the form <kind>/<id>, with
+// ErrInvalidOwner.
+func CheckOwner(owner string) error {
+	if !blobOwner.MatchString(owner) {
+		return fmt.Errorf("%w, not %q", ErrInvalidOwner, owner)
+	}
+	return nil
+}
+
+// Keep writes bytes that no landing carries, such as an extractor's output,
+// under sum, and records their row where none is. Where owner is not empty, it
+// records that the bytes are that record's file, whether or not the row is
+// new. It refuses bytes whose SHA-256 is not sum with ErrDigestMismatch, and
+// says whether the row is new.
+func (l *Lander) Keep(ctx context.Context, r io.Reader, sum, mediaType, owner string) (store.Blob, bool, error) {
 	if err := CheckSHA256(sum); err != nil {
 		return store.Blob{}, false, err
+	}
+	if owner != "" {
+		if err := CheckOwner(owner); err != nil {
+			return store.Blob{}, false, err
+		}
 	}
 	w, err := l.blobs.Write(r, sum)
 	if err != nil {
@@ -670,12 +693,21 @@ func (l *Lander) Keep(ctx context.Context, r io.Reader, sum, mediaType string) (
 	added := false
 	err = l.store.Update(ctx, func(tx *store.Tx) error {
 		held, had, err := tx.Blob(ctx, sum)
-		if err != nil || had {
-			blob = held
+		if err != nil {
 			return err
 		}
-		added = true
-		return tx.PutBlob(ctx, blob)
+		if had {
+			blob = held
+		} else {
+			added = true
+			if err := tx.PutBlob(ctx, blob); err != nil {
+				return err
+			}
+		}
+		if owner == "" {
+			return nil
+		}
+		return tx.PutBlobOwner(ctx, sum, owner)
 	})
 	if err != nil {
 		return store.Blob{}, false, err
@@ -684,6 +716,12 @@ func (l *Lander) Keep(ctx context.Context, r io.Reader, sum, mediaType string) (
 		blob, err = l.store.Blob(ctx, sum)
 	}
 	return blob, added, err
+}
+
+// OwnedBy says whether a record of kind, such as capture, owns the blob sum.
+func (l *Lander) OwnedBy(ctx context.Context, sum, kind string) (bool, error) {
+	owners, err := l.store.BlobOwners(ctx, sum)
+	return slices.ContainsFunc(owners, func(o store.BlobOwner) bool { return strings.HasPrefix(o.Owner, kind+"/") }), err
 }
 
 // Bytes is an open copy of a blob's bytes, which the caller closes.

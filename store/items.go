@@ -317,13 +317,19 @@ func (s *Store) Blobs(ctx context.Context) ([]Blob, error) {
 	return readInto[Blob](ctx, s.read, table("blobs"), `1 ORDER BY sha256`)
 }
 
+// BlobOwners reads each owner of the blob sum, oldest first.
+func (s *Store) BlobOwners(ctx context.Context, sum string) ([]BlobOwner, error) {
+	return readInto[BlobOwner](ctx, s.read, table("blob_owners"), `blob_sha256 = ? ORDER BY created_ts, owner`, sum)
+}
+
 // UnnamedBlobs reads each blob row created before the stamp before that no
-// item, home or output names, such as a page that a poll kept for an item
-// that already held its bytes.
+// item, owner, home or output names, such as a page that a poll kept for an
+// item that already held its bytes.
 func (s *Store) UnnamedBlobs(ctx context.Context, before string) ([]Blob, error) {
 	return readInto[Blob](ctx, s.read, table("blobs"), `created_ts < ? AND sha256 IN (
 		SELECT sha256 FROM blobs
 		EXCEPT SELECT blob_sha256 FROM items WHERE blob_sha256 IS NOT NULL
+		EXCEPT SELECT blob_sha256 FROM blob_owners
 		EXCEPT SELECT blob_sha256 FROM homes
 		EXCEPT SELECT blob_sha256 FROM outputs WHERE blob_sha256 IS NOT NULL
 		EXCEPT SELECT blob_sha256 FROM output_replacements WHERE blob_sha256 IS NOT NULL
