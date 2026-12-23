@@ -29,7 +29,7 @@ own package:
 
 | Package | Holds |
 | --- | --- |
-| `store` | the SQLite store: items, sightings, blobs, each stage's outputs and decisions, each book's sections, deliveries, task leases, connector cursors, the declaration sets applied, each keyed request's answer, each person's mark on an item, each gate family's decisions and the trust read from them, each drafted change to a gate's prompt, each version of a routing rule that a person accepted, the playlist that a watch picked on its decision and its delivery, each library kind's template as a kinds-refresh last read it and when it read each kind, and the kinds that each stage registers with `RegisterKindStage`, with the versions that `CanonicalVersion` counts as one |
+| `store` | the SQLite store: items, sightings, blobs, each record outside ingestion that owns a blob, each stage's outputs and decisions, each book's sections, deliveries, task leases, connector cursors, the declaration sets applied, each keyed request's answer, each person's mark on an item, each gate family's decisions and the trust read from them, each drafted change to a gate's prompt, each version of a routing rule that a person accepted, the playlist that a watch picked on its decision and its delivery, each library kind's template as a kinds-refresh last read it and when it read each kind, and the kinds that each stage registers with `RegisterKindStage`, with the versions that `CanonicalVersion` counts as one |
 | `itemkey` | the one component that derives an item's key from any form of its artifact. `FromWeek` keys one ISO week of a series as `week/<series>-<ISO week>`, such as `week/claude-code-releases-2026-W48` |
 | `itemflow` | the one component that puts a call for an item in the item's flow. `Join` gives a context a new span in the item's trace. It names the item's key in the context's baggage as `KeyBaggage` |
 | `landing` | an artifact's bytes, written under their SHA-256 or referenced under a named root. The package lands the item and one sighting per connector, in a write of its own or in a caller's. It holds the hook that runs on a new sighting of a held item. It holds each item's source time, and the fill that reads the time from bytes already landed. Each source registers roles for its sightings' fields and metrics here. `ReadRoles` reads an item's channel, the channel's id with the connector that sighted it, length, views, likes and comment count off its sightings through those roles. The package also holds the report of where blobs and rows disagree, and of rows that nothing names. When a write gives bytes to an item that held none, the write queues its parse again. `KeepFetched` makes a page that a parse fetched the bytes of an item that landed none. When the page is of another type, it retypes the item and queues its new type's parse |
@@ -504,6 +504,13 @@ inputs and its version, and gets back the structured answer.
   through `readQuery` and its body through `decode`, and each panics on a type that the row does
   not name. A change to a typed row's types changes `openapi.json`. CI refuses a change that
   breaks a reader, by `oasdiff breaking --fail-on ERR` against the base.
+- **A blob that no item names is kept for its owner.** A blob write's `Blob-Owner` header names the
+  record outside ingestion whose file the bytes are, such as `capture/<id>` for the screenshot of a
+  fleet capture. The owner is a row of `blob_owners`, which keeps the blob out of the unpaired
+  report. The blob route's row names a second scope as its `NarrowScope`,
+  `ingestion.captures.read`. A service that holds it and not the route's `Scope` reads only a blob
+  that a capture owns. Any other hash answers `blob_not_found`, so the answer never says that the
+  store holds it.
 - **Every program starts through one of two doors.** A program that ingestion runs over outsider
   bytes, such as `yr` or an extractor, starts through `isolatedprocess`. It inherits no secret
   but a login that it names. A program that needs the person's own login or settings starts

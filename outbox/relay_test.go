@@ -52,6 +52,9 @@ func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testi
 			if err := tx.PutItem(ctx, store.Item{Key: key, MediaType: "application/json", Zone: store.Outside, BlobSHA256: &sha, Title: &title, URL: &url}); err != nil {
 				return err
 			}
+			if err := tx.PutBlobOwner(ctx, sha, "capture/01a1dc6a"); err != nil {
+				return err
+			}
 			if err := tx.PutHome(ctx, store.Home{BlobSHA256: sha, Root: "books", PathSHA256: strings.Repeat("c", 64), Path: "shelf/a.pdf"}, false); err != nil {
 				return err
 			}

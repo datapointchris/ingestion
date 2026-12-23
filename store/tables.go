@@ -51,6 +51,7 @@ var Tables = []Table{
 		Kept: []string{"first_seen_ts"}, Writes: Upserts,
 	},
 	{Name: "blobs", Key: []string{"sha256"}, Stamp: []string{"created_ts"}, Writes: Appends},
+	{Name: "blob_owners", Key: []string{"blob_sha256", "owner"}, Stamp: []string{"created_ts"}, Writes: Appends},
 	{
 		Name: "homes", Key: []string{"blob_sha256", "root", "path_sha256"}, Stamp: []string{"gone_ts", "found_ts"},
 		Writes: Upserts,

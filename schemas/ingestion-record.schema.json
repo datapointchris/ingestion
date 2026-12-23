@@ -7,6 +7,7 @@
     {"$ref": "#/$defs/items"},
     {"$ref": "#/$defs/sightings"},
     {"$ref": "#/$defs/blobs"},
+    {"$ref": "#/$defs/blob_owners"},
     {"$ref": "#/$defs/homes"},
     {"$ref": "#/$defs/outputs"},
     {"$ref": "#/$defs/parse_units"},
@@ -142,6 +143,18 @@
         "md5": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
         "size_bytes": {"type": "integer", "minimum": 0},
         "media_type": {"type": "string"},
+        "created_ts": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "blob_owners": {
+      "title": "blob_owners, one row per blob and record outside ingestion whose file it holds",
+      "description": "ingestion.record.id is <sha256>/<owner>. No item names such a blob. A row is written once.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob_sha256", "owner", "created_ts"],
+      "properties": {
+        "blob_sha256": {"$ref": "#/$defs/sha256"},
+        "owner": {"description": "The record whose file the blob holds, as <kind>/<id>. capture/<id> is a fleet capture, whose screenshot the blob is.", "type": "string", "pattern": "^[a-z][a-z0-9-]*/[A-Za-z0-9._-]{1,200}$"},
         "created_ts": {"$ref": "#/$defs/timestamp"}
       }
     },

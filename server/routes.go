@@ -48,14 +48,16 @@ const (
 // Route is one row of the API's route table: its pattern as ServeMux reads it
 // ("POST /api/v1/x"), the scope a service's token needs, what a repeat does,
 // and the types it reads and answers. An empty scope admits a person's token
-// alone. A row names its Types, or says in Untyped why openapi.json leaves it
-// out, and never both.
+// alone. NarrowScope, where set, also admits a service to the route, and the
+// handler answers it only the part that the scope names. A row names its
+// Types, or says in Untyped why openapi.json leaves it out, and never both.
 type Route struct {
-	Pattern string
-	Scope   string
-	Repeat  Repeat
-	Types   *RouteTypes
-	Untyped string
+	Pattern     string
+	Scope       string
+	NarrowScope string
+	Repeat      Repeat
+	Types       *RouteTypes
+	Untyped     string
 }
 
 // Method is the route's HTTP method.
@@ -123,7 +125,7 @@ var (
 		Types: typesOf[TasksAnswer]("listTasks", "The tasks in the states asked for, and the workers heard from").reading(reflect.TypeFor[TasksQuery]()),
 	}
 	RouteBlob = Route{
-		Pattern: "GET /api/v1/blobs/{sha256}", Scope: ScopeTasksClaim, Repeat: RepeatRead,
+		Pattern: "GET /api/v1/blobs/{sha256}", Scope: ScopeTasksClaim, NarrowScope: ScopeCapturesRead, Repeat: RepeatRead,
 		Untyped: "it answers an artifact's bytes rather than JSON",
 	}
 	RouteBlobWrite = Route{
@@ -256,7 +258,7 @@ var routeTable = []Route{
 }
 
 // Handle serves route with h. A service reaches it only while its token
-// carries the route's scope. A keyed route refuses a request with no
+// carries the route's scope or its narrow one. A keyed route refuses a request with no
 // Idempotency-Key before h runs, and h reads the key with requestKey. h reads
 // its query and body through readQuery and decode, which hold it to the types
 // that its row names.
@@ -275,8 +277,10 @@ func (r *Router) Handle(route Route, h http.HandlerFunc) {
 		served(w, req.WithContext(context.WithValue(req.Context(), routeContext{}, route)))
 	}
 	r.mux.HandleFunc(route.Pattern, h)
-	if route.Scope != "" {
-		r.scopes[route.Scope] = append(r.scopes[route.Scope], route.Pattern)
+	for _, scope := range []string{route.Scope, route.NarrowScope} {
+		if scope != "" {
+			r.scopes[scope] = append(r.scopes[scope], route.Pattern)
+		}
 	}
 }
 

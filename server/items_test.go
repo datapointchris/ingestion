@@ -29,7 +29,8 @@ import (
 // volume or from a book's home, and bytes sent under another SHA-256 are
 // refused. A person pages through the items, shows one by its key or its URL,
 // and reads the unpaired report, each answer holding to its schema. A worker's
-// token reaches no item.
+// token reaches no item. A reader of captures reads a capture's screenshot, and
+// any other blob answers as one the store lacks.
 func TestAWorkerMovesBytesThroughTheBlobRoutesAndAPersonReadsItems(t *testing.T) {
 	ctx := t.Context()
 	dir, books := t.TempDir(), t.TempDir()
@@ -65,6 +66,7 @@ func TestAWorkerMovesBytesThroughTheBlobRoutesAndAPersonReadsItems(t *testing.T)
 
 	provider := authtest.NewProvider(t)
 	provider.Register("ingestion-svc-worker", "worker-secret", server.ScopeTasksClaim)
+	provider.Register("ingestion-svc-fleet", "fleet-secret", server.ScopeCapturesRead)
 	gate := readyGate{provider.Verifier(t, "ingestion-cli-", "ingestion-svc-")}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	api := httptest.NewServer(server.Handler(server.Config{Store: st, Gate: gate, Issuer: provider.URL, Version: "test", Log: log},
@@ -102,6 +104,21 @@ func TestAWorkerMovesBytesThroughTheBlobRoutesAndAPersonReadsItems(t *testing.T)
 	}
 
 	person := authtest.Bearer(provider.Person(t, "ingestion-cli-desk", "person"))
+	shot := []byte("a capture's screenshot")
+	shotSum, _ := landing.Hash(bytes.NewReader(shot))
+	for owner, want := range map[string]int{"no id": http.StatusBadRequest, "capture/01a1dc6a": http.StatusCreated} {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPut, api.URL+server.RouteBlobWrite.Target(shotSum.SHA256), bytes.NewReader(shot))
+		req.Header.Set("Content-Type", "image/jpeg")
+		req.Header.Set(server.BlobOwner, owner)
+		resp, err := person.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("a person's write owned by %q answered %d, want %d", owner, resp.StatusCode, want)
+		}
+	}
 	get := func(client *http.Client, route string) (int, []byte) {
 		t.Helper()
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, api.URL+route, http.NoBody)
@@ -112,6 +129,18 @@ func TestAWorkerMovesBytesThroughTheBlobRoutesAndAPersonReadsItems(t *testing.T)
 		defer func() { _ = resp.Body.Close() }()
 		raw, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, raw
+	}
+	captures := (&clientcredentials.Config{
+		ClientID: "ingestion-svc-fleet", ClientSecret: "fleet-secret", TokenURL: provider.URL + "/token",
+		Scopes: []string{server.ScopeCapturesRead},
+	}).Client(ctx)
+	if status, raw := get(captures, server.RouteBlob.Target(shotSum.SHA256)); status != http.StatusOK || !bytes.Equal(raw, shot) {
+		t.Errorf("a reader of captures reading a screenshot answered %d: %s", status, raw)
+	}
+	for _, name := range []string{book.SHA256, sum.SHA256, strings.Repeat("0", 64)} {
+		if status, raw := get(captures, server.RouteBlob.Target(name)); status != http.StatusNotFound || !bytes.Contains(raw, []byte(server.CodeBlobNotFound)) {
+			t.Errorf("a reader of captures reading blob %s, which no capture owns, answered %d: %s; want %s", name, status, raw, server.CodeBlobNotFound)
+		}
 	}
 	schemas := compileAnswerSchemas(t)
 	var keys []string
@@ -151,8 +180,8 @@ func TestAWorkerMovesBytesThroughTheBlobRoutesAndAPersonReadsItems(t *testing.T)
 	validate(t, schemas, "blobs-unpaired", raw)
 	var unpaired server.UnpairedAnswer
 	_ = json.Unmarshal(raw, &unpaired)
-	if status != http.StatusOK || unpaired.Files != 2 || unpaired.Rows != 3 || len(unpaired.Unrowed)+len(unpaired.Missing) != 0 {
-		t.Errorf("the unpaired report answered %d: %+v; want 2 files, 3 rows and nothing unpaired", status, unpaired)
+	if status != http.StatusOK || unpaired.Files != 3 || unpaired.Rows != 4 || len(unpaired.Unrowed)+len(unpaired.Missing) != 0 {
+		t.Errorf("the unpaired report answered %d: %+v; want 3 files, 4 rows and nothing unpaired", status, unpaired)
 	}
 	if status, _ := get(service, "/api/v1/items"); status != http.StatusForbidden {
 		t.Errorf("a worker's token listing items answered %d, want 403", status)

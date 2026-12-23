@@ -28,8 +28,8 @@ type Unpaired struct {
 	// Leftovers is each file in the volume that is not a blob, such as a
 	// temporary file older than LeftoverAfter.
 	Leftovers []StoredFile
-	// Unnamed is each blob row older than LeftoverAfter that no item, home or
-	// output names. One example is a page that a poll or a parse kept for an
+	// Unnamed is each blob row older than LeftoverAfter that no item, owner,
+	// home or output names. One example is a page that a poll or a parse kept for an
 	// item that already held its bytes. Another is a page kept by a poll or a
 	// parse whose report never landed. A younger row may be a page that waits
 	// on its report.

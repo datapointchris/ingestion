@@ -226,7 +226,9 @@ client_id = "slate-svc-ingestion"
 - **`NODE_NAME`**, where set, names the node in each shipped record's resource.
 - **The access token decides what a caller reaches.** A person's token reaches every route. A
   service token reaches only the routes its scopes grant. A worker needs `ingestion.tasks.claim`,
-  which also reads and writes bytes through `/api/v1/blobs/{sha256}`. A scan task reads its item's
+  which also reads and writes bytes through `/api/v1/blobs/{sha256}`. `ingestion.captures.read`
+  reads through that route only a blob that a capture owns, such as a fleet capture's screenshot,
+  and any other hash answers `blob_not_found`. A scan task reads its item's
   parse through `/api/v1/tasks/{id}/parse`, under the task's lease. A service that reads items,
   or the gates' agreement with each placement, needs `ingestion.items.read`, and one that runs a
   stage again needs `ingestion.items.replay`. A
@@ -313,8 +315,13 @@ instead. Its size and modification time are recorded when it lands. A file whose
 differs is hashed again before it is served, and is not served where its bytes changed.
 `ingestion blobs unpaired` names each blob in the volume that no row names, and each row whose
 bytes are missing. It exits 3 where it names any, and 1 where it could not compare. It also names
-each row older than an hour that no item, home or output names, such as a page that a poll kept
-for an item that already held its bytes. Those set no exit code. It deletes nothing.
+each row older than an hour that no item, owner, home or output names, such as a page that a poll
+kept for an item that already held its bytes. Those set no exit code. It deletes nothing.
+
+A record outside ingestion can keep its file here too. A `PUT /api/v1/blobs/{sha256}` whose
+`Blob-Owner` header names that record as `<kind>/<id>` writes a `blob_owners` row beside the blob.
+fleet keeps each capture's screenshot so, under the capture's key, such as `capture/01a1dc6a`. No
+item names such a blob, and nothing parses, scans or gates it.
 
 ### A person applies each connector as a declaration kept in git
 

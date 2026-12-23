@@ -208,6 +208,14 @@ type Blob struct {
 	CreatedTS string `json:"created_ts"`
 }
 
+// BlobOwner is a record outside ingestion whose file a blob holds. Owner names
+// it as <kind>/<id>, such as capture/01a1dc6a for a fleet capture's screenshot.
+type BlobOwner struct {
+	BlobSHA256 string `json:"blob_sha256"`
+	Owner      string `json:"owner"`
+	CreatedTS  string `json:"created_ts"`
+}
+
 // Home names where a file already lives, under a named root.
 type Home struct {
 	BlobSHA256 string `json:"blob_sha256"`
