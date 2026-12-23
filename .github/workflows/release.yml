@@ -106,6 +106,24 @@ jobs:
           release/publish-github-release "$TAG" --verify-tag --title "$TAG" \
             --notes-file release-notes.md --latest=false
 
+      # A program waiting on this commit finds the job by this step's name, and
+      # reads the plain line from its log. A person reads the notice on the
+      # run's page. The name and the prefix stay as they are, because those
+      # readers match them.
+      - name: Say what the release did
+        env:
+          TAG: ${{ steps.client.outputs.tag }}
+          SUPERSEDED: ${{ steps.client.outputs.superseded }}
+        run: |
+          outcome="nothing to release"
+          if [ -n "$TAG" ]; then
+            outcome="published ${TAG}"
+          elif [ "$SUPERSEDED" = true ]; then
+            outcome="left to a newer push"
+          fi
+          echo "release-outcome: ${outcome}"
+          echo "::notice::release-outcome: ${outcome}"
+
   # The one image both `ingestion serve` and `ingestion worker run` run from,
   # built only for a push that cut a version, so the version baked in is that
   # tag. It is tagged by version and latest.
