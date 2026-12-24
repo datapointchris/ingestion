@@ -209,7 +209,7 @@ func TestANewVersionOfOneLensKindMakesOnlyThatLensReadsDue(t *testing.T) {
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
 	for key, place := range map[string][]string{
-		"reddit/t3_bb2": {"work-inbox", "--note", "what would this change?"}, "reddit/t3_cc3": {"reading-list"}, "reddit/t3_dd4": {"work-inbox"},
+		"reddit/t3_bb2": {"work-inbox", "--note", "what would this change?"}, "reddit/t3_cc3": {"life-articles"}, "reddit/t3_dd4": {"work-inbox"},
 	} {
 		if _, err := runCLI(t, append([]string{"review", "place", key}, append(place, "--config", p.config)...)...); err != nil {
 			t.Fatal(err)

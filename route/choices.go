@@ -30,14 +30,17 @@ const LensFleet = connectors.SideFleet
 
 // The deliverers whose destination a choice places an item on, as each registers its name.
 const (
-	ArticlesDeliverer = "life-articles"
 	LearningDeliverer = "learning-resources"
 	WatchDeliverer    = "ypl-watch"
 )
 
-// PsycheDestination is the destination that the psyche choice and a push to psyche place an item
-// on.
-const PsycheDestination = "psyche"
+// The destinations that a choice and a push place an item on by name. ArticlesDestination is the
+// content library's reading list. It keeps the name it had while life's articles took its items,
+// because stored decisions name it.
+const (
+	ArticlesDestination = "life-articles"
+	PsycheDestination   = "psyche"
+)
 
 // The content library's lists that a hand-over puts an item on.
 const (
@@ -46,13 +49,13 @@ const (
 )
 
 // ListOf is the content library's list that an item placed on d goes on, and false where it goes
-// on none. It reads d as the choices name their destinations: articles by its deliverer, and
-// psyche by its name. A dropped or archived item goes on none whatever its destination.
+// on none. It reads d by its name, as the articles and psyche choices name their destinations. A
+// dropped or archived item goes on none whatever its destination.
 func ListOf(d connectors.Destination) (string, bool) {
-	switch {
-	case d.Deliverer == ArticlesDeliverer:
+	switch d.Name {
+	case ArticlesDestination:
 		return ListArticles, true
-	case d.Name == PsycheDestination:
+	case PsycheDestination:
 		return ListPsyche, true
 	}
 	return "", false
@@ -76,8 +79,8 @@ type Choice struct {
 // Choices is every choice that review offers, in the order the review tab binds them.
 var Choices = []Choice{
 	{
-		Name: ChoiceArticles, Side: connectors.SidePersonal, Deliverer: ArticlesDeliverer, Read: connectors.ReadAsIs,
-		Help: "delivered to your articles to read as is, with no summary",
+		Name: ChoiceArticles, Side: connectors.SidePersonal, DestinationName: ArticlesDestination, Read: connectors.ReadAsIs,
+		Help: "put on the content library's reading list to read as is, with no summary",
 	},
 	{
 		Name: ChoiceLearning, Side: connectors.SidePersonal, Deliverer: LearningDeliverer, Read: connectors.ReadAsIs,

@@ -658,7 +658,7 @@ func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules = append(rules, "  - name: golang-is-personal\n    match:\n      connector: reddit-exports\n      field: subreddit\n"+
-		"      values: [golang]\n    destination: reading-list\n"...)
+		"      values: [golang]\n    destination: life-articles\n"...)
 	if err := os.WriteFile(filepath.Join(ruled, connectors.RoutingRulesFile), rules, 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -79,7 +79,7 @@ func (r *traceRecorder) carriesFlow(t *testing.T, stand, flow, key string, route
 
 // flowDestinations are withLife's destinations beside one for learning and
 // one for watching.
-const flowDestinations = "destinations:\n  - name: reading-list\n    side: personal\n    deliverer: life-articles\n    default_for_side: true\n" +
+const flowDestinations = "destinations:\n  - name: life-articles\n    side: personal\n    deliverer: life-articles\n    default_for_side: true\n" +
 	"  - name: learning-plan\n    side: personal\n    deliverer: learning-resources\n" +
 	"  - name: watch\n    side: personal\n    deliverer: ypl-watch\n" +
 	"  - name: work-inbox\n    side: fleet\n    default_for_side: true\n  - name: dropped\n"

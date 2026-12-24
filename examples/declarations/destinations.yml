@@ -5,16 +5,16 @@
 # An item that the quality gate's guess places on a side, naming no
 # destination, goes to the side's default_for_side destination. A review
 # choice places an item on the first destination whose deliverer is the
-# choice's, such as learning-resources for learning, and the suggestion choice
-# on the fleet side's default.
+# choice's, such as learning-resources for learning, the articles and psyche
+# choices on the destination of their name, and the suggestion choice on the
+# fleet side's default.
 destinations:
-  - name: reading-list
+  # The content library's reading list. Its items wait in ingestion, and the
+  # hand-over puts each on the library's articles list. The articles choice
+  # places on the destination of this name.
+  - name: life-articles
     side: personal
     tags: [read-later]
-    # Saves each item as an article in life, where a worker's config holds a
-    # [deliver.life-articles] table. The articles choice places only on a
-    # destination with this deliverer.
-    # deliverer: life-articles
     default_for_side: true
   - name: work-inbox
     side: fleet

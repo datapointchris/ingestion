@@ -142,16 +142,16 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 		snap.Items[0].Item.Critique == nil || snap.Items[0].Item.Critique.State != server.CritiqueDone {
 		t.Fatalf("the snapshot lists %s, want both saves under the gate's review, the drop first in its channel r/golang with its critique", jsonOf(snap.Items))
 	}
-	if len(snap.NoteChoices) != 6 || slices.ContainsFunc(snap.NoteChoices, func(c review.NoteChoiceKey) bool { return text(c.Choice) == route.ChoiceSuggestion }) ||
-		snap.NoteChoices[4].Key != "5" || text(snap.NoteChoices[4].Destination) != "reading-list" || text(snap.NoteChoices[5].Destination) != "dropped" {
-		t.Errorf("the note's menu is %s, want the four personal placing choices keyed 1 to 4, then reading-list and dropped, which no choice reaches, and no suggestion, whose note is the fleet's", jsonOf(snap.NoteChoices))
+	if len(snap.NoteChoices) != 5 || slices.ContainsFunc(snap.NoteChoices, func(c review.NoteChoiceKey) bool { return text(c.Choice) == route.ChoiceSuggestion }) ||
+		snap.NoteChoices[4].Key != "5" || text(snap.NoteChoices[4].Destination) != "dropped" {
+		t.Errorf("the note's menu is %s, want the four personal placing choices keyed 1 to 4, then dropped, which no choice reaches, and no suggestion, whose note is the fleet's", jsonOf(snap.NoteChoices))
 	}
 	keyed := map[string]string{}
 	for _, c := range snap.Choices {
 		keyed[c.Key] = c.Choice + " → " + orDash(c.Destination)
 	}
 	if want := map[string]string{
-		"A": "articles → —", "L": "learning → learning-plan", "F": "suggestion → work-inbox", "W": "watch → watch",
+		"A": "articles → life-articles", "L": "learning → learning-plan", "F": "suggestion → work-inbox", "W": "watch → watch",
 		"P": "psyche → psyche", "E": "archive → —", "d": "drop → —",
 	}; !maps.Equal(keyed, want) {
 		t.Errorf("the snapshot keys the choices %v, want %v", keyed, want)
@@ -221,12 +221,12 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 	runKey(t, m, letter('n'))
 	m.Update(tea.PasteMsg{Content: "why save this?"})
 	runKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	runKey(t, m, letter('5'))
+	runKey(t, m, letter('1'))
 	runKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if _, side, read := p.decisions(t, "reddit/t3_cc3"); side.Verdict != connectors.SidePersonal || text(side.Destination) != "reading-list" ||
+	if _, side, read := p.decisions(t, "reddit/t3_cc3"); side.Verdict != connectors.SidePersonal || text(side.Destination) != "life-articles" ||
 		side.Note == nil || *side.Note != "why save this?" || read.Verdict != connectors.ReadAsIs ||
 		side.Presented == nil || side.Presented.Position != 1 || side.Presented.Shown != 1 || side.DecidedAfterMS == nil || read.Presented != nil {
-		t.Errorf("after n, a note and 5 the save holds %+v and read %+v, want the person's placement on reading-list, which no choice reaches, with the note and its card", side, read)
+		t.Errorf("after n, a note and 1 the save holds %+v and read %+v, want the person's placement on life-articles by the articles choice, with the note and its card", side, read)
 	}
 	if left := board.Snapshot(time.Now()).Items; len(left) != 0 {
 		t.Errorf("after both decisions the tab still lists %s", jsonOf(left))

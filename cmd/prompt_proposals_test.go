@@ -104,8 +104,8 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 	}
 	p.run(t, gate)
 	for _, args := range [][]string{
-		{"review", "place", "reddit/t3_aa1", "reading-list", "--cause", "title", "--note", "Worth keeping for its depth"},
-		{"review", "place", "reddit/t3_bb2", "reading-list"},
+		{"review", "place", "reddit/t3_aa1", "life-articles", "--cause", "title", "--note", "Worth keeping for its depth"},
+		{"review", "place", "reddit/t3_bb2", "life-articles"},
 		{"items", "mark", "reddit/t3_cc3", "low-quality"},
 	} {
 		if out, err := runCLI(t, append(args, "--config", p.config)...); err != nil {
@@ -177,7 +177,7 @@ func TestAWeekOfMissesDraftsOneOwnerProposalThatReadsNoOutsiderText(t *testing.T
 		t.Errorf("the proposal's draft is %s, %v, want its one edit", got.Answer, err)
 	}
 
-	if _, err := runCLI(t, "review", "place", "reddit/t3_dd4", "reading-list", "--config", p.config); err != nil {
+	if _, err := runCLI(t, "review", "place", "reddit/t3_dd4", "life-articles", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
 	p.advance(7 * 24 * time.Hour)
@@ -220,7 +220,7 @@ func TestADraftWhoseEditDoesNotApplyRollsItsMissesIntoTheNextWeek(t *testing.T) 
 	p.run(t, gate)
 	week := func(save, before string) server.TaskView {
 		t.Helper()
-		if out, err := runCLI(t, "review", "place", save, "reading-list", "--config", p.config); err != nil {
+		if out, err := runCLI(t, "review", "place", save, "life-articles", "--config", p.config); err != nil {
 			t.Fatalf("review place %s printed %q, %v", save, out, err)
 		}
 		p.advance(7 * 24 * time.Hour)

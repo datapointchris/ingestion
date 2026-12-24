@@ -162,7 +162,7 @@ func (p *pipeline) handOverSender(t *testing.T, library *standInLibrary) worker.
 
 // A save that a person drops is handed over to the library with its cause and
 // on no list, its bytes kept before it. Placed later by the articles choice on
-// reading-list, whose deliverer is life-articles, it is handed over again at
+// life-articles, the articles destination, it is handed over again at
 // its next revision, and goes on the articles list.
 func TestADroppedItemHasARowWithItsCauseAndIsOnNoList(t *testing.T) {
 	p := newGatedPipeline(t, lifeSet(t, withLife))

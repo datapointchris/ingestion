@@ -112,7 +112,7 @@ func TestAnItemGainsEachStageRecordAndEachChangeReachesTheCollectorOnce(t *testi
 			})
 		}},
 		{"delivered", func(tx *store.Tx) error {
-			return tx.PutDelivery(ctx, store.Delivery{ItemKey: key, Destination: "reading-list", Outcome: store.DeliveryDelivered, Attempts: 1})
+			return tx.PutDelivery(ctx, store.Delivery{ItemKey: key, Destination: "life-articles", Outcome: store.DeliveryDelivered, Attempts: 1})
 		}},
 	}
 	for _, step := range steps {

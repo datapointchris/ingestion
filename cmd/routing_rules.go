@@ -65,7 +65,7 @@ var gatesRoutingRulesPutCmd = &cobra.Command{
 		"The name cannot be a declared rule's.",
 	Example: "  ingestion gates routing-rules put quiet-feed --block --connector feed-reader \\\n" +
 		"    --review-share 0.1\n" +
-		"  ingestion gates routing-rules put cooking --keep reading-list \\\n" +
+		"  ingestion gates routing-rules put cooking --keep life-articles \\\n" +
 		"    --connector reddit-exports --field subreddit --value Cooking \\\n" +
 		"    --review-share 0.05",
 	Args: cobra.ExactArgs(1),

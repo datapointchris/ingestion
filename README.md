@@ -1480,7 +1480,7 @@ tab binds one key to each choice:
 
 | Key | Choice | Where it goes, and what runs | When |
 | --- | --- | --- | --- |
-| `A` | `articles` | delivery to the destination whose deliverer is `life-articles`, read as is | at once |
+| `A` | `articles` | the destination named `life-articles`, read as is. The hand-over puts it on the content library's reading list | at once |
 | `L` | `learning` | delivery to the destination whose deliverer is `learning-resources`, whatever the quality gate answered | at once |
 | `F` | `suggestion`, shown as `fleet` | the fleet side's default destination, read by a model under the `fleet` lens after a note's draft | in the background |
 | `W` | `watch` | the `ypl-watch` deliverer adds the video to the playlist picked, or to `[watch] default_playlist` | at once |
@@ -1500,7 +1500,8 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   count it as a person's placement. A card sent with it is kept. A placement that repeats the
   newest side decision, playlist included, changes nothing.
 - **A choice places on the first destination whose deliverer is the choice's.** Suggestion places
-  on the fleet side's default, and psyche on the destination named `psyche`. `review list --json`
+  on the fleet side's default. Articles places on the destination named `life-articles`, and
+  psyche on the one named `psyche`. `review list --json`
   lists each choice under `choices` with that destination. It says why a choice places nothing
   where the set declares no destination for it. The placement then answers 422
   `choice_refused`. It answers the same where the deliverer cannot take the item, such as
@@ -2129,6 +2130,41 @@ $ ingestion push https://www.youtube.com/watch?v=<video id> --to psyche --relate
 {"schema_version":1,"key":"youtube/<video id>","created":true,"connector":"cli-push","stage":"scan","state":"done"}
 …psyche's JSON answer…
 ```
+
+### `ingestion push <url> --to articles` puts a link on the content library's reading list
+
+```text
+$ ingestion push https://example.com/<an article> --to articles
+landed url/<hash> through cli-push, placed on articles. The hand-over puts it on the content library's reading list
+```
+
+- **The link lands placed on `life-articles`**, the destination of the articles choice. Its
+  parse fetches the page, and the hand-over sends the item, then its text once the parse is done.
+  The placement is the person's, so no gate and no model reads it.
+- **A link that the service already holds is placed there too**, as any push that names a
+  destination places it.
+- **It hands nothing to psyche**, so `--relate`, `--enriched` and `--psyche-json` exit 2 beside
+  it. `--json` prints the same line as a push to psyche, with the stage that one read of the item
+  names after the push.
+
+### `ingestion hand-over fetch-text` fetches the text of links that the reading list holds with none
+
+```text
+$ ingestion hand-over fetch-text --from links.txt --limit 10
+line 1  url/<hash>  read
+line 2  url/<hash>  not-read: its parse failed: GET answered 404 Not Found, and a later GET reaches the same page
+line 3  reddit/t3_<id>  refused: the link keys as reddit/t3_<id>, and no extractor of this build reads a reddit link at its source, so nothing was stored. …
+9 read, 1 not read, 0 waiting, 1 refused
+```
+
+- **Each link that the service lacks lands as `--to articles` lands one**, so its parse fetches
+  the page and no gate or model reads it. One that the service holds prints how its text stands,
+  and is not landed again. So a run again with the same file lands the next `--limit`.
+- **It waits up to `--wait` for each landed link's parse to end.** A link still parsing then
+  prints `waiting`, and a run again prints how it ended.
+- **A link that ends with no text is handed over saying why.** The hand-over sends an annotation
+  of kind `text-not-read` wherever an item's parse failed and none is done. A parse done later
+  takes it away.
 
 Each delivery ends in one outcome, which `items show` prints with the app's id for the record:
 

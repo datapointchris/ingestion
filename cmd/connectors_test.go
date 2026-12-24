@@ -157,7 +157,7 @@ func TestConnectorsApplyTheExampleSetAndAnInvalidSetChangesNothing(t *testing.T)
 		{map[string]string{"connectors/reddit-exports.yml": "name: reddit-exports\nmode: drop\nsource: reddit-bookmarklet-exports\n" +
 			"due_interval: 30d\nzone: owner\nformat: reddit-export\n"}, nil, []string{"connector reddit-exports"}},
 		{
-			map[string]string{"routing-rules.yml": "rules:\n  - name: quiet-feed\n    match: {connector: feed-reader}\n    destination: reading-list\n"},
+			map[string]string{"routing-rules.yml": "rules:\n  - name: quiet-feed\n    match: {connector: feed-reader}\n    destination: life-articles\n"},
 			nil,
 			[]string{"routing rule quiet-feed"},
 		},

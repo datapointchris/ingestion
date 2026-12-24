@@ -30,7 +30,7 @@ func TestOnlyAPlacementFromReviewIsALabelAndAnArmMovesNothing(t *testing.T) {
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_bb2", "golang"), redditSave("t3_cc3", "misc"), redditSave("t3_dd4", "misc"))})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
-	if _, err := runCLI(t, "review", "place", "reddit/t3_dd4", "reading-list", "--config", p.config); err != nil {
+	if _, err := runCLI(t, "review", "place", "reddit/t3_dd4", "life-articles", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
@@ -43,7 +43,7 @@ func TestOnlyAPlacementFromReviewIsALabelAndAnArmMovesNothing(t *testing.T) {
 			t.Fatalf("after the gate %s is %s, want review", key, shown.Item.Phase)
 		}
 	}
-	if _, err := runCLI(t, "review", "place", "reddit/t3_bb2", "reading-list", "--config", p.config); err != nil {
+	if _, err := runCLI(t, "review", "place", "reddit/t3_bb2", "life-articles", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := runCLI(t, "review", "drop", "reddit/t3_cc3", "--config", p.config); err != nil {

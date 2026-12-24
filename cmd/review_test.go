@@ -280,9 +280,9 @@ func TestASaveIsPlacedByItsRuleOrWaitsInReviewForAPersonToPlace(t *testing.T) {
 		ruled.Spec.Connectors[0] != "reddit-exports" || ruled.Metadata.Identifiers.IngestionItem != "reddit/t3_aa1" {
 		t.Errorf("the ruled save reads as %+v, want NothingAsked and its connector and key", ruled)
 	}
-	if d, side, read := p.decisions(t, "reddit/t3_aa1"); len(d) != 2 || side.Verdict != "personal" || *side.Destination != "reading-list" ||
+	if d, side, read := p.decisions(t, "reddit/t3_aa1"); len(d) != 2 || side.Verdict != "personal" || *side.Destination != "life-articles" ||
 		side.DecidedBy != "rule:cooking-subreddits" || read.Verdict != connectors.ReadAsIs {
-		t.Errorf("the ruled save's decisions are %+v, want personal on reading-list by its rule, read as-is", d)
+		t.Errorf("the ruled save's decisions are %+v, want personal on life-articles by its rule, read as-is", d)
 	}
 
 	place := []string{"review", "place", "reddit/t3_bb2", "work-inbox", "--cause", "subreddit", "--note", "what would this change?", "--config", p.config}
@@ -318,10 +318,10 @@ func TestASaveIsPlacedByItsRuleOrWaitsInReviewForAPersonToPlace(t *testing.T) {
 		raw, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, raw
 	}
-	if status, _ := post("place", `{"destination":"reading-list"}`); status != http.StatusBadRequest {
+	if status, _ := post("place", `{"destination":"life-articles"}`); status != http.StatusBadRequest {
 		t.Errorf("a service's placement naming no login answered %d, want 400", status)
 	}
-	status, raw := post("place", `{"destination":"reading-list","cause":"title","login":"alice"}`)
+	status, raw := post("place", `{"destination":"life-articles","cause":"title","login":"alice"}`)
 	if status != http.StatusOK {
 		t.Fatalf("a service's placement for alice answered %d: %s", status, raw)
 	}
@@ -340,7 +340,7 @@ func TestASaveIsPlacedByItsRuleOrWaitsInReviewForAPersonToPlace(t *testing.T) {
 	}
 
 	_, err = runCLI(t, "review", "place", "reddit/t3_aa1", "nowhere", "--config", p.config)
-	if !errors.Is(err, goclikit.ErrUsage) || !strings.Contains(err.Error(), "reading-list") {
+	if !errors.Is(err, goclikit.ErrUsage) || !strings.Contains(err.Error(), "life-articles") {
 		t.Errorf("placing on an undeclared destination answered %v, want a usage error naming the declared ones", err)
 	}
 	if _, err := runCLI(t, "review", "drop", "reddit/t3_aa1", "--cause", "subreddit", "--config", p.config); err != nil {
@@ -433,7 +433,7 @@ func TestAShelfReadOrALearningRefusalAlreadyWrittenWaitsInReviewForAChoice(t *te
 	if _, err := runCLI(t, "review", "archive", "reddit/t3_aa1", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runCLI(t, "review", "place", "reddit/t3_bb2", "reading-list", "--config", p.config); err != nil {
+	if _, err := runCLI(t, "review", "place", "reddit/t3_bb2", "life-articles", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
 	if c := p.gated(t); len(c.review) != 0 {
@@ -455,12 +455,12 @@ func TestARatedPlacementOverTheGatesDropTeachesTheGateOnce(t *testing.T) {
 	}
 	p.run(t, p.qualityGate(t, stand.models(t)))
 	for _, placed := range [][2]string{{"reddit/t3_aa1", "5"}, {"reddit/t3_bb2", "1"}} {
-		if out, err := runCLI(t, "review", "place", placed[0], "reading-list", "--rating", placed[1], "--config", p.config); err != nil {
+		if out, err := runCLI(t, "review", "place", placed[0], "life-articles", "--rating", placed[1], "--config", p.config); err != nil {
 			t.Fatalf("review place %s --rating %s printed %q, %v", placed[0], placed[1], out, err)
 		}
 	}
 	// Rating an item already placed keeps the rating, and teaches the gate nothing more.
-	if out, err := runCLI(t, "review", "place", "reddit/t3_aa1", "reading-list", "--rating", "2", "--config", p.config); err != nil {
+	if out, err := runCLI(t, "review", "place", "reddit/t3_aa1", "life-articles", "--rating", "2", "--config", p.config); err != nil {
 		t.Fatalf("a repeated placement with a rating printed %q, %v", out, err)
 	}
 	var newest int

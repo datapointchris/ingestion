@@ -1,14 +1,25 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
 
 	"github.com/datapointchris/goclikit"
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/handover"
+	"github.com/datapointchris/ingestion/itemkey"
+	"github.com/datapointchris/ingestion/push"
+	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
+	"github.com/datapointchris/ingestion/store"
 )
 
 var handOverCmd = &cobra.Command{
@@ -41,6 +52,34 @@ var handOverSendCmd = &cobra.Command{
 	RunE: runHandOverSend,
 }
 
+var handOverFetchTextCmd = &cobra.Command{
+	Use:   "fetch-text --from <file>",
+	Short: "Land each link of a file on the reading list, so its parse fetches the text and the hand-over sends it",
+	Long: "Reads one link a line from --from, and lands each that the service does not hold\n" +
+		"through --connector, placed on articles. Its parse fetches the page on a worker,\n" +
+		"and the hand-over sends the text to the content library, whose reading list\n" +
+		"already holds the item. The placement is yours, so no gate and no model reads it.\n" +
+		"A blank line, and one opening with #, is passed over.\n" +
+		"\n" +
+		"A link that the service holds is not landed again, so a run again lands the next\n" +
+		"ones. --limit lands at most that many. A link that the service refuses to land\n" +
+		"counts toward no limit, and a run again tries it again.\n" +
+		"\n" +
+		"It then waits up to --wait for each landed link's parse to end, and prints one\n" +
+		"line for each link that it held or landed: its line, its key, and whether its\n" +
+		"text was read, or why not. A link left past --limit prints nothing. --json\n" +
+		"prints each line as JSON, and the counts go to stderr either way.\n" +
+		"\n" +
+		"It exits 2 for a file that holds a line that is not a link.",
+	Example: "  # ten first, to read what they hold in the library\n" +
+		"  ingestion hand-over fetch-text --from links.txt --limit 10\n" +
+		"\n" +
+		"  # then the next fifty, and again until none is left\n" +
+		"  ingestion hand-over fetch-text --from links.txt --limit 50 --json",
+	Args: cobra.NoArgs,
+	RunE: runHandOverFetchText,
+}
+
 func init() {
 	goclikit.AsNamespace(handOverCmd)
 	handOverSendCmd.Flags().Bool("settled", false, "Queue the items that finished before (required)")
@@ -49,6 +88,14 @@ func init() {
 	handOverSendCmd.Flags().String("api", "", "Call this server rather than the config file's api")
 	addConfigFlag(handOverSendCmd)
 	handOverCmd.AddCommand(handOverSendCmd)
+	handOverFetchTextCmd.Flags().String("from", "", "Read the links from this file, one a line (required)")
+	handOverFetchTextCmd.Flags().Int("limit", 0, "Land at most this many links, and every one where 0")
+	handOverFetchTextCmd.Flags().String("connector", push.Connector, "Land each link through this push connector")
+	handOverFetchTextCmd.Flags().Duration("wait", push.Wait, "Wait this long for the landed links' parses to end")
+	handOverFetchTextCmd.Flags().Bool("json", false, "Print each link's line as JSON")
+	handOverFetchTextCmd.Flags().String("api", "", "Call this server rather than the config file's api")
+	addConfigFlag(handOverFetchTextCmd)
+	handOverCmd.AddCommand(handOverFetchTextCmd)
 	rootCmd.AddCommand(handOverCmd)
 }
 
@@ -78,5 +125,187 @@ func runHandOverSend(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	_, err = printStripped(w, "Queued the hand-over of %d items.\n", answer.Queued)
+	return err
+}
+
+// The outcomes that fetch-text prints for a link.
+const (
+	// fetchRead is a link whose parse read its text.
+	fetchRead = "read"
+	// fetchNotRead is a link whose parse ended with no text, or that nothing parses.
+	fetchNotRead = "not-read"
+	// fetchWaiting is a link whose parse had not ended when the wait did.
+	fetchWaiting = "waiting"
+	// fetchRefused is a link that the service would not land.
+	fetchRefused = "refused"
+)
+
+// fetchedText is what fetch-text prints of one link of its file.
+type fetchedText struct {
+	// Line is the link's line in the file, from 1.
+	Line int    `json:"line"`
+	Key  string `json:"key"`
+	// Landed says that this run landed the link, rather than finding it held.
+	Landed  bool   `json:"landed"`
+	Outcome string `json:"outcome"`
+	// Reason says why a link's text was not read, or why the service refused it.
+	Reason string `json:"reason,omitempty"`
+}
+
+func runHandOverFetchText(cmd *cobra.Command, _ []string) error {
+	from, _ := cmd.Flags().GetString("from")
+	limit, _ := cmd.Flags().GetInt("limit")
+	connector, _ := cmd.Flags().GetString("connector")
+	wait, _ := cmd.Flags().GetDuration("wait")
+	asJSON, _ := cmd.Flags().GetBool("json")
+	api, _ := cmd.Flags().GetString("api")
+	switch {
+	case from == "":
+		return fmt.Errorf("%w: --from names the file of links, one a line", goclikit.ErrUsage)
+	case limit < 0:
+		return fmt.Errorf("%w: --limit is 0 for every link, or how many to land, not %d", goclikit.ErrUsage, limit)
+	case wait < 0:
+		return fmt.Errorf("%w: --wait is a duration from 0, not %s", goclikit.ErrUsage, wait)
+	}
+	links, err := readLinks(from)
+	if err != nil {
+		return err
+	}
+	ctx, config, stderr := cmd.Context(), configPath(cmd), cmd.ErrOrStderr()
+	var lines []fetchedText
+	pending := map[string]int{}
+	landed := 0
+	for _, l := range links {
+		line := fetchedText{Line: l.line, Key: l.key}
+		var item server.ItemAnswer
+		_, err := getJSON(ctx, config, api, server.RouteItem, server.RouteItem.Target(l.key), &item)
+		var refused *refusal
+		switch {
+		case err == nil:
+			line.Outcome, line.Reason = textOutcome(item)
+		case errors.As(err, &refused) && refused.Code == server.CodeItemNotFound && refused.Status < http.StatusInternalServerError:
+			if limit > 0 && landed == limit {
+				continue
+			}
+			pushed, err := pushOne(ctx, config, api, server.PushRequest{Connector: connector, URL: l.link, Destination: route.ArticlesDestination}, "")
+			if errors.As(err, &refused) && isLinkRefusal(refused) {
+				line.Outcome, line.Reason = fetchRefused, refused.Message
+				break
+			}
+			if err != nil {
+				return pushRefusal(err, route.ArticlesDestination)
+			}
+			landed++
+			line.Key, line.Landed, line.Outcome = pushed.Key, true, fetchWaiting
+			pending[pushed.Key] = len(lines)
+		default:
+			return err
+		}
+		lines = append(lines, line)
+	}
+	if err := waitForTexts(ctx, config, api, wait, lines, pending); err != nil {
+		return err
+	}
+	return printFetchedTexts(cmd.OutOrStdout(), stderr, lines, asJSON)
+}
+
+// linkLine is one link of fetch-text's file, with its key.
+type linkLine struct {
+	line      int
+	link, key string
+}
+
+// readLinks reads the links of path, one a line, passing over a blank line and
+// one opening with #.
+func readLinks(path string) ([]linkLine, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var links []linkLine
+	for i, text := range strings.Split(string(raw), "\n") {
+		text = strings.TrimSpace(text)
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
+		if !isLink(text) {
+			return nil, fmt.Errorf("%w: line %d of %s is not an http or https link", goclikit.ErrUsage, i+1, path)
+		}
+		key, err := itemkey.FromURL(text)
+		if err != nil {
+			return nil, fmt.Errorf("%w: line %d of %s: %v", goclikit.ErrUsage, i+1, path, err)
+		}
+		links = append(links, linkLine{line: i + 1, link: text, key: key})
+	}
+	return links, nil
+}
+
+// textOutcome is whether item's text was read, as its progress says.
+func textOutcome(item server.ItemAnswer) (outcome, reason string) {
+	stage, state, ended := push.WaitingOn(item)
+	switch {
+	case stage == store.StageScan:
+		return fetchRead, ""
+	case ended != "":
+		return fetchNotRead, "its " + stage + " " + ended
+	}
+	return fetchWaiting, "its " + stage + " is " + state
+}
+
+// waitForTexts reads each item that pending names, by its place in lines,
+// until its parse ends or wait does, and writes its outcome there.
+func waitForTexts(ctx context.Context, config, api string, wait time.Duration, lines []fetchedText, pending map[string]int) error {
+	deadline := time.Now().Add(wait)
+	pause := waitPollFloor
+	for len(pending) > 0 {
+		for key, i := range pending {
+			var item server.ItemAnswer
+			if _, err := getJSON(ctx, config, api, server.RouteItem, server.RouteItem.Target(key), &item); err != nil {
+				return err
+			}
+			lines[i].Outcome, lines[i].Reason = textOutcome(item)
+			if lines[i].Outcome != fetchWaiting {
+				delete(pending, key)
+			}
+		}
+		if len(pending) == 0 || !time.Now().Before(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(min(pause, time.Until(deadline))):
+		}
+		pause = min(2*pause, waitPollCeiling)
+	}
+	return nil
+}
+
+// printFetchedTexts prints each of lines to stdout, and how many ended in
+// each outcome to stderr.
+func printFetchedTexts(stdout, stderr io.Writer, lines []fetchedText, asJSON bool) error {
+	counts := map[string]int{}
+	for _, line := range lines {
+		counts[line.Outcome]++
+		if asJSON {
+			raw, err := json.Marshal(line)
+			if err != nil {
+				return err
+			}
+			if _, err := stdout.Write(append(raw, '\n')); err != nil {
+				return err
+			}
+			continue
+		}
+		reason := ""
+		if line.Reason != "" {
+			reason = ": " + line.Reason
+		}
+		if _, err := printStripped(stdout, "line %d  %s  %s%s\n", line.Line, line.Key, line.Outcome, reason); err != nil {
+			return err
+		}
+	}
+	_, err := printStripped(stderr, "%d read, %d not read, %d waiting, %d refused\n",
+		counts[fetchRead], counts[fetchNotRead], counts[fetchWaiting], counts[fetchRefused])
 	return err
 }

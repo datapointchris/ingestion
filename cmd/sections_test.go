@@ -83,7 +83,7 @@ func TestABooksStructureMakesItsChaptersAndEachTakesTheBooksPlacement(t *testing
 	}
 
 	for _, placement := range []struct{ destination, side, read string }{
-		{"reading-list", "personal", "as-is"},
+		{"life-articles", "personal", "as-is"},
 		{"work-inbox", "fleet", "model"},
 	} {
 		if _, err := runCLI(t, "review", "place", book, placement.destination, "--config", p.config); err != nil {
@@ -102,7 +102,7 @@ func TestABooksStructureMakesItsChaptersAndEachTakesTheBooksPlacement(t *testing
 		t.Errorf("%d model reads were queued for chapters, which hold no parse of their own", n)
 	}
 	// A person who places a chapter, as from a script, is told to place its book.
-	if out, err := runCLI(t, "review", "place", book+"#1", "reading-list", "--config", p.config); err == nil || !strings.Contains(err.Error(), "so place "+book) {
+	if out, err := runCLI(t, "review", "place", book+"#1", "life-articles", "--config", p.config); err == nil || !strings.Contains(err.Error(), "so place "+book) {
 		t.Errorf("placing a chapter printed %q, %v, want a refusal naming its book", out, err)
 	}
 

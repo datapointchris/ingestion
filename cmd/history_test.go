@@ -158,8 +158,8 @@ func TestTheHistoryTabListsAGateDropAndAPlacementThereOverrulesTheGate(t *testin
 	if err := board.ReadAll(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if placed := shown()[hidden]; placed.Decided == nil || placed.Decided.Decider != store.DeciderPerson || text(placed.Decided.Destination) != "reading-list" ||
+	if placed := shown()[hidden]; placed.Decided == nil || placed.Decided.Decider != store.DeciderPerson || text(placed.Decided.Destination) != "life-articles" ||
 		!slices.Contains([]string{"placed", "read", "delivered"}, placed.Phase) {
-		t.Errorf("under placed the tab shows %s as %s, want the person's placement on reading-list", hidden, jsonOf(placed))
+		t.Errorf("under placed the tab shows %s as %s, want the person's placement on life-articles", hidden, jsonOf(placed))
 	}
 }

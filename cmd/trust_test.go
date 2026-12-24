@@ -127,7 +127,7 @@ func TestAGateFamilyEarnsTrustBeforeItHidesAShareOfItsDrops(t *testing.T) {
 	for _, key := range first[:5] {
 		mark(key, gatetrust.MarkLowQuality)
 	}
-	if _, err := runCLI(t, "review", "place", first[5], "reading-list", "--config", p.config); err != nil {
+	if _, err := runCLI(t, "review", "place", first[5], "life-articles", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
 	if g := standing(); g.StraightRun != 0 || g.LastChange != gatetrust.ChangePlacement {
@@ -214,7 +214,7 @@ func TestAGateFamilyEarnsTrustBeforeItHidesAShareOfItsDrops(t *testing.T) {
 	for _, key := range marked[30:] {
 		mark(key, gatetrust.MarkLowQuality)
 	}
-	if _, err := runCLI(t, "review", "place", hidden[1], "reading-list", "--config", p.config); err != nil {
+	if _, err := runCLI(t, "review", "place", hidden[1], "life-articles", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
 	if g := standing(); g.StraightRun != 0 || g.LastChange != gatetrust.ChangePlacement {

@@ -212,8 +212,8 @@ func lifeSet(t *testing.T, destinations string) string {
 }
 
 // withLife is the example's destinations with life-articles as
-// reading-list's deliverer.
-const withLife = "destinations:\n  - name: reading-list\n    side: personal\n    deliverer: life-articles\n    default_for_side: true\n" +
+// life-articles's deliverer.
+const withLife = "destinations:\n  - name: life-articles\n    side: personal\n    deliverer: life-articles\n    default_for_side: true\n" +
 	"  - name: work-inbox\n    side: fleet\n    default_for_side: true\n  - name: dropped\n"
 
 // shown is the item as `items show --json` prints it, held to its schema.
@@ -240,7 +240,7 @@ func (p *pipeline) replayDeliveries(t *testing.T) int {
 	return answer.Items
 }
 
-// Saves that a rule places on reading-list, whose deliverer is life-articles,
+// Saves that a rule places on life-articles, whose deliverer is life-articles,
 // are each saved in a stand-in life under the item's key. A new one is
 // delivered as a new article. One whose URL life holds under no key is
 // adopted, delivered-to-existing. One whose URL life holds under another key
@@ -267,7 +267,7 @@ func TestASavePlacedOnLifesReadingListIsSavedThereOnceUnderItsKey(t *testing.T) 
 	}
 	lifeArticles := p.lifeDeliverer(t, life)
 	if ran := p.run(t, lifeArticles); ran != 4 {
-		t.Fatalf("the worker ran %d deliveries, want one for each of the 4 saves on reading-list", ran)
+		t.Fatalf("the worker ran %d deliveries, want one for each of the 4 saves on life-articles", ran)
 	}
 
 	// quotes is what last_error carries of life's own answer: the key that
@@ -284,11 +284,11 @@ func TestASavePlacedOnLifesReadingListIsSavedThereOnceUnderItsKey(t *testing.T) 
 	for _, key := range slices.Sorted(maps.Keys(want)) {
 		shown := p.shown(t, key)
 		w := want[key]
-		if len(shown.Deliveries) != 1 || shown.Deliveries[0].Destination != "reading-list" ||
+		if len(shown.Deliveries) != 1 || shown.Deliveries[0].Destination != "life-articles" ||
 			text(shown.Deliveries[0].DestinationID) != text(w.DestinationID) || shown.Deliveries[0].Outcome != w.Outcome ||
 			shown.Deliveries[0].Attempts != 1 || !strings.Contains(text(shown.Deliveries[0].LastError), w.quotes) ||
 			(w.quotes == "") != (shown.Deliveries[0].LastError == nil) {
-			t.Errorf("%s holds deliveries %s, want one to reading-list %s, after 1 attempt, quoting %q",
+			t.Errorf("%s holds deliveries %s, want one to life-articles %s, after 1 attempt, quoting %q",
 				key, jsonOf(shown.Deliveries), w.Outcome, w.quotes)
 		}
 	}
@@ -296,8 +296,8 @@ func TestASavePlacedOnLifesReadingListIsSavedThereOnceUnderItsKey(t *testing.T) 
 	if i := slices.IndexFunc(tasks, func(v server.TaskView) bool {
 		return text(v.ItemKey) == "reddit/t3_ee5" && v.Stage == store.StageDeliver
 	}); i < 0 ||
-		tasks[i].State != store.TaskQueued || tasks[i].NotBeforeTS == nil || text(tasks[i].Destination) != "reading-list" {
-		t.Errorf("the delivery that life answered 500 holds tasks %s, want one queued for reading-list past its backoff", jsonOf(tasks))
+		tasks[i].State != store.TaskQueued || tasks[i].NotBeforeTS == nil || text(tasks[i].Destination) != "life-articles" {
+		t.Errorf("the delivery that life answered 500 holds tasks %s, want one queued for life-articles past its backoff", jsonOf(tasks))
 	}
 
 	articles, creates := life.counts()
@@ -361,7 +361,7 @@ func TestAPersonsDropOrMoveWithdrawsADeliveryThatHasNotRun(t *testing.T) {
 	}
 	for _, key := range []string{"reddit/t3_aa1", "reddit/t3_cc3"} {
 		if d := p.shown(t, key).Deliveries; len(d) != 1 || d[0].Outcome != store.DeliveryPending || d[0].LastError == nil {
-			t.Errorf("%s holds deliveries %s, want its reading-list delivery pending, saying why it stopped", key, jsonOf(d))
+			t.Errorf("%s holds deliveries %s, want its life-articles delivery pending, saying why it stopped", key, jsonOf(d))
 		}
 	}
 	if open := slices.IndexFunc(p.tasks(t), func(v server.TaskView) bool { return v.Stage == store.StageDeliver }); open >= 0 {
@@ -375,7 +375,7 @@ func TestAPersonsDropOrMoveWithdrawsADeliveryThatHasNotRun(t *testing.T) {
 // names a default, the apply queues its delivery.
 func TestAnItemPlacedOnASideAloneWaitsForThatSidesDefaultDestination(t *testing.T) {
 	ctx := t.Context()
-	p := newGatedPipeline(t, lifeSet(t, "destinations:\n  - name: reading-list\n    side: personal\n    deliverer: life-articles\n"+
+	p := newGatedPipeline(t, lifeSet(t, "destinations:\n  - name: life-articles\n    side: personal\n    deliverer: life-articles\n"+
 		"  - name: work-inbox\n    side: fleet\n  - name: dropped\n"))
 	life := newStandInLife(t, p.provider)
 	stand := newStandInDispatch(t, p.provider)
@@ -398,11 +398,11 @@ func TestAnItemPlacedOnASideAloneWaitsForThatSidesDefaultDestination(t *testing.
 		t.Fatal(err)
 	}
 	if ran := p.run(t, p.lifeDeliverer(t, life)); ran != 1 {
-		t.Fatalf("after a set named reading-list personal's default, the worker ran %d deliveries, want 1", ran)
+		t.Fatalf("after a set named life-articles personal's default, the worker ran %d deliveries, want 1", ran)
 	}
-	if shown := p.shown(t, key); shown.Undelivered != nil || len(shown.Deliveries) != 1 || shown.Deliveries[0].Destination != "reading-list" ||
+	if shown := p.shown(t, key); shown.Undelivered != nil || len(shown.Deliveries) != 1 || shown.Deliveries[0].Destination != "life-articles" ||
 		shown.Deliveries[0].Outcome != store.DeliveryDelivered {
-		t.Errorf("the guessed save holds deliveries %s, want delivered to reading-list", jsonOf(shown.Deliveries))
+		t.Errorf("the guessed save holds deliveries %s, want delivered to life-articles", jsonOf(shown.Deliveries))
 	}
 }
 

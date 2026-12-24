@@ -17,10 +17,10 @@ var set = connectors.Set{
 	Connectors: []connectors.Connector{{Name: "reddit-exports"}, {Name: "feed-reader"}, {Name: "books-folder", ReadRule: connectors.ReadAsIs}},
 	RoutingRules: []connectors.RoutingRule{{
 		Name: "cooking", Match: connectors.Match{Connector: "reddit-exports", Field: "subreddit", Values: []string{"Cooking"}},
-		Destination: "reading-list",
+		Destination: "life-articles",
 	}},
 	Destinations: []connectors.Destination{
-		{Name: "reading-list", Side: connectors.SidePersonal, Tags: []string{"read-later"}},
+		{Name: "life-articles", Side: connectors.SidePersonal, Tags: []string{"read-later"}},
 		{Name: "work-inbox", Side: connectors.SideFleet, Tags: []string{"work"}},
 		{Name: "dropped"},
 	},

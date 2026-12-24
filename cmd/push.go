@@ -15,14 +15,22 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/push"
+	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 )
 
 var pushCmd = &cobra.Command{
-	Use:   "push <key or url> --to psyche --relate",
-	Short: "Hand one item's parse and its scan's findings to psyche relate on this machine, landing a new link first",
-	Long: "Reads the item's parse and the findings of the scan that read it from the\n" +
+	Use:   "push <key or url> --to psyche --relate | push <url> --to articles",
+	Short: "Hand one item's parse and its scan's findings to psyche relate on this machine, or put a link on the reading list",
+	Long: "--to articles lands a link placed on the articles destination, whose items the\n" +
+		"hand-over puts on the content library's reading list. Its parse fetches the page,\n" +
+		"and the hand-over sends the text after it. No gate and no model reads the item,\n" +
+		"because the placement is yours. A link that the service already holds is placed\n" +
+		"there too. --json prints the push's answer, with the stage that the item stood at\n" +
+		"when it was read once after the push.\n" +
+		"\n" +
+		"--to psyche --relate reads the item's parse and the findings of the scan that read it from the\n" +
 		"service, writes them as the one document `psyche relate --parse` reads, and runs\n" +
 		"`psyche relate --parse -` on this machine with that document on its stdin.\n" +
 		"psyche prints its answer as it runs, and --psyche-json asks psyche for its JSON.\n" +
@@ -57,7 +65,8 @@ var pushCmd = &cobra.Command{
 		"pushed link, or a set that declares no destination psyche. It exits 1 when the\n" +
 		"wait ends with no scanned parse, naming the stage it waited at, when that stage\n" +
 		"failed or nothing queued it, and when psyche fails.",
-	Example: "  ingestion push https://www.youtube.com/watch?v=<video id> --to psyche --relate\n" +
+	Example: "  ingestion push https://example.com/<an article> --to articles\n" +
+		"  ingestion push https://www.youtube.com/watch?v=<video id> --to psyche --relate\n" +
 		"  ingestion push https://example.com/<an article> --to psyche --relate\n" +
 		"  ingestion push https://example.com/<an article> --to psyche --relate --json\n" +
 		"  ingestion push reddit/t3_aq7ggd --to psyche --relate\n" +
@@ -69,7 +78,7 @@ var pushCmd = &cobra.Command{
 }
 
 func init() {
-	pushCmd.Flags().String("to", "", "Hand the item to this program: "+push.Program+" (required, with --relate)")
+	pushCmd.Flags().String("to", "", "Hand the item to "+push.Program+", with --relate, or put a link on "+route.ChoiceArticles+", the reading list (required)")
 	pushCmd.Flags().Bool("relate", false, "Run "+push.Program+" relate, the verb that reads a pushed parse")
 	pushCmd.Flags().Bool("enriched", false, "Add the quality gate's and the model read's answers to the parse")
 	pushCmd.Flags().Bool(psycheJSONFlag, false, psycheJSONHelp)
@@ -90,12 +99,19 @@ func runPush(cmd *cobra.Command, args []string) error {
 	connector, _ := cmd.Flags().GetString("connector")
 	wait, _ := cmd.Flags().GetDuration("wait")
 	api, _ := cmd.Flags().GetString("api")
+	if to == route.ChoiceArticles {
+		if relate || enriched || psycheJSON {
+			return fmt.Errorf("%w: --relate, --enriched and --%s hand an item to %s, and --to %s puts a link on the reading list",
+				goclikit.ErrUsage, psycheJSONFlag, push.Program, route.ChoiceArticles)
+		}
+		return pushToArticles(cmd.Context(), configPath(cmd), api, connector, strings.TrimSpace(args[0]), asJSON, cmd.OutOrStdout(), cmd.ErrOrStderr())
+	}
 	if to == "" || !relate {
 		return fmt.Errorf("%w: a push names its target as --to %s --relate, %s relate being the one verb that reads a pushed parse: "+
 			"`ingestion push <key or url> --to %s --relate`", goclikit.ErrUsage, push.Program, push.Program, push.Program)
 	}
 	if to != push.Program {
-		return fmt.Errorf("%w: --to names %q, and a push hands an item only to %s", goclikit.ErrUsage, to, push.Program)
+		return fmt.Errorf("%w: --to names %q, and a push hands an item to %s or puts a link on %s", goclikit.ErrUsage, to, push.Program, route.ChoiceArticles)
 	}
 	if wait < 0 {
 		return fmt.Errorf("%w: --wait is a duration from 0, not %s", goclikit.ErrUsage, wait)
@@ -113,7 +129,7 @@ func runPush(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("%w: %s is not landed yet, so the service holds %s. A push lands a new item only from its link, so give its URL",
 				goclikit.ErrUsage, ref, refused.Message)
 		}
-		pushed, err := pushLink(ctx, config, api, connector, ref)
+		pushed, err := pushLink(ctx, config, api, connector, ref, push.Destination)
 		if err != nil {
 			return err
 		}
@@ -202,27 +218,74 @@ func relateParse(ctx context.Context, config, api, ref string, parse server.Pars
 	return push.Relate(ctx, doc, psycheJSON, stdout, stderr)
 }
 
+// pushToArticles lands link through connector placed on the articles
+// destination, whose items the hand-over puts on the content library's
+// reading list. Where asJSON is set, it prints the push's outcome with the
+// stage that one read of the item names.
+func pushToArticles(ctx context.Context, config, api, connector, link string, asJSON bool, stdout, stderr io.Writer) error {
+	if !isLink(link) {
+		return fmt.Errorf("%w: --to %s lands a link, and %s is none. Give the item's URL", goclikit.ErrUsage, route.ChoiceArticles, link)
+	}
+	pushed, err := pushLink(ctx, config, api, connector, link, route.ArticlesDestination)
+	if err != nil {
+		return err
+	}
+	landedWords := "landed"
+	if !pushed.Created {
+		landedWords = "found"
+	}
+	_, _ = printStripped(stderr, "%s %s through %s, placed on %s. The hand-over puts it on the content library's reading list\n",
+		landedWords, pushed.Key, connector, route.ChoiceArticles)
+	if !asJSON {
+		return nil
+	}
+	outcome := push.Outcome{SchemaVersion: push.OutcomeVersion, Key: pushed.Key, Created: pushed.Created, Connector: &connector}
+	var item server.ItemAnswer
+	if _, err := getJSON(ctx, config, api, server.RouteItem, server.RouteItem.Target(pushed.Key), &item); err != nil {
+		return err
+	}
+	outcome.Stage, outcome.State, _ = push.WaitingOn(item)
+	line, err := json.Marshal(outcome)
+	if err != nil {
+		return err
+	}
+	_, err = stdout.Write(append(line, '\n'))
+	return err
+}
+
 // isLink says whether ref is an http or https URL rather than a key.
 func isLink(ref string) bool {
 	u, err := url.Parse(ref)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https")
 }
 
-// pushLink lands link through connector as an item placed at psyche, and
-// answers the item that the service landed or already held.
-func pushLink(ctx context.Context, config, api, connector, link string) (server.PushedItem, error) {
-	item, err := pushOne(ctx, config, api, server.PushRequest{Connector: connector, URL: link, Destination: push.Destination}, "")
+// pushLink lands link through connector as an item placed on destination,
+// and answers the item that the service landed or already held.
+func pushLink(ctx context.Context, config, api, connector, link, destination string) (server.PushedItem, error) {
+	item, err := pushOne(ctx, config, api, server.PushRequest{Connector: connector, URL: link, Destination: destination}, "")
+	return item, pushRefusal(err, destination)
+}
+
+// pushRefusal is err, the answer to a push of a link placed on destination,
+// as a usage error where the service refused what the push named.
+func pushRefusal(err error, destination string) error {
 	var refused *refusal
 	switch {
 	case errors.As(err, &refused) && refused.Code == server.CodeDestinationNotDeclared:
-		return server.PushedItem{}, fmt.Errorf("%w: %s. A push places a new link at %s, so the set in force declares a destination %s",
-			goclikit.ErrUsage, refused.Message, push.Program, push.Program)
+		return fmt.Errorf("%w: %s. A push places a new link on %s, so the set in force declares a destination %s",
+			goclikit.ErrUsage, refused.Message, destination, destination)
 	case errors.As(err, &refused) && (refused.Code == server.CodeConnectorNotFound || refused.Code == server.CodeConnectorMode):
-		return server.PushedItem{}, fmt.Errorf("%w: %s. --connector names a push connector of the set in force", goclikit.ErrUsage, refused.Message)
-	case errors.As(err, &refused) && (refused.Code == server.CodeLinkNotRead || refused.Code == server.CodeInvalidLink):
-		return server.PushedItem{}, fmt.Errorf("%w: %s", goclikit.ErrUsage, refused.Message)
+		return fmt.Errorf("%w: %s. --connector names a push connector of the set in force", goclikit.ErrUsage, refused.Message)
+	case errors.As(err, &refused) && isLinkRefusal(refused):
+		return fmt.Errorf("%w: %s", goclikit.ErrUsage, refused.Message)
 	}
-	return item, err
+	return err
+}
+
+// isLinkRefusal says whether the push route refused the link itself, as one
+// that it cannot key or that no extractor reads.
+func isLinkRefusal(refused *refusal) bool {
+	return refused.Code == server.CodeLinkNotRead || refused.Code == server.CodeInvalidLink
 }
 
 // pushOne sends req, the push of one link, under idempotencyKey, or under a

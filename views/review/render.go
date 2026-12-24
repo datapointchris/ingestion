@@ -149,7 +149,7 @@ func choiceLabel(c server.ReviewChoice, watchDefault *string) string {
 	return name + " → " + *c.Destination
 }
 
-// destinationLabel is a destination with the side it gives, as `reading-list → personal`.
+// destinationLabel is a destination with the side it gives, as `life-articles → personal`.
 func destinationLabel(d server.ReviewDestination) string {
 	if d.Side == nil {
 		return d.Name + " → drops"

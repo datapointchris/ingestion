@@ -6,8 +6,8 @@ rules:
       connector: reddit-exports
       field: subreddit
       values: [Cooking, AskCulinary]
-    destination: reading-list
+    destination: life-articles
   - name: books-are-personal
     match:
       tag: book
-    destination: reading-list
+    destination: life-articles

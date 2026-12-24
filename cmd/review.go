@@ -113,7 +113,7 @@ var reviewPlaceCmd = &cobra.Command{
 		"    --note \"what would this change for retries?\"\n" +
 		"  ingestion review place youtube/aqz-KE-bpKQ watch --playlist \"Later\"\n" +
 		"  ingestion review place youtube/aqz-KE-bpKQ psyche\n" +
-		"  ingestion review place reddit/t3_1h9xk2 reading-list",
+		"  ingestion review place reddit/t3_1h9xk2 life-articles",
 	Args:      cobra.ExactArgs(2),
 	ValidArgs: route.PlacingChoiceNames(),
 	RunE:      runReviewPlace,

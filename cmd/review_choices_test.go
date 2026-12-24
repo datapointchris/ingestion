@@ -33,7 +33,7 @@ func choiceSet(t *testing.T) string {
 		"connectors/ypl-saves.yml": "name: ypl-saves\nmode: poll\nsource: ypl\nzone: outside\nperson_sorts: true\nschedule: once\n" +
 			"source_parameters:\n  playlist: saves\n",
 		"destinations.yml": "destinations:\n" +
-			"  - name: reading-list\n    side: personal\n    default_for_side: true\n    deliverer: life-articles\n" +
+			"  - name: life-articles\n    side: personal\n    default_for_side: true\n    deliverer: life-articles\n" +
 			"  - name: work-inbox\n    side: fleet\n    default_for_side: true\n" +
 			"  - name: learning-plan\n    side: personal\n    deliverer: learning-resources\n" +
 			"  - name: watch\n    side: personal\n    deliverer: ypl-watch\n" +

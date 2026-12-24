@@ -114,8 +114,12 @@ type ParseHead struct {
 	ExtractorVersion string `json:"extractor_version"`
 }
 
-// AnnotationCritique is the kind of annotation that a critique hands over as.
-const AnnotationCritique = "critique"
+// The kinds of annotation that a hand-over sends: a critique, and why the
+// item holds no text where its parse failed.
+const (
+	AnnotationCritique    = "critique"
+	AnnotationTextNotRead = "text-not-read"
+)
 
 // The content library's item types.
 const (
@@ -174,8 +178,9 @@ func HeadOf(r store.ItemRecords, placedOn PlacedOn) (Head, *store.Output) {
 		Key: r.Item.Key, Type: typeOf(r.Item), Title: r.Item.Title, URL: r.Item.URL,
 		Creator: landing.ReadRoles(r.Sightings).Channel, PublishedAt: r.Item.SourceTS, ArrivedAt: r.Item.CreatedTS,
 		Flow: r.Item.FlowID, Outcome: outcome, Liked: likedOf(r, outcome, decided), Zone: r.Item.Zone,
-		ScanCleared: store.ScanCleared(r.Item, r.Outputs), Original: originalOf(r), Annotations: critiquesOf(r.Outputs),
-		Note: noteOf(r.Decisions), Tags: tagsOf(r.Sightings), Lists: listsOf(outcome, decided, placedOn),
+		ScanCleared: store.ScanCleared(r.Item, r.Outputs), Original: originalOf(r),
+		Annotations: append(critiquesOf(r.Outputs), textNotReadOf(r)...),
+		Note:        noteOf(r.Decisions), Tags: tagsOf(r.Sightings), Lists: listsOf(outcome, decided, placedOn),
 	}
 	if decided != nil {
 		h.OutcomeCause = causeWords(decided.Cause)
@@ -271,6 +276,34 @@ func findingsOf(scan *store.Output) []Finding {
 		}
 	}
 	return findings
+}
+
+// textNotReadOf is the annotation that says why the item holds no text, where
+// its parse failed and none is done, such as a dead link's, and nil
+// otherwise. Its prompt version is the stage, so a later failure takes its
+// place, and a done parse removes it.
+func textNotReadOf(r store.ItemRecords) []Annotation {
+	progress := r.Progress()
+	i := slices.IndexFunc(progress, func(p store.StageProgress) bool { return p.Stage == store.StageParse })
+	if i < 0 || progress[i].State != store.ProgressFailed {
+		return nil
+	}
+	reason := "its parse failed and gave no reason"
+	if failure := progress[i].Error; failure != nil {
+		reason = *failure
+	}
+	var madeAt string
+	for _, t := range r.Tasks {
+		if t.Stage == store.StageParse && t.UpdatedTS > madeAt {
+			madeAt = t.UpdatedTS
+		}
+	}
+	for _, o := range r.Outputs {
+		if o.Stage == store.StageParse && o.UpdatedTS > madeAt {
+			madeAt = o.UpdatedTS
+		}
+	}
+	return []Annotation{{Kind: AnnotationTextNotRead, PromptVersion: store.StageParse, Body: "ingestion read no text out of the item: " + reason, MadeAt: madeAt}}
 }
 
 // critiquesOf is each done critique, the newest of each prompt version, in
