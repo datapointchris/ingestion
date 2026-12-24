@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/datapointchris/goapiauth/authtest"
 	"github.com/datapointchris/slate/client/slatefake"
@@ -354,6 +355,71 @@ func TestAFailedDraftFailsAFleetSaveOnlyWhileItsReadWaitsOnTheDraft(t *testing.T
 	}
 	if shown := p.shown(t, "reddit/t3_bb2"); shown.Item.Phase != "read" {
 		t.Errorf("after its read answered the person's note the save is %s, want read", shown.Item.Phase)
+	}
+}
+
+// A person can place a save for a model read before any parse of it is done.
+// The draft quotes the parse, so it is queued only once a parse is done. A
+// save whose parse fails is never drafted, and reads failed with its parse's
+// failure, so a person sees why its read cannot run.
+func TestASaveThatAPersonPlacesBeforeItsParseIsDraftedOnlyOnceAParseIsDone(t *testing.T) {
+	p := newGatedPipeline(t, lifeSet(t, withLife))
+	stand := newStandInDispatch(t, p.provider)
+	stand.note = func(string) map[string]any { return drafted(0.9, "valve") }
+	stand.read = func(string) map[string]any { return readAnswered("A post.", "") }
+	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_bb2", "golang"), redditSave("t3_cc3", "golang"))})
+	for _, key := range []string{"reddit/t3_bb2", "reddit/t3_cc3"} {
+		if _, err := runCLI(t, "review", "place", key, "work-inbox", "--config", p.config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
+		t.Fatal(err)
+	}
+	drafts := func(key string) int {
+		t.Helper()
+		return p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = ? AND state = ?`, key, store.StageNote, store.TaskQueued)
+	}
+	if n := drafts("reddit/t3_bb2") + drafts("reddit/t3_cc3"); n != 0 {
+		t.Fatalf("placing two saves before their parse queued %d drafts, want none", n)
+	}
+
+	parse := extract.Capability(extract.ThreadText)
+	for range store.LapsedClaimsFail + 1 {
+		if _, err := p.worker.Claim(t.Context(), server.ClaimRequest{
+			WorkerID: "dies", Capabilities: []string{parse}, Version: "test", Max: 1, LeaseSeconds: 60,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		p.advance(2 * time.Minute)
+	}
+	var failed string
+	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT item_key FROM tasks WHERE capability = ? AND state = ?`, parse, store.TaskFailed).
+		Scan(&failed); err != nil {
+		t.Fatalf("no parse failed after its leases lapsed: %v", err)
+	}
+	parsed := map[string]string{"reddit/t3_bb2": "reddit/t3_cc3", "reddit/t3_cc3": "reddit/t3_bb2"}[failed]
+	if ran := p.parse(t, extract.Builtin()); ran != 1 {
+		t.Fatalf("%d parses ran, want the one whose leases did not lapse", ran)
+	}
+	if n := drafts(parsed); n != 1 {
+		t.Errorf("the save's done parse queued %d drafts, want 1", n)
+	}
+	if n := drafts(failed); n != 0 {
+		t.Errorf("the save whose parse failed holds %d queued drafts, want none", n)
+	}
+	shown := p.shown(t, failed)
+	i := slices.IndexFunc(shown.Progress, func(s store.StageProgress) bool { return s.Stage == store.StageParse })
+	if shown.Item.Phase != store.PhaseFailed || i < 0 || shown.Progress[i].State != store.ProgressFailed {
+		t.Errorf("the save whose parse failed is %s with progress %s, want failed at its parse", shown.Item.Phase, jsonOf(shown.Progress))
+	}
+
+	models := stand.models(t)
+	if ran := p.run(t, p.noteDrafter(t, models, nil), p.modelRead(t, models, nil)); ran != 2 {
+		t.Fatalf("the worker ran %d tasks, want the parsed save's draft and its model read", ran)
+	}
+	if phase := p.shown(t, parsed).Item.Phase; phase != store.PhaseRead {
+		t.Errorf("the parsed save is %s after its draft and model read, want read", phase)
 	}
 }
 

@@ -61,7 +61,10 @@ func NoteOf(read store.Decision, draft *store.Output) (*string, bool) {
 	return &note, true
 }
 
-func init() { store.ReadAwaitsNote = awaitsNote }
+func init() {
+	store.ReadAwaitsNote = awaitsNote
+	store.ReadQuotesParse = readQuotesParse
+}
 
 // awaitsNote says whether read waits on the note stage's draft before a model
 // reads the item: it reads by a model under a lens whose kind the note stage
@@ -80,11 +83,15 @@ func awaitsNote(read store.Decision, outputs []store.Output) bool {
 
 // noteDue says whether the read gate queues the note stage on an item whose
 // newest read decision is read: the read waits on a draft, no note task of the
-// item is open, and the item holds no done draft over its reading parse. A
-// done draft decided the read once, so a later placement with no note drafts
-// nothing again.
+// item is open, the item holds a done parse that the draft quotes, and no done
+// draft over that parse. A done draft decided the read once, so a later
+// placement with no note drafts nothing again. An item with no parse to quote
+// is drafted once a parse is done, by QueueModelReadAfterParse.
 func noteDue(read store.Decision, outputs []store.Output, open bool) bool {
-	return !open && awaitsNote(read, outputs) && !slices.ContainsFunc(outputs, func(o store.Output) bool {
+	if open || store.QuotedParse(outputs, store.StageNote) == nil {
+		return false
+	}
+	return awaitsNote(read, outputs) && !slices.ContainsFunc(outputs, func(o store.Output) bool {
 		return o.Stage == store.StageNote && o.State == store.OutputDone && store.ReadsQuotedParse(o, outputs)
 	})
 }

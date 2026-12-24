@@ -149,7 +149,8 @@ func afterStage(log *slog.Logger) func(*landing.Lander) server.AfterStage {
 func afterStageUnder(lander *landing.Lander, log *slog.Logger, noteFloor float64) server.AfterStage {
 	next := map[string][]server.AfterStage{
 		store.StageParse: {extract.AfterParse(
-			[]server.AfterStage{scan.QueueAfterParse, sections.QueueAfterParse}, []server.AfterStage{extract.QueueDeferredParse},
+			[]server.AfterStage{scan.QueueAfterParse, sections.QueueAfterParse, route.QueueModelReadAfterParse},
+			[]server.AfterStage{extract.QueueDeferredParse},
 		)},
 		store.StageStructure:           {sections.AfterStructure, contents.AfterStructure(log), sections.QueueDoclingParse},
 		store.StageContents:            {contents.AfterAnswer(log)},
@@ -326,6 +327,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	wg.Go(func() { settleGateFamilies(background, st, log) })
 	wg.Go(func() { fillSourceTimes(background, lander, log) })
 	wg.Go(func() { queueUndeliveredChapters(background, st, log) })
+	wg.Go(func() { reconcileQueuedModelReads(background, st, log) })
 	select {
 	case err := <-served:
 		return err
@@ -411,6 +413,27 @@ func queueUndeliveredChapters(ctx context.Context, st *store.Store, log *slog.Lo
 		return
 	}
 	log.InfoContext(ctx, "queued the delivery of each undelivered chapter of a delivered book", "queued", queued,
+		"took", time.Since(started).String())
+}
+
+// reconcileQueuedModelReads brings each placed item's queued note's draft and
+// model read in line with the read gate, once the service listens, and logs
+// how many items it reconciled and left with neither task open.
+func reconcileQueuedModelReads(ctx context.Context, st *store.Store, log *slog.Logger) {
+	started := time.Now()
+	var reconciled, withdrawn int
+	err := st.Update(ctx, func(tx *store.Tx) error {
+		var err error
+		reconciled, withdrawn, err = route.ReconcileQueuedModelReads(ctx, tx)
+		return err
+	})
+	if err != nil {
+		if ctx.Err() == nil {
+			log.ErrorContext(ctx, "reconcile each queued note's draft and model read", "error", err)
+		}
+		return
+	}
+	log.InfoContext(ctx, "reconciled each queued note's draft and model read", "items", reconciled, "withdrawn", withdrawn,
 		"took", time.Since(started).String())
 }
 

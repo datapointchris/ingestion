@@ -517,6 +517,9 @@ func (r ItemRecords) Outcome() (string, *Decision) {
 // decision, waiting where a model stage holds it, and otherwise the furthest
 // stage whose condition is True. A person can place an
 // item whose parse or quality gate failed, which moves it on from that stage.
+// A failed parse still fails the phase where no parse is done and the newest
+// read sends the item to a model stage that quotes its parse, because that
+// read cannot run.
 // A failed stage of besideScan fails no phase, and neither does a failed note
 // where the newest read decision waits on no draft.
 func (r ItemRecords) Phase() string {
@@ -544,6 +547,9 @@ func (r ItemRecords) Phase() string {
 			((stage != StageQuality && stage != StageScanJudge) || !r.SideSettled()) && (stage != StageNote || r.awaitsNote()) {
 			return PhaseFailed
 		}
+	}
+	if r.readQuotesParse() && r.NoUsableParse() {
+		return PhaseFailed
 	}
 	if quality, decided := r.NewestDecision(GateQuality); decided && !sided && quality.Verdict == VerdictDrop {
 		return PhaseDropped
@@ -577,6 +583,22 @@ var ReadAwaitsNote = func(Decision, []Output) bool { return true }
 func (r ItemRecords) awaitsNote() bool {
 	read, ok := r.NewestDecision(GateRead)
 	return ok && ReadAwaitsNote(read, r.Outputs)
+}
+
+// ReadQuotesParse says whether a read decision sends its item to a model
+// stage that quotes the item's parse, so the read runs only once a parse is
+// done. The read gate sets it from its own rule. Unset, no read does.
+var ReadQuotesParse = func(Decision) bool { return false }
+
+// readQuotesParse says whether the item stands on a side and its newest read
+// decision sends it to a model stage that quotes its parse, as
+// ReadQuotesParse decides it.
+func (r ItemRecords) readQuotesParse() bool {
+	if _, onASide := r.Side(); !onASide {
+		return false
+	}
+	read, ok := r.NewestDecision(GateRead)
+	return ok && ReadQuotesParse(read)
 }
 
 // SideSettled says whether the item's newest side decision is one that no

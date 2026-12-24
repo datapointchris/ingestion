@@ -154,13 +154,19 @@ func TestTheReadGateTakesTheConnectorsRuleElseTheSidesDefault(t *testing.T) {
 }
 
 // A model read is due under a lens whose kind the model read registers, and
-// under no other.
+// under no other. It quotes the item's parse, so under no lens is it due
+// before a parse is done.
 func TestAModelReadIsDueOnlyUnderALensWhoseKindTheModelReadRegisters(t *testing.T) {
 	note := "what would this change?"
+	parsed := []store.Output{{Stage: store.StageParse, StageRun: store.StageRun{Producer: "thread-text", ProducerVersion: "1", State: store.OutputDone}}}
 	for lens, want := range map[string]bool{route.LensFleet: true, connectors.SidePersonal: true, "learning": true, "unheld": false} {
 		read := store.Decision{Gate: store.GateRead, Verdict: connectors.ReadModel, DecidedBy: route.ByPerson("ana"), Lens: &lens, Note: &note}
-		if due := route.ModelReadDue(store.KindTemplates{}, store.Decision{Verdict: connectors.SidePersonal}, read, nil, false); due != want {
+		side := store.Decision{Verdict: connectors.SidePersonal}
+		if due := route.ModelReadDue(store.KindTemplates{}, side, read, parsed, false); due != want {
 			t.Errorf("a model read under lens %s is due: %v, want %v", lens, due, want)
+		}
+		if route.ModelReadDue(store.KindTemplates{}, side, read, nil, false) {
+			t.Errorf("a model read under lens %s is due on an item that holds no done parse", lens)
 		}
 	}
 }

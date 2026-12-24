@@ -982,6 +982,24 @@ func (t *Tx) task(ctx context.Context, id string) (Task, error) {
 	return tasks[0], nil
 }
 
+// QueuedKeys reads the key of each item that holds a queued task at one of
+// stages, in key order.
+func (t *Tx) QueuedKeys(ctx context.Context, stages ...string) ([]string, error) {
+	if len(stages) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(stages))
+	for i, stage := range stages {
+		args[i] = stage
+	}
+	keys, err := t.ids(ctx, `SELECT DISTINCT item_key FROM tasks WHERE item_key IS NOT NULL AND state = 'queued'
+		AND stage IN (?`+strings.Repeat(", ?", len(stages)-1)+`) ORDER BY item_key`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("select the items with a queued %s task: %w", strings.Join(stages, " or "), err)
+	}
+	return keys, nil
+}
+
 func (t *Tx) ids(ctx context.Context, query string, args ...any) ([]string, error) {
 	rows, err := t.tx.QueryContext(ctx, query, args...)
 	if err != nil {

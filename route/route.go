@@ -759,10 +759,18 @@ func ReadByModel(side, read store.Decision) bool {
 	return onASide(side.Verdict) && read.Verdict == connectors.ReadModel
 }
 
+// readQuotesParse says whether read sends its item to the note's draft or the
+// model read, each of which quotes the item's own parse. A read that a book's
+// chapter took from its book quotes none, because the chapter holds no parse.
+func readQuotesParse(read store.Decision) bool {
+	return read.Verdict == connectors.ReadModel && !read.ByParent()
+}
+
 // ModelReadDue says whether a replay runs the model read on an item: its
 // newest decisions read it by a model, under a lens whose kind the model read
 // registers, the read waits on no note's draft, no model read's task of it is
-// open, and no done read of that lens's kind's version in force, as templates
+// open, the item holds a done parse that the read quotes, and no done read of
+// that lens's kind's version in force, as templates
 // holds it, over the item's reading parse answers the read's note. A read
 // decision that the item took from its parent is never due, because a model
 // read reads the item's own parse, and a book's chapter holds none.
@@ -776,7 +784,7 @@ func ModelReadDue(templates store.KindTemplates, side, read store.Decision, outp
 // estimates its tokens first. An output that names no lens counts under every
 // lens.
 func modelReadDue(templates *store.KindTemplates, side, read store.Decision, outputs []store.Output, open bool) bool {
-	if open || !ReadByModel(side, read) || read.ByParent() || awaitsNote(read, outputs) {
+	if open || !ReadByModel(side, read) || read.ByParent() || awaitsNote(read, outputs) || store.QuotedParse(outputs, store.StageModelRead) == nil {
 		return false
 	}
 	kind, ok := store.LensKind(store.StageModelRead, text(read.Lens))
@@ -803,8 +811,10 @@ func underLens(read store.Decision, o store.Output) bool {
 // reconcileModelRead queues the note's draft of the item under key where the
 // read waits on one, and otherwise its model read where the read gate finds it
 // due, so a new note reads an item again. It withdraws a queued draft where
-// the read carries its note, and a queued draft or read where the item's
-// newest decisions read it otherwise.
+// the read carries its note, a queued draft or read where the item's newest
+// decisions read it otherwise, and each where the item holds no done parse
+// that it quotes, because its claim would name none. A parse that is done
+// later queues it, through QueueModelReadAfterParse.
 func reconcileModelRead(ctx context.Context, tx *store.Tx, key string, side, read store.Decision) error {
 	if !ReadByModel(side, read) {
 		by := side.DecidedBy
@@ -820,6 +830,15 @@ func reconcileModelRead(ctx context.Context, tx *store.Tx, key string, side, rea
 	outputs, err := tx.Outputs(ctx, key)
 	if err != nil {
 		return err
+	}
+	for _, stage := range []string{store.StageNote, store.StageModelRead} {
+		if store.QuotedParse(outputs, stage) != nil {
+			continue
+		}
+		why := "withdrawn: the item holds no done parse that the " + stage + " stage quotes, so it is queued once a parse is done"
+		if err := tx.WithdrawQueued(ctx, key, stage, why); err != nil {
+			return err
+		}
 	}
 	if !awaitsNote(read, outputs) {
 		if err := tx.WithdrawQueued(ctx, key, store.StageNote, "withdrawn: the item's read carries its note"); err != nil {
@@ -840,6 +859,69 @@ func reconcileModelRead(ctx context.Context, tx *store.Tx, key string, side, rea
 	}
 	_, err = tx.Enqueue(ctx, store.Task{ItemKey: &key, Stage: store.StageModelRead, Capability: store.StageModelRead})
 	return err
+}
+
+// QueueModelReadAfterParse is the hook that serve runs in the write that ends
+// a parse task done with text. Where the item's newest decisions read it by a
+// model, it brings the item's note's draft and model read in line. So an item
+// that a person placed for a model read before any parse was done is drafted
+// or read once one is. The gates place every other item only once its reading
+// parse is scanned, and queue its draft or read in that write.
+func QueueModelReadAfterParse(ctx context.Context, tx *store.Tx, task store.Task) error {
+	if task.ItemKey == nil {
+		return nil
+	}
+	key := *task.ItemKey
+	side, sided, err := tx.NewestDecision(ctx, key, store.GateSide)
+	if err != nil || !sided {
+		return err
+	}
+	read, ok, err := tx.NewestDecision(ctx, key, store.GateRead)
+	if err != nil || !ok || !ReadByModel(side, read) {
+		return err
+	}
+	return reconcileModelRead(ctx, tx, key, side, read)
+}
+
+// ReconcileQueuedModelReads brings in line, once serve listens, each placed
+// item that holds a queued note's draft or model read, as reconcileModelRead
+// decides them. So a draft or a read that an older build queued with no parse
+// to quote is withdrawn rather than tried again forever. It answers how many
+// items it reconciled, and how many of them it left with neither task open.
+func ReconcileQueuedModelReads(ctx context.Context, tx *store.Tx) (reconciled, withdrawn int, err error) {
+	keys, err := tx.QueuedKeys(ctx, store.StageNote, store.StageModelRead)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, key := range keys {
+		side, sided, err := tx.NewestDecision(ctx, key, store.GateSide)
+		if err != nil {
+			return reconciled, withdrawn, err
+		}
+		if !sided {
+			continue
+		}
+		read, _, err := tx.NewestDecision(ctx, key, store.GateRead)
+		if err != nil {
+			return reconciled, withdrawn, err
+		}
+		if err := reconcileModelRead(ctx, tx, key, side, read); err != nil {
+			return reconciled, withdrawn, fmt.Errorf("reconcile the model read of %s: %w", key, err)
+		}
+		reconciled++
+		_, noteOpen, err := tx.OpenTask(ctx, key, store.StageNote)
+		if err != nil {
+			return reconciled, withdrawn, err
+		}
+		_, readOpen, err := tx.OpenTask(ctx, key, store.StageModelRead)
+		if err != nil {
+			return reconciled, withdrawn, err
+		}
+		if !noteOpen && !readOpen {
+			withdrawn++
+		}
+	}
+	return reconciled, withdrawn, nil
 }
 
 // DueReader reads what Due decides from beside an item's decisions: its
