@@ -149,6 +149,10 @@ type PushRequest struct {
 	// Destination is where the person places the item, one that the set in
 	// force declares. Empty leaves the item to the gates.
 	Destination string `json:"destination,omitempty"`
+	// Login is the person that a service's push acts for, which a push that
+	// names its destination needs, because the placement is that person's. A
+	// person's own token names none, or its own.
+	Login string `json:"login,omitempty"`
 }
 
 // push lands what the body carries, which it tells apart by the body's
@@ -236,7 +240,7 @@ func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw 
 	var placement route.Placement
 	if body.Destination != "" {
 		placement = route.Placement{Destination: body.Destination, Pushed: true}
-		if placement.Login, placement.ClientID, err = decider(r, ""); err != nil {
+		if placement.Login, placement.ClientID, err = decider(r, body.Login); err != nil {
 			Refuse(w, http.StatusBadRequest, CodeInvalidBody, "%v", err)
 			return
 		}

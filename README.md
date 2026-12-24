@@ -483,7 +483,8 @@ newest task past its parse failed.
   connector's tags go on its sighting. A retry under that key answers the first landing, and
   another link under it is refused with 409. The route sets each item's zone by what the push
   carries. It lands a link outside, and a memo as the owner's. So an apply refuses a push
-  connector that declares a `zone`.
+  connector that declares a `zone`. A service's push that names a destination acts for a person,
+  so its body names that person's `login` too, as the content library's add box sends it.
   - **A memo's recording is the body itself**, sent to `POST /api/v1/items?connector=<name>`
     with any Content-Type, as an iPhone Shortcut sends a file. The route reads the body's opening:
     a `{` is a link's JSON, and an M4A, MP3 or WAV recording is a memo. Any other body answers

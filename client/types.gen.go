@@ -1003,6 +1003,11 @@ type PushRequest struct {
 	// force declares. Empty leaves the item to the gates.
 	Destination *string `json:"destination,omitempty"`
 
+	// Login Login is the person that a service's push acts for, which a push that
+	// names its destination needs, because the placement is that person's. A
+	// person's own token names none, or its own.
+	Login *string `json:"login,omitempty"`
+
 	// URL URL is the link, an http or https URL naming a host.
 	URL string `json:"url"`
 }
