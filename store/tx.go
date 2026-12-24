@@ -22,6 +22,7 @@ type Tx struct {
 	tx        *sql.Tx
 	at        time.Time
 	phaseMove PhaseMove
+	settled   Settled
 }
 
 // Now is the transaction's stamp, later than every write committed before it.

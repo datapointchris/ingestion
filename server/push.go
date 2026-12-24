@@ -192,7 +192,7 @@ func (h connectorHandlers) push(w http.ResponseWriter, r *http.Request) {
 // that names its destination is the person's placement, written in the
 // landing's write, so no gate and no model stage reads the item.
 func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw io.Reader) {
-	key := requestKey(r)
+	key := RequestKey(r)
 	var body PushRequest
 	if !decodeFrom(w, raw, &body) {
 		return
@@ -241,7 +241,7 @@ func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw 
 			return
 		}
 	}
-	caller := callerOf(r)
+	caller := CallerOf(r)
 	fingerprint := fingerprintOf(store.KeyedRoutePushes, c.Name, link, body.Destination)
 	var (
 		answer PushAnswer
@@ -327,7 +327,7 @@ func (h connectorHandlers) pushMemo(w http.ResponseWriter, r *http.Request, body
 	if !ok {
 		return
 	}
-	itemKey, err := itemkey.FromMemo(callerOf(r), requestKey(r))
+	itemKey, err := itemkey.FromMemo(CallerOf(r), RequestKey(r))
 	if err != nil {
 		h.internal(w, r, "key the memo", err)
 		return

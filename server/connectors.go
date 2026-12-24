@@ -512,7 +512,7 @@ func finishedTS(c connectors.Connector, cur store.Cursor) *string {
 // run makes a poll connector's task now, or makes a folder connector due now
 // for the scheduler to scan. It is keyed, so a retry makes no second run.
 func (h connectorHandlers) run(w http.ResponseWriter, r *http.Request) {
-	key := requestKey(r)
+	key := RequestKey(r)
 	c, _, ok := h.connector(w, r)
 	if !ok {
 		return
@@ -522,7 +522,7 @@ func (h connectorHandlers) run(w http.ResponseWriter, r *http.Request) {
 			"%s is a %s connector, which runs as its items arrive, so nothing runs it", c.Name, c.Mode)
 		return
 	}
-	caller, fingerprint := callerOf(r), fingerprintOf(store.KeyedRouteRuns, c.Name)
+	caller, fingerprint := CallerOf(r), fingerprintOf(store.KeyedRouteRuns, c.Name)
 	var replay *store.KeyedRequest
 	var answer RunAnswer
 	status := http.StatusCreated
@@ -710,7 +710,7 @@ type keyedLanding struct {
 // answer and stamps the connector delivered. It answers 201 with what landed
 // and returns it, and false where it answered anything else.
 func (h connectorHandlers) landKeyed(w http.ResponseWriter, r *http.Request, k keyedLanding) (PushAnswer, bool) {
-	caller, key := callerOf(r), requestKey(r)
+	caller, key := CallerOf(r), RequestKey(r)
 	prior, found, err := h.cfg.Store.KeyedRequest(r.Context(), caller, key)
 	if err != nil {
 		h.internal(w, r, "read the request's key", err)
@@ -821,9 +821,9 @@ func dropHeaders(w http.ResponseWriter, r *http.Request) (string, string, bool) 
 	return mediaType, name, true
 }
 
-// callerOf names the caller of a keyed request: its client, and the person
+// CallerOf names the caller of a keyed request: its client, and the person
 // where its token names one.
-func callerOf(r *http.Request) string {
+func CallerOf(r *http.Request) string {
 	id, _ := goapiauth.IdentityFrom(r.Context())
 	if id.Subject == "" {
 		return id.ClientID

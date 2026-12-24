@@ -39,6 +39,25 @@ const (
 // on.
 const PsycheDestination = "psyche"
 
+// The content library's lists that a hand-over puts an item on.
+const (
+	ListArticles = "articles"
+	ListPsyche   = "psyche"
+)
+
+// ListOf is the content library's list that an item placed on d goes on, and false where it goes
+// on none. It reads d as the choices name their destinations: articles by its deliverer, and
+// psyche by its name. A dropped or archived item goes on none whatever its destination.
+func ListOf(d connectors.Destination) (string, bool) {
+	switch {
+	case d.Deliverer == ArticlesDeliverer:
+		return ListArticles, true
+	case d.Name == PsycheDestination:
+		return ListPsyche, true
+	}
+	return "", false
+}
+
 // Choice is what one of review's choices does with an item. A placing choice puts it on Side, on the
 // destination whose deliverer is Deliverer, or the one named DestinationName, or the side's default
 // where it names neither, and reads it as Read says, under Lens where a model reads it. Archive and

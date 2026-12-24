@@ -30,6 +30,7 @@ import (
 	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/deliver"
 	"github.com/datapointchris/ingestion/extract"
+	"github.com/datapointchris/ingestion/handover"
 	"github.com/datapointchris/ingestion/kindsrefresh"
 	"github.com/datapointchris/ingestion/lens"
 	"github.com/datapointchris/ingestion/modelport"
@@ -444,7 +445,17 @@ var workerRunCmd = &cobra.Command{
 		"  [lens.fleet.context]\n" +
 		"  reader             " + lens.Slate + ", whose client needs the scope " + strings.Join(lens.SlateScopes, " ") + "\n" +
 		"  api                the reader's address\n" +
-		"  client_id          the service client it reads as",
+		"  client_id          the service client it reads as\n" +
+		"\n" +
+		"It hands each finished item over to the content library that the\n" +
+		"[hand-over] table names, one at a time. The table takes api, client_id,\n" +
+		"token_command and issuer as a [deliver.<name>] table does, and its client's\n" +
+		"secret is in " + handOverSecretEnv + ". Its client needs the scope\n" +
+		handover.Scope + ". With no table, the worker claims no hand-over task.\n" +
+		"\n" +
+		"  [hand-over]\n" +
+		"  api                the content library's address\n" +
+		"  client_id          the service client it hands items over as",
 	Example: "  # a worker, as a service client\n" +
 		"  INGESTION_CLIENT_SECRET=... ingestion worker run \\\n" +
 		"    --config /etc/ingestion/config.toml",
@@ -529,5 +540,23 @@ func runWorker(cmd *cobra.Command, _ []string) error {
 	client := worker.NewClient(d.API.Value, oauth2.NewClient(ctx, source))
 	opened := openSources(ctx, cfg, d.Issuer.Value, client, run.Log)
 	handlers := workerHandlers(client, deliverers, opened, port, scan.Installed(run.Log), contexts, run.Log)
+	if sender := openHandOver(ctx, cfg.HandOver, d.Issuer.Value, client, run.Log); sender != nil {
+		handlers = append(handlers, sender)
+	}
 	return worker.Run(ctx, client, run, handlers...)
+}
+
+// openHandOver is the sender of hand-overs to the content library that table
+// names, and nil where it names none or cannot open, so the worker claims no
+// hand-over task and each waits queued.
+func openHandOver(ctx context.Context, table serviceClient, issuer string, serve *worker.Client, log *slog.Logger) worker.Handler {
+	if table.API == "" {
+		return nil
+	}
+	client, err := serviceHTTPClient(ctx, table, handOverSecretEnv, issuer, []string{handover.Scope})
+	if err != nil {
+		log.Error("[hand-over] cannot open, so the worker claims no "+store.StageHandOver+" task", "error", err)
+		return nil
+	}
+	return handover.NewSender(serve, client, table.API)
 }

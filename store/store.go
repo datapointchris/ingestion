@@ -59,6 +59,9 @@ type Store struct {
 	// phaseMove runs in each write that moves an item's phase, and is nil
 	// where no option set it.
 	phaseMove PhaseMove
+	// settled runs in each write on each item that the write touched, and is
+	// nil where no option set it.
+	settled Settled
 
 	mu sync.Mutex
 	// last is the newest stamp taken, so the next is later.
@@ -712,7 +715,7 @@ func (s *Store) Update(ctx context.Context, fn func(*Tx) error) error {
 		return fmt.Errorf("begin a write: %w", err)
 	}
 	// The stamp is taken once the write lock is held, so it is in commit order.
-	tx := &Tx{tx: sqlTx, at: s.stamp(), phaseMove: s.phaseMove}
+	tx := &Tx{tx: sqlTx, at: s.stamp(), phaseMove: s.phaseMove, settled: s.settled}
 	if _, err := sqlTx.ExecContext(ctx, `INSERT INTO write_stamp (id, stamp) VALUES (1, ?)
 		ON CONFLICT (id) DO UPDATE SET stamp = excluded.stamp`, tx.stamp()); err != nil {
 		_ = sqlTx.Rollback()

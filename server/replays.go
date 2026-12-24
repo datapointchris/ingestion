@@ -118,7 +118,7 @@ type replayHandlers struct {
 }
 
 func (h replayHandlers) replay(w http.ResponseWriter, r *http.Request) {
-	idempotencyKey := requestKey(r)
+	idempotencyKey := RequestKey(r)
 	var body ReplayRequest
 	if !decode(w, r, &body) {
 		return

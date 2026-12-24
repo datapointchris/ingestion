@@ -35,6 +35,24 @@ const stopReportTimeout = 10 * time.Second
 // carries, so a field that the service reads is one that a handler sets.
 type Result = server.TaskResult
 
+// A task whose far end failed tries again retryFirst after its first attempt,
+// doubling each attempt up to retryMost, so a far end that is down for a day
+// is asked about once an hour.
+const (
+	retryFirst = 30 * time.Second
+	retryMost  = time.Hour
+)
+
+// Backoff is how long a task whose far end failed waits after its
+// attempt-th claim.
+func Backoff(attempts int) time.Duration {
+	wait := retryFirst
+	for i := 1; i < attempts && wait < retryMost; i++ {
+		wait *= 2
+	}
+	return min(wait, retryMost)
+}
+
 // Handler runs the tasks of one capability.
 type Handler interface {
 	Capability() string

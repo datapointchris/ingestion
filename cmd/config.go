@@ -101,6 +101,10 @@ type fileConfig struct {
 	// Model names the adapter that carries every model call, its settings,
 	// and what each model stage asks its run for, read by worker run.
 	Model modelConfig `toml:"model"`
+	// HandOver is how a worker reaches the content library that each
+	// finished item is handed over to. With no api, the worker claims no
+	// hand-over task, and each waits queued.
+	HandOver serviceClient `toml:"hand-over"`
 	// Note holds what serve reads for each note's draft: the floor at or
 	// above which a draft becomes the read's note.
 	Note struct {
@@ -148,6 +152,10 @@ type modelConfig struct {
 // modelSecretEnv holds the secret of the service client that [model.queue]
 // names, read from the environment alone, as clientSecretEnv is.
 const modelSecretEnv = "INGESTION_MODEL_QUEUE_CLIENT_SECRET"
+
+// handOverSecretEnv holds the secret of the service client that [hand-over]
+// names, read from the environment alone, as clientSecretEnv is.
+const handOverSecretEnv = "INGESTION_HAND_OVER_CLIENT_SECRET"
 
 // serviceClient is how a worker reaches a destination app: the app's API, and
 // the service client it writes as, by client_id or by the token that

@@ -5,8 +5,9 @@
 # - The ConfigMap named ingestion-config, shared with serve. A worker reads
 #   its api, the service's address in the cluster; its issuer; its client_id,
 #   naming the worker's service client; its [worker] table; a
-#   [deliver.<name>] table for each deliverer that it opens; and a
-#   [source.<name>] table for each source that it polls or deletes from.
+#   [deliver.<name>] table for each deliverer that it opens; a [hand-over]
+#   table naming the content library; and a [source.<name>] table for each
+#   source that it polls or deletes from.
 #   Where a source reads the public web alone, it takes no table.
 # - A Secret named ingestion-worker-client. Its secret key holds that client's
 #   secret.
@@ -28,6 +29,9 @@
 # - A Secret named ingestion-model-queue-client, where [model] adapter is
 #   queue. Its secret key holds the secret of [model.queue]'s client_id.
 #   Without it the worker runs on and claims no model stage's task.
+# - A Secret named ingestion-hand-over, where [hand-over] names a client_id,
+#   holding that client's secret the same way. Without it the worker runs on
+#   and claims no hand-over task.
 # - A NetworkPolicy for each egress: the service, the identity provider, each
 #   outside source and each app that the worker delivers to.
 apiVersion: v1
@@ -101,6 +105,12 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: ingestion-deliver-learning-resources
+                  key: secret
+                  optional: true
+            - name: INGESTION_HAND_OVER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: ingestion-hand-over
                   key: secret
                   optional: true
             - name: INGESTION_SOURCE_YPL_CLIENT_SECRET

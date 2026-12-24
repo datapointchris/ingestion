@@ -54,13 +54,6 @@ type Deleter interface {
 	Delete(ctx context.Context, s Sighting) Outcome
 }
 
-// A failed delete tries again retryFirst after its first attempt, doubling
-// each attempt up to retryMost.
-const (
-	retryFirst = 30 * time.Second
-	retryMost  = time.Hour
-)
-
 // Handler is the worker handler that runs source's delete tasks through d.
 func Handler(source string, d Deleter) worker.Handler { return handler{source: source, deleter: d} }
 
@@ -91,16 +84,7 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 	}
 	wait := o.RetryAfter
 	if wait <= 0 {
-		wait = backoff(task.Attempts)
+		wait = worker.Backoff(task.Attempts)
 	}
 	return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: wait}
-}
-
-// backoff is how long a failed delete waits after its attempt-th claim.
-func backoff(attempts int) time.Duration {
-	wait := retryFirst
-	for i := 1; i < attempts && wait < retryMost; i++ {
-		wait *= 2
-	}
-	return min(wait, retryMost)
 }

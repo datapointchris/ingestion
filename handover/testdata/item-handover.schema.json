@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:content-library:item-handover:v1",
+  "title": "item-handover",
+  "description": "One finished item whole, as ingestion sends it to the content library. A second hand-over of the item takes the place of the first.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "key",
+    "revision",
+    "type",
+    "arrived_at",
+    "outcome",
+    "zone",
+    "scan_cleared"
+  ],
+  "properties": {
+    "key": {
+      "type": "string",
+      "description": "Key is the item's key, and the same as the one in the request's path."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Revision grows with each change of the item. An older revision than the one held is refused, and\nthe same one again is taken."
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "article",
+        "document",
+        "memo",
+        "recording",
+        "reddit-post",
+        "video",
+        "weekly-update"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "url": {
+      "type": "string"
+    },
+    "creator": {
+      "type": "string"
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "PublishedAt is when the item was made at its source."
+    },
+    "arrived_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ArrivedAt is when the item first came in."
+    },
+    "flow": {
+      "type": "string",
+      "description": "Flow is the id of the cause that the item's records share."
+    },
+    "outcome": {
+      "$ref": "#/$defs/Outcome"
+    },
+    "outcome_cause": {
+      "type": "string",
+      "description": "OutcomeCause is why the item has its outcome, as hyphenated words such as low-quality."
+    },
+    "liked": {
+      "type": "boolean",
+      "description": "Liked says whether a person liked the item, and is absent where nobody said."
+    },
+    "zone": {
+      "$ref": "#/$defs/Zone"
+    },
+    "scan_cleared": {
+      "type": "boolean",
+      "description": "ScanCleared says whether an agent may read the text. A scan reads it for instructions aimed at one."
+    },
+    "parse": {
+      "$ref": "#/$defs/HandedParse",
+      "description": "Parse is the item's text, and absent where none was read out of it."
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "type": "array",
+      "description": "Findings is each thing that the scan found in the whole text, past a cut too."
+    },
+    "original": {
+      "$ref": "#/$defs/Original",
+      "description": "Original is the file that the item came from, and absent where it has none."
+    },
+    "annotations": {
+      "items": {
+        "$ref": "#/$defs/HandedAnnotation"
+      },
+      "type": "array",
+      "description": "Annotations is each thing that a model wrote about the item, one for each kind and prompt version."
+    },
+    "note": {
+      "type": "string",
+      "description": "Note is what the person wrote as they sent the item in."
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "lists": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "description": "Lists is each list that the item goes on, such as articles."
+    }
+  },
+  "x-max-bytes": 33554432,
+  "$defs": {
+    "Finding": {
+      "properties": {
+        "rule": {
+          "type": "string",
+          "description": "Rule is the id of the scan's rule."
+        },
+        "severity": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "integer",
+          "description": "Unit is the number of the unit that the match starts in, and absent for one that starts in none."
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Offset is where the match starts, in bytes from the start of its unit, or of the text."
+        },
+        "length": {
+          "type": "integer",
+          "description": "Length is the match's, in bytes. Span may hold only its start."
+        },
+        "span": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "rule",
+        "severity",
+        "offset",
+        "length"
+      ],
+      "description": "Finding is one thing that the scan found in a text."
+    },
+    "HandedAnnotation": {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Kind is what it is, such as critique. A person's note goes in note."
+        },
+        "prompt_version": {
+          "type": "string",
+          "description": "PromptVersion is the version of the prompt that the model answered."
+        },
+        "model": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string",
+          "description": "Body is the answer as markdown."
+        },
+        "answer": {
+          "type": "object",
+          "description": "Answer is the answer as the model gave it, where that is an object."
+        },
+        "made_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "kind",
+        "prompt_version",
+        "body",
+        "made_at"
+      ],
+      "description": "HandedAnnotation is what a model wrote about an item."
+    },
+    "HandedParse": {
+      "properties": {
+        "extractor": {
+          "type": "string"
+        },
+        "extractor_version": {
+          "type": "string"
+        },
+        "units": {
+          "items": {
+            "$ref": "#/$defs/Unit"
+          },
+          "type": "array",
+          "description": "Units is each part of the text, such as a page or a comment, in order."
+        },
+        "is_cut": {
+          "type": "boolean",
+          "description": "IsCut says that the text is the start of a longer one. Units then holds the parts that start in it."
+        },
+        "text": {
+          "type": "string",
+          "description": "Text is the whole text, or its start where that is cut. The library keeps a NUL as a space.",
+          "x-max-bytes": 16777216
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "extractor",
+        "extractor_version",
+        "units",
+        "is_cut",
+        "text"
+      ],
+      "description": "HandedParse is a parse with its text."
+    },
+    "Original": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "media_type": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "description": "SizeBytes is the file's size. The limit on it holds for a file with no home.",
+          "x-max-bytes": 268435456
+        },
+        "home": {
+          "$ref": "#/$defs/OriginalHome",
+          "description": "Home is where the file lives, for one in a synced folder. The library keeps the bytes of every\nother one, and has to hold them before it takes the item."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "sha256",
+        "media_type",
+        "size_bytes"
+      ],
+      "description": "Original is the file that an item came from."
+    },
+    "OriginalHome": {
+      "properties": {
+        "root": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "root",
+        "path"
+      ],
+      "description": "OriginalHome is a file's place in a synced folder."
+    },
+    "Outcome": {
+      "type": "string",
+      "enum": [
+        "placed",
+        "archived",
+        "dropped"
+      ],
+      "description": "Where ingestion's decisions left a finished item: placed where a person finds it, archived, or dropped. ingestion's undecided and split are never handed over. An undecided item is not finished, and each topic of a split memo is handed over as an item of its own."
+    },
+    "Unit": {
+      "properties": {
+        "n": {
+          "type": "integer",
+          "description": "N is the part's number, from 1."
+        },
+        "label": {
+          "type": "string",
+          "description": "Label is the part's own heading, such as a chapter's title."
+        },
+        "start": {
+          "type": "integer",
+          "description": "Start is where the part starts, in bytes from the start of the text as UTF-8."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "n",
+        "start"
+      ],
+      "description": "Unit is one part of a text."
+    },
+    "Zone": {
+      "type": "string",
+      "enum": [
+        "outside",
+        "owner"
+      ],
+      "description": "Whose words an item holds: outside for an outsider's, and owner for the person's own."
+    }
+  }
+}

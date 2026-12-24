@@ -30,6 +30,7 @@ import (
 	"github.com/datapointchris/ingestion/deliver"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/gatetrust"
+	"github.com/datapointchris/ingestion/handover"
 	"github.com/datapointchris/ingestion/kindsrefresh"
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/metricsrefresh"
@@ -246,7 +247,8 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	version := buildVersion()
 
-	st, err := store.Open(ctx, filepath.Join(stateDir(cfg), "ingestion.db"), store.WithPhaseMove(critique.AfterPhaseMove))
+	st, err := store.Open(ctx, filepath.Join(stateDir(cfg), "ingestion.db"), store.WithPhaseMove(critique.AfterPhaseMove),
+		store.WithSettled(handover.Reconcile))
 	if err != nil {
 		return err
 	}
@@ -298,7 +300,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 		}),
 		server.ReplayRoutes(st, replayableStages(st, extractors), log),
 		server.ReviewRoutes(st, comments.StateOf, critique.StateOf, watchDefault, log), server.TrustRoutes(st, log), server.RoutingRuleRoutes(st, log), accuracy.Routes(st, noteFloor, log),
-		promptproposal.Routes(st, log), comments.Routes(st, log), critique.Routes(st, log))
+		promptproposal.Routes(st, log), comments.Routes(st, log), critique.Routes(st, log), handover.Routes(st, log))
 	srv := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 
 	var wg sync.WaitGroup

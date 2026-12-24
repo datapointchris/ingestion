@@ -116,6 +116,10 @@ var (
 		Pattern: "GET /api/v1/tasks/{id}/parse", Scope: ScopeTasksClaim, Repeat: RepeatRead,
 		Types: typesOf[TaskParseAnswer]("showTaskParse", "The newest done parse of the item whose task the caller leases").reading(reflect.TypeFor[TaskParseQuery]()),
 	}
+	RouteTaskHandOver = Route{
+		Pattern: "GET /api/v1/tasks/{id}/hand-over", Scope: ScopeTasksClaim, Repeat: RepeatRead,
+		Untyped: "it answers the content library's item hand-over, which that library's own schema describes",
+	}
 	RouteTaskRetries = Route{
 		Pattern: "POST /api/v1/tasks/{id}/retries", Scope: "", Repeat: RepeatByContent,
 		Types: typesOf[TaskRetryAnswer]("retryTask", "Queue a failed task again"),
@@ -158,6 +162,10 @@ var (
 		Pattern: "POST /api/v1/replays", Scope: ScopeItemsReplay, Repeat: RepeatKeyed,
 		Types: typesOf[ReplayAnswer]("replayStage", "Run a stage again over the items a replay selects, or estimate a model stage's replay").
 			taking(reflect.TypeFor[ReplayRequest]()).answering(http.StatusCreated),
+	}
+	RouteHandOvers = Route{
+		Pattern: "POST /api/v1/hand-overs", Scope: ScopeItemsReplay, Repeat: RepeatKeyed,
+		Untyped: "package handover owns its request and answer",
 	}
 	RouteDeclarations = Route{
 		Pattern: "PUT /api/v1/declarations", Scope: ScopeDeclarationsApply, Repeat: RepeatByContent,
@@ -249,8 +257,8 @@ var (
 // routeTable is every row of the route table. Router.Handle serves only a row it holds, so
 // openapi.json, which a test writes from it, names every route that serve answers.
 var routeTable = []Route{
-	RouteVersion, RouteTaskClaims, RouteTaskHeartbeats, RouteTaskReports, RouteTaskParse, RouteTaskRetries, RouteTasks,
-	RouteBlob, RouteBlobWrite, RouteBlobsUnpaired, RouteItems, RouteItemsPush, RouteItem, RouteItemParse, RouteReplays,
+	RouteVersion, RouteTaskClaims, RouteTaskHeartbeats, RouteTaskReports, RouteTaskParse, RouteTaskHandOver, RouteTaskRetries, RouteTasks,
+	RouteBlob, RouteBlobWrite, RouteBlobsUnpaired, RouteItems, RouteItemsPush, RouteItem, RouteItemParse, RouteReplays, RouteHandOvers,
 	RouteDeclarations, RouteConnectors, RouteConnector, RouteConnectorRuns, RouteConnectorHold, RouteConnectorRelease,
 	RouteConnectorDrops, RouteReview, RouteReviewPlace, RouteReviewArchive, RouteReviewDrop, RouteGateAgreement,
 	RouteItemMarks, RouteItemComments, RouteItemCritique, RouteGateTrust, RouteGateTrustPromote, RouteGateProposals, RouteRoutingRules,
@@ -259,7 +267,7 @@ var routeTable = []Route{
 
 // Handle serves route with h. A service reaches it only while its token
 // carries the route's scope or its narrow one. A keyed route refuses a request with no
-// Idempotency-Key before h runs, and h reads the key with requestKey. h reads
+// Idempotency-Key before h runs, and h reads the key with RequestKey. h reads
 // its query and body through readQuery and decode, which hold it to the types
 // that its row names.
 func (r *Router) Handle(route Route, h http.HandlerFunc) {
@@ -313,8 +321,8 @@ func keyed(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// requestKey is the Idempotency-Key that a keyed route's request carries.
-func requestKey(r *http.Request) string {
+// RequestKey is the Idempotency-Key that a keyed route's request carries.
+func RequestKey(r *http.Request) string {
 	key, _ := r.Context().Value(requestKeyContext{}).(string)
 	return key
 }

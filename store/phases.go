@@ -86,7 +86,7 @@ func (s *Store) settleTouched(ctx context.Context, tx *Tx) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	_, err = tx.settlePhases(ctx, keys)
+	_, err = tx.settlePhases(ctx, keys, true)
 	return err
 }
 
@@ -104,8 +104,9 @@ func WithPhaseMove(move PhaseMove) Option {
 // settlePhases writes the phase that Phase decides on each item under keys
 // whose row holds another, and answers how many it moved. The write stamps
 // the row, so the outbox ships the item again with its new phase. It runs the
-// store's PhaseMove on each item it moves.
-func (t *Tx) settlePhases(ctx context.Context, keys []string) (int, error) {
+// store's PhaseMove on each item it moves, and where touched says that the
+// write's own rows named keys, its Settled on each item.
+func (t *Tx) settlePhases(ctx context.Context, keys []string, touched bool) (int, error) {
 	moved := 0
 	for start := 0; start < len(keys); start += phaseBatch {
 		batch := keys[start:min(start+phaseBatch, len(keys))]
@@ -123,19 +124,25 @@ func (t *Tx) settlePhases(ctx context.Context, keys []string) (int, error) {
 		}
 		for _, r := range records {
 			phase := r.Phase()
-			if r.Item.Phase != nil && *r.Item.Phase == phase {
-				continue
+			moves := r.Item.Phase == nil || *r.Item.Phase != phase
+			if moves {
+				if _, err := t.tx.ExecContext(ctx, `UPDATE items SET phase = ?, updated_ts = ? WHERE key = ?`,
+					phase, t.stamp(), r.Item.Key); err != nil {
+					return moved, fmt.Errorf("keep %s's phase: %w", r.Item.Key, err)
+				}
+				if t.phaseMove != nil {
+					if err := t.phaseMove(ctx, t, r, r.Item.Phase); err != nil {
+						return moved, fmt.Errorf("act on %s's move to %s: %w", r.Item.Key, phase, err)
+					}
+				}
+				moved++
 			}
-			if _, err := t.tx.ExecContext(ctx, `UPDATE items SET phase = ?, updated_ts = ? WHERE key = ?`,
-				phase, t.stamp(), r.Item.Key); err != nil {
-				return moved, fmt.Errorf("keep %s's phase: %w", r.Item.Key, err)
-			}
-			if t.phaseMove != nil {
-				if err := t.phaseMove(ctx, t, r, r.Item.Phase); err != nil {
-					return moved, fmt.Errorf("act on %s's move to %s: %w", r.Item.Key, phase, err)
+			if touched && t.settled != nil {
+				r.Item.Phase = &phase
+				if err := t.settled(ctx, t, r, moves); err != nil {
+					return moved, fmt.Errorf("act on the write that touched %s: %w", r.Item.Key, err)
 				}
 			}
-			moved++
 		}
 	}
 	return moved, nil
@@ -168,7 +175,7 @@ func (s *Store) SettlePhases(ctx context.Context) (items, moved int, err error) 
 			if err := rows.Err(); err != nil {
 				return err
 			}
-			n, err = tx.settlePhases(ctx, keys)
+			n, err = tx.settlePhases(ctx, keys, false)
 			return err
 		})
 		if err != nil {

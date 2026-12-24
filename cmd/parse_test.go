@@ -29,6 +29,7 @@ import (
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/critique"
 	"github.com/datapointchris/ingestion/extract"
+	"github.com/datapointchris/ingestion/handover"
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/promptproposal"
 	"github.com/datapointchris/ingestion/publicweb"
@@ -79,7 +80,8 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 	dir := t.TempDir()
 	ahead := &atomic.Int64{}
 	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"),
-		store.WithClock(func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }), store.WithPhaseMove(critique.AfterPhaseMove))
+		store.WithClock(func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }), store.WithPhaseMove(critique.AfterPhaseMove),
+		store.WithSettled(handover.Reconcile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +112,7 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 			AfterApply: route.AfterApply(log), Links: extractors, Log: log,
 		}),
 		server.ReplayRoutes(st, replayableStages(st, extractors), log), accuracy.Routes(st, route.DefaultNoteFloor, log), promptproposal.Routes(st, log),
-		comments.Routes(st, log), critique.Routes(st, log))))
+		comments.Routes(st, log), critique.Routes(st, log), handover.Routes(st, log))))
 	t.Cleanup(api.Close)
 	person := provider.Person(t, "ingestion-cli-test", "person")
 	tokenFile, config := filepath.Join(dir, "token.json"), filepath.Join(dir, "config.toml")

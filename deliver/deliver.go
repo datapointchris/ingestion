@@ -204,16 +204,8 @@ func (h descriptionHandler) Run(ctx context.Context, task worker.Task) worker.Re
 	case o.RetryAfter > 0:
 		return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: o.RetryAfter, Wait: true}
 	}
-	return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: backoff(task.Attempts)}
+	return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: worker.Backoff(task.Attempts)}
 }
-
-// A pending delivery's task tries again retryFirst after its first attempt,
-// doubling each attempt up to retryMost, so a destination that is down for a
-// day is asked about once an hour.
-const (
-	retryFirst = 30 * time.Second
-	retryMost  = time.Hour
-)
 
 // Handler is the worker handler that runs the deliver tasks of the deliverer
 // registered as name through d.
@@ -247,14 +239,5 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 	case o.RetryAfter > 0:
 		return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: o.RetryAfter, Wait: true, Delivery: delivery}
 	}
-	return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: backoff(task.Attempts), Delivery: delivery}
-}
-
-// backoff is how long a pending delivery waits after its attempt-th claim.
-func backoff(attempts int) time.Duration {
-	wait := retryFirst
-	for i := 1; i < attempts && wait < retryMost; i++ {
-		wait *= 2
-	}
-	return min(wait, retryMost)
+	return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: worker.Backoff(task.Attempts), Delivery: delivery}
 }

@@ -1,0 +1,377 @@
+// Package handover is the hand-over stage: it sends each finished item whole
+// to the content library, a dropped or archived one too, and sends it again
+// at its next revision whenever what it sends changes. An item is finished
+// once its outcome is placed, archived or dropped. A book's chapter is never
+// sent, because its book's text goes whole.
+//
+// Its hook runs in each write that touches an item, so a new placement, note,
+// parse or critique queues the item again. serve builds each body from one
+// read of the store, streaming the reading parse's units, and the worker
+// sends it: the item's original first, then the item. The stage sits on no
+// item's line, so no placement withdraws it.
+package handover
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/datapointchris/ingestion/connectors"
+	"github.com/datapointchris/ingestion/critique"
+	"github.com/datapointchris/ingestion/itemkey"
+	"github.com/datapointchris/ingestion/landing"
+	"github.com/datapointchris/ingestion/redditexport"
+	"github.com/datapointchris/ingestion/route"
+	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/ypl"
+)
+
+// The content library's limits on what one hand-over carries, as its
+// item-handover schema declares them.
+const (
+	// MaxTextBytes is the most bytes of a parse's text that a hand-over
+	// carries. A longer text is cut on a character's boundary, and the body
+	// says it was cut.
+	MaxTextBytes = 16 << 20
+	// MaxOriginalBytes is the largest original that the library keeps bytes
+	// of. A larger one with no home is left out of the body.
+	MaxOriginalBytes = 256 << 20
+	// MaxBodyBytes is the largest body that the library reads.
+	MaxBodyBytes = 32 << 20
+)
+
+// Head is a hand-over's body less its parse: what the content library's
+// item-handover schema holds of the item, its outcome, its scan and its
+// original.
+type Head struct {
+	Key          string       `json:"key"`
+	Revision     int          `json:"revision"`
+	Type         string       `json:"type"`
+	Title        *string      `json:"title,omitempty"`
+	URL          *string      `json:"url,omitempty"`
+	Creator      *string      `json:"creator,omitempty"`
+	PublishedAt  *string      `json:"published_at,omitempty"`
+	ArrivedAt    string       `json:"arrived_at"`
+	Flow         string       `json:"flow,omitempty"`
+	Outcome      string       `json:"outcome"`
+	OutcomeCause string       `json:"outcome_cause,omitempty"`
+	Liked        *bool        `json:"liked,omitempty"`
+	Zone         store.Zone   `json:"zone"`
+	ScanCleared  bool         `json:"scan_cleared"`
+	Findings     []Finding    `json:"findings,omitempty"`
+	Original     *Original    `json:"original,omitempty"`
+	Annotations  []Annotation `json:"annotations,omitempty"`
+	Note         *string      `json:"note,omitempty"`
+	Tags         []string     `json:"tags,omitempty"`
+	Lists        []string     `json:"lists,omitempty"`
+}
+
+// Finding is one of the reading parse's scan findings, with the span that
+// the scan kept for it.
+type Finding struct {
+	Rule     string `json:"rule"`
+	Severity string `json:"severity"`
+	Unit     *int   `json:"unit,omitempty"`
+	Offset   int    `json:"offset"`
+	Length   int    `json:"length"`
+	Span     string `json:"span,omitempty"`
+}
+
+// Original is the file that the item came from. Home is where it lives in a
+// synced folder, and the library holds the bytes of every other one before it
+// takes the item.
+type Original struct {
+	SHA256    string `json:"sha256"`
+	MediaType string `json:"media_type"`
+	SizeBytes int64  `json:"size_bytes"`
+	Home      *Home  `json:"home,omitempty"`
+}
+
+// Home is a file's place under one of serve's homes.
+type Home struct {
+	Root string `json:"root"`
+	Path string `json:"path"`
+}
+
+// Annotation is one critique of the item, by the version of the prompt that
+// it answered.
+type Annotation struct {
+	Kind          string          `json:"kind"`
+	PromptVersion string          `json:"prompt_version"`
+	Model         string          `json:"model,omitempty"`
+	Body          string          `json:"body"`
+	Answer        json.RawMessage `json:"answer,omitempty"`
+	MadeAt        string          `json:"made_at"`
+}
+
+// ParseHead is a hand-over's parse less its text and units.
+type ParseHead struct {
+	Extractor        string `json:"extractor"`
+	ExtractorVersion string `json:"extractor_version"`
+}
+
+// AnnotationCritique is the kind of annotation that a critique hands over as.
+const AnnotationCritique = "critique"
+
+// The content library's item types.
+const (
+	TypeArticle      = "article"
+	TypeDocument     = "document"
+	TypeMemo         = "memo"
+	TypeRecording    = "recording"
+	TypeRedditPost   = "reddit-post"
+	TypeVideo        = "video"
+	TypeWeeklyUpdate = "weekly-update"
+)
+
+// Finished says whether r's item is due a hand-over: its outcome is placed,
+// archived or dropped, and it is no book's chapter.
+func Finished(r store.ItemRecords) bool {
+	if r.Item.PlacedThroughParent() {
+		return false
+	}
+	switch outcome, _ := r.Outcome(); outcome {
+	case store.OutcomePlaced, store.OutcomeArchived, store.OutcomeDropped:
+		return true
+	}
+	return false
+}
+
+// typeOf is the content library's type of item.
+func typeOf(item store.Item) string {
+	switch {
+	case strings.HasPrefix(item.Key, itemkey.Week+"/"):
+		return TypeWeeklyUpdate
+	case item.MediaType == ypl.MediaTypeVideo:
+		return TypeVideo
+	case item.MediaType == redditexport.MediaTypeSave:
+		return TypeRedditPost
+	case item.MediaType == store.MediaTypeMemoTopic:
+		return TypeMemo
+	case slices.Contains(store.MemoMediaTypes, item.MediaType):
+		return TypeRecording
+	case item.MediaType == "text/html":
+		return TypeArticle
+	}
+	return TypeDocument
+}
+
+// PlacedOn is the destination in the set in force that a side decision places
+// its item on: the one it names, else its side's default. It answers false
+// where the set declares neither.
+type PlacedOn func(side store.Decision) (connectors.Destination, bool)
+
+// HeadOf is r's head at revision 0, with the reading parse that its body
+// carries, and nil where r holds no done parse. placedOn names the
+// destination of the decision that placed it.
+func HeadOf(r store.ItemRecords, placedOn PlacedOn) (Head, *store.Output) {
+	outcome, decided := r.Outcome()
+	h := Head{
+		Key: r.Item.Key, Type: typeOf(r.Item), Title: r.Item.Title, URL: r.Item.URL,
+		Creator: landing.ReadRoles(r.Sightings).Channel, PublishedAt: r.Item.SourceTS, ArrivedAt: r.Item.CreatedTS,
+		Flow: r.Item.FlowID, Outcome: outcome, Liked: likedOf(r, outcome, decided), Zone: r.Item.Zone,
+		ScanCleared: store.ScanCleared(r.Item, r.Outputs), Original: originalOf(r), Annotations: critiquesOf(r.Outputs),
+		Note: noteOf(r.Decisions), Tags: tagsOf(r.Sightings), Lists: listsOf(outcome, decided, placedOn),
+	}
+	if decided != nil {
+		h.OutcomeCause = causeWords(decided.Cause)
+	}
+	parse := store.ReadingParse(r.Outputs)
+	if parse != nil {
+		h.Findings = findingsOf(store.ReadingScan(r.Outputs))
+	}
+	return h, parse
+}
+
+// Digest names what a hand-over of r sends: its head and the parse whose text
+// it carries. Two reads that digest alike send the same body.
+func Digest(r store.ItemRecords, placedOn PlacedOn) (string, error) {
+	h, parse := HeadOf(r, placedOn)
+	var ref struct {
+		Head  Head    `json:"head"`
+		Parse *string `json:"parse"`
+	}
+	ref.Head = h
+	if parse != nil {
+		named := parse.Producer + "@" + parse.ProducerVersion + "@" + parse.UpdatedTS
+		ref.Parse = &named
+	}
+	raw, err := json.Marshal(ref)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// likedOf is whether the person liked the item: the band of their newest
+// rating where it is low or kept, else true where their archive named what
+// they liked, and nil otherwise.
+func likedOf(r store.ItemRecords, outcome string, decided *store.Decision) *bool {
+	yes, no := true, false
+	if rating, ok := r.NewestRating(); ok {
+		switch route.BandOf(rating.Score) {
+		case route.BandKept:
+			return &yes
+		case route.BandLow:
+			return &no
+		}
+	}
+	if outcome == store.OutcomeArchived && decided != nil && slices.Contains(route.Likes, decided.Cause) {
+		return &yes
+	}
+	return nil
+}
+
+var notCauseWord = regexp.MustCompile(`[^a-z0-9]+`)
+
+// causeWords is cause as the library spells one, lower-case words joined by
+// hyphens, such as rule-keep-golang for rule:keep-golang.
+func causeWords(cause string) string {
+	return strings.Trim(notCauseWord.ReplaceAllString(strings.ToLower(cause), "-"), "-")
+}
+
+// originalOf is the item's file, with its first live home, and nil where the
+// item holds no bytes, or holds more than the library keeps and no home.
+func originalOf(r store.ItemRecords) *Original {
+	if r.Blob == nil {
+		return nil
+	}
+	o := &Original{SHA256: r.Blob.SHA256, MediaType: r.Blob.MediaType, SizeBytes: r.Blob.SizeBytes}
+	if o.MediaType == "" {
+		o.MediaType = "application/octet-stream"
+	}
+	for _, home := range r.Homes {
+		if home.GoneTS == nil && home.BlobSHA256 == r.Blob.SHA256 {
+			o.Home = &Home{Root: home.Root, Path: home.Path}
+			break
+		}
+	}
+	if o.Home == nil && o.SizeBytes > MaxOriginalBytes {
+		return nil
+	}
+	return o
+}
+
+// findingsOf is each finding of scan, with the span it kept, and nil where
+// no scan read the reading parse.
+func findingsOf(scan *store.Output) []Finding {
+	if scan == nil {
+		return nil
+	}
+	findings := make([]Finding, len(scan.Findings))
+	for i, f := range scan.Findings {
+		findings[i] = Finding{Rule: f.Rule, Severity: f.Severity, Unit: f.Unit, Offset: f.Offset, Length: f.Length}
+		if i < len(scan.Spans) {
+			findings[i].Span = scan.Spans[i].Span
+		}
+	}
+	return findings
+}
+
+// critiquesOf is each done critique, the newest of each prompt version, in
+// the order they were made.
+func critiquesOf(outputs []store.Output) []Annotation {
+	newest := map[string]store.Output{}
+	for _, o := range outputs {
+		if o.Stage != store.StageCritique || o.State != store.OutputDone || len(o.Answer) == 0 {
+			continue
+		}
+		if held, ok := newest[o.ProducerVersion]; !ok || o.UpdatedTS > held.UpdatedTS {
+			newest[o.ProducerVersion] = o
+		}
+	}
+	critiques := make([]store.Output, 0, len(newest))
+	for _, o := range newest {
+		critiques = append(critiques, o)
+	}
+	slices.SortFunc(critiques, func(a, b store.Output) int { return strings.Compare(a.UpdatedTS, b.UpdatedTS) })
+	var annotations []Annotation
+	for _, o := range critiques {
+		answer, err := critique.DecodeAnswer(o.Answer)
+		if err != nil {
+			continue
+		}
+		a := Annotation{Kind: AnnotationCritique, PromptVersion: o.ProducerVersion, Body: critiqueBody(answer), MadeAt: o.UpdatedTS}
+		if model := o.AnsweredModel; model != nil {
+			a.Model = *model
+		} else if o.Model != nil {
+			a.Model = *o.Model
+		}
+		if strings.HasPrefix(strings.TrimSpace(string(o.Answer)), "{") {
+			a.Answer = o.Answer
+		}
+		annotations = append(annotations, a)
+	}
+	return annotations
+}
+
+// critiqueBody is a critique's answer as markdown: its recommendation and
+// score, its reason, each section under its heading, and its tags.
+func critiqueBody(a critique.Answer) string {
+	var b strings.Builder
+	b.WriteString("**Recommendation:** " + a.Recommendation + " · **Score:** " + strconv.Itoa(a.Score) + "\n\n")
+	if a.Reason != "" {
+		b.WriteString(a.Reason + "\n\n")
+	}
+	for _, s := range a.Sections {
+		b.WriteString("## " + s.Heading + "\n\n" + s.Text + "\n\n")
+	}
+	if len(a.Tags) > 0 {
+		b.WriteString("**Tags:** " + strings.Join(a.Tags, ", ") + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// noteOf is the newest note that a person wrote on a decision, and nil where
+// none did.
+func noteOf(decisions []store.Decision) *string {
+	var newest *store.Decision
+	for i := range decisions {
+		d := &decisions[i]
+		if !d.ByPerson() || d.Note == nil || strings.TrimSpace(*d.Note) == "" {
+			continue
+		}
+		if newest == nil || d.DecidedTS > newest.DecidedTS || (d.DecidedTS == newest.DecidedTS && d.Sequence > newest.Sequence) {
+			newest = d
+		}
+	}
+	if newest == nil {
+		return nil
+	}
+	return newest.Note
+}
+
+// tagsOf is every tag that a sighting carries, once each, in order.
+func tagsOf(sightings []store.Sighting) []string {
+	var tags []string
+	for _, s := range sightings {
+		for _, tag := range s.Tags {
+			if tag = strings.TrimSpace(tag); tag != "" && !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
+		}
+	}
+	slices.Sort(tags)
+	return tags
+}
+
+// listsOf is the list that a placed item goes on, by the destination that its
+// placement places it on, and none for any other outcome.
+func listsOf(outcome string, decided *store.Decision, placedOn PlacedOn) []string {
+	if outcome != store.OutcomePlaced || decided == nil || placedOn == nil {
+		return nil
+	}
+	destination, ok := placedOn(*decided)
+	if !ok {
+		return nil
+	}
+	if list, ok := route.ListOf(destination); ok {
+		return []string{list}
+	}
+	return nil
+}

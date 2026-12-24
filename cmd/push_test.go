@@ -344,7 +344,7 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 	if want := []string{"side personal push psyche person:", "read as-is push - person:"}; !slices.Equal(decisions, want) || rows.Err() != nil {
 		t.Errorf("the pushed video holds decisions %q, want the person's %q alone", decisions, want)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage NOT IN ('parse', 'scan')`, key) +
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage NOT IN ('parse', 'scan', 'hand-over')`, key) +
 		p.count(t, `SELECT count(*) FROM deliveries WHERE item_key = ?`, key); n != 0 {
 		t.Errorf("the pushed video holds %d tasks past its scan or deliveries, want none", n)
 	}
