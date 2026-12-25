@@ -2,16 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/datapointchris/ingestion/schemas/push-outcome.schema.json",
   "title": "Where a push left its item",
-  "description": "What `ingestion push --json` prints to stdout as one line, ahead of psyche's answer. It prints it once a read of the item names the item's stage, so a wait that ends with no scanned parse prints it too, beside the exit code. A push whose reads of the item the service never answered prints none. A change to its shape bumps schema_version.",
+  "description": "What `ingestion push --json` prints to stdout as one line, ahead of psyche's answer. It prints it once a read of the item names the item's stage, so a wait that ends before the hand-over is done prints it too, beside the exit code. A push whose reads of the item the service never answered prints none. A change to its shape bumps schema_version.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "key", "created", "connector", "stage", "state"],
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"const": 2},
     "key": {"description": "The item's key, which the service resolved a pushed URL to.", "type": "string"},
     "created": {"description": "True where this push landed the item, and false where the service already held it.", "type": "boolean"},
     "connector": {"description": "The push connector that the push sent the link through, and null where the service already held the item under the key or URL given, so the push sent no link.", "type": ["string", "null"]},
-    "stage": {"description": "The stage that the wait for a scanned parse ended at: parse until a parse is done, and scan after.", "enum": ["parse", "scan"]},
-    "state": {"description": "The stage's state when the wait ended, as the item's progress reads it. done: the scan read the parse, and psyche runs. running: a task of the stage is queued or leased, so the wait ran out first. failed: no task of the stage is left to run, and none of its outputs is done. never-queued: nothing queued the stage.", "enum": ["running", "done", "failed", "never-queued"]}
+    "stage": {"description": "The stage that the wait for the content library to hold the item ended at: parse until a parse is done, scan until a scan of it is done, and hand-over after.", "enum": ["parse", "scan", "hand-over"]},
+    "state": {"description": "The stage's state when the wait ended, as the item's progress reads it. done: the stage ended done, and at the hand-over the content library holds the item, so psyche runs. running: a task of the stage is queued or leased, so the wait ran out first. failed: no task of the stage is left to run, and it ended in no done output or task. never-queued: nothing queued the stage.", "enum": ["running", "done", "failed", "never-queued"]}
   }
 }

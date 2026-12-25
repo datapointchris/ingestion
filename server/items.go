@@ -133,7 +133,7 @@ type ItemAnswer struct {
 	// Waiting says why the item waits at a model stage, and is null where it
 	// waits at none.
 	Waiting *WaitingView `json:"waiting"`
-	// Progress is the parse's and the scan's progress, as
+	// Progress is the parse's, the scan's and the hand-over's progress, as
 	// store.ItemRecords.Progress reads it from their tasks and outputs.
 	Progress []store.StageProgress `json:"progress"`
 	// ScanCleared says whether every reader of the item's text may read it, as

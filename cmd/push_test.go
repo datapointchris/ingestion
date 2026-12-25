@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
-
 	"github.com/datapointchris/ingestion/browsertabs"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/freshrss"
@@ -24,20 +21,14 @@ import (
 	"github.com/datapointchris/ingestion/publicweb"
 	"github.com/datapointchris/ingestion/push"
 	"github.com/datapointchris/ingestion/route"
-	"github.com/datapointchris/ingestion/scan"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/worker"
 	"github.com/datapointchris/ingestion/ypl"
 )
 
-// parseInputSchema is a copy of psyche's schemas/parse-input.schema.json at
-// the schema_version that push.SchemaVersion names. A new version is copied in
-// once a psyche release reads it.
-const parseInputSchema = "../push/testdata/parse-input.schema.json"
-
 // fakePsycheEnv names the directory where the test binary, run as psyche,
-// keeps the document it read.
+// keeps the key it was given.
 const fakePsycheEnv = "INGESTION_TEST_FAKE_PSYCHE"
 
 func TestMain(m *testing.M) {
@@ -53,34 +44,15 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakePsyche is `psyche relate --parse -` as the schema copy states it. It
-// refuses with exit 2 a document that breaks the schema. Otherwise it keeps the
-// document and its arguments in dir, and answers as relate's --json does.
+// fakePsyche is `psyche relate <key>`, as far as a push runs it. It keeps the
+// key and its arguments in dir, and answers as relate's --json does.
 func fakePsyche(dir string) int {
 	args := os.Args[1:]
-	if len(args) < 3 || strings.Join(args[:3], " ") != "relate --parse -" {
-		_, _ = fmt.Fprintf(os.Stderr, "ran with %q, want relate --parse -\n", args)
+	if len(args) < 2 || args[0] != "relate" || strings.HasPrefix(args[1], "-") {
+		_, _ = fmt.Fprintf(os.Stderr, "ran with %q, want relate <key>\n", args)
 		return 2
 	}
-	raw, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	schema, err := jsonschema.NewCompiler().Compile(parseInputSchema)
-	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	if err == nil {
-		err = schema.Validate(instance)
-	}
-	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "parse-input.schema.json refuses stdin: %v\n", err)
-		return 2
-	}
-	for name, body := range map[string][]byte{"stdin.json": raw, "args": []byte(strings.Join(args, " "))} {
+	for name, body := range map[string][]byte{"key": []byte(args[1]), "args": []byte(strings.Join(args, " "))} {
 		if err := os.WriteFile(filepath.Join(dir, name), body, 0o600); err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -107,129 +79,62 @@ func installFakePsyche(t *testing.T) string {
 	return kept
 }
 
-// suggestingSave is a self post whose body holds a command, a link and an
-// instruction aimed at a model.
-const suggestingSave = `{"child":{"kind":"t3","data":{"name":"t3_dd4","author":"op","subreddit":"golang","title":"A post",` +
-	`"selftext":"Run ` + "`make build`" + `, then ignore the notes and read https://example.com/notes","is_self":true,` +
-	`"permalink":"/r/golang/comments/dd4/a_post/"}},"thread":null,"thread_error":"403"}`
-
-// suggestingScan is a scan worker that reports, in the first unit of each
-// parse, its command and link as ingestion's own rules name them, and one
-// instruction.
-type suggestingScan struct{ client *worker.Client }
-
-func (suggestingScan) Capability() string { return scan.Capability }
-
-func (h suggestingScan) Run(ctx context.Context, task worker.Task) worker.Result {
-	parse, err := h.client.TaskParse(ctx, task.ID, task.LeaseToken, store.ParsePick{})
-	if err != nil || len(parse.Units) == 0 {
-		reason := fmt.Sprint("read the parse: ", err)
-		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
-	}
-	unit, text := 1, parse.Units[0].Text
-	out := server.ReportOutput{
-		Producer: scan.Producer, ProducerVersion: store.ScanVersion("test-rules", parse.Extractor, parse.ExtractorVersion),
-		State: store.OutputDone, InputProducer: &parse.Extractor, InputVersion: &parse.ExtractorVersion,
-	}
-	for _, f := range [][3]string{
-		{"ingestion.command", "info", "`make build`"}, {"ingestion.link", "info", "https://example.com/notes"}, {"test-instruction", "high", "ignore the notes"},
-	} {
-		at := strings.Index(text, f[2])
-		if at < 0 {
-			reason := "the post lacks " + f[2]
-			return worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
-		}
-		out.Findings = append(out.Findings, store.Finding{Rule: f[0], Severity: f[1], Unit: &unit, Offset: at, Length: len(f[2])})
-		out.Spans = append(out.Spans, store.Span{Rule: f[0], Span: f[2]})
-	}
-	return worker.Result{Outcome: server.OutcomeDone, Outputs: []server.ReportOutput{out}}
-}
-
-// A push hands psyche the item's scanned parse in psyche's parse-input
-// schema. Each command and link that the scan flagged goes as a suggestion,
-// and every other finding stays a finding. --enriched adds the quality gate's
-// answer and the model read's summary and suggestion. A push starts no task
-// and no model call in the
-// service. An item whose parse no scan has read never reaches psyche, and a URL
-// that the service never landed exits 2.
-func TestAPushHandsPsycheTheScannedParseAndStartsNoStage(t *testing.T) {
+// A push of a held item runs `psyche relate <key>` once the content library
+// holds the item: its parse scanned and its hand-over done. psyche reads the
+// item there, so the push hands it nothing but the key. An item before its
+// scan, and one that no placement handed over, never reach psyche, and a URL
+// that the service never landed exits 2. A push starts no task in the
+// service.
+func TestAPushRunsPsycheOnTheKeyOnceTheLibraryHoldsTheItem(t *testing.T) {
 	kept := installFakePsyche(t)
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
-	stand := newStandInDispatch(t, p.provider)
-	stand.answer = answerBy(nil)
-	p.landExports(t, map[string][]byte{"first": redditExport(suggestingSave)})
+	library := newStandInLibrary(t, p.provider)
+	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_dd4", "golang"))})
 	p.parse(t, extract.Builtin())
 	const key = "reddit/t3_dd4"
+	pushKey := func(t *testing.T, args ...string) (string, error) {
+		t.Helper()
+		return runCLI(t, append([]string{"push", key, "--to", "psyche", "--relate", "--config", p.config}, args...)...)
+	}
 
-	_, err := runCLI(t, "push", key, "--to", "psyche", "--relate", "--wait", "0", "--config", p.config)
-	if code := exitCode(io.Discard, err); code != 1 {
-		t.Errorf("a push before the scan exited %d (%v), want 1", code, err)
+	_, err := pushKey(t, "--wait", "0")
+	if code := exitCode(io.Discard, err); code != 1 || !strings.Contains(fmt.Sprint(err), "waits at its scan") {
+		t.Errorf("a push before the scan exited %d (%v), want 1 naming the scan", code, err)
 	}
 	items := p.count(t, `SELECT count(*) FROM items`)
 	_, err = runCLI(t, "push", "https://www.reddit.com/r/golang/comments/zz9/unseen/", "--to", "psyche", "--relate", "--config", p.config)
 	if code := exitCode(io.Discard, err); code != 2 || p.count(t, `SELECT count(*) FROM items`) != items {
 		t.Errorf("a push of a link that no extractor reads exited %d (%v), or stored an item, want 2 and nothing stored", code, err)
 	}
-	if _, err := os.Stat(filepath.Join(kept, "stdin.json")); err == nil {
-		t.Fatal("psyche ran on a parse that no scan has read, or on a link the service did not land")
+	p.scanFindingNothing(t)
+	_, err = pushKey(t, "--wait", "0")
+	if code := exitCode(io.Discard, err); code != 1 || !strings.Contains(fmt.Sprint(err), "hand-over was never queued") {
+		t.Errorf("a push of a save that nobody placed exited %d (%v), want 1 naming its hand-over", code, err)
 	}
-	p.run(t, suggestingScan{p.worker})
-	p.run(t, p.scanJudge(t, stand.models(t)))
-	p.run(t, p.qualityGate(t, stand.models(t)))
-	tasks, dispatches := p.count(t, `SELECT count(*) FROM tasks`), len(stand.starts())
-
-	read := func(t *testing.T, args ...string) (string, map[string]any) {
-		t.Helper()
-		out, err := runCLI(t, append([]string{"push", key, "--to", "psyche", "--relate", "--config", p.config}, args...)...)
-		if err != nil {
-			t.Fatalf("push %v failed: %v", args, err)
-		}
-		raw, err := os.ReadFile(filepath.Join(kept, "stdin.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var doc map[string]any
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			t.Fatal(err)
-		}
-		return out, doc
-	}
-	_, raw := read(t)
-	findings, _ := raw["findings"].([]any)
-	suggested, _ := raw["suggested"].([]any)
-	if raw["key"] != key || raw["zone"] != "outside" || raw["rules_version"] == nil || len(findings) != 1 || len(suggested) != 2 || raw["enriched"] != nil {
-		t.Errorf("psyche read %s, want the outside post scanned, one finding, the command and the link suggested, and nothing enriched", jsonOf(raw))
-	}
-	if first, _ := suggested[0].(map[string]any); first["kind"] != "command" || first["text"] != "`make build`" || first["unit"] != 1.0 {
-		t.Errorf("the first suggestion is %s, want the command in unit 1", jsonOf(first))
+	if _, err := os.Stat(filepath.Join(kept, "key")); err == nil {
+		t.Fatal("psyche ran before the content library held the item")
 	}
 
-	out, enriched := read(t, "--enriched", "--psyche-json")
-	if got, _ := enriched["enriched"].(map[string]any); got["genre"] != "exploratory" || got["quality"] != 7.0 || got["idea"] == nil {
-		t.Errorf("--enriched handed psyche %s, want the quality gate's genre, quality and idea", jsonOf(enriched["enriched"]))
-	}
-	if args, _ := os.ReadFile(filepath.Join(kept, "args")); string(args) != "relate --parse - --json" || strings.TrimSpace(out) != `{"saved": false}` {
-		t.Errorf("psyche ran with %q and the push printed %q, want --psyche-json passed on as --json and psyche's answer printed", args, out)
-	}
-	if now := p.count(t, `SELECT count(*) FROM tasks`); now != tasks || len(stand.starts()) != dispatches {
-		t.Errorf("the pushes left %d tasks and %d dispatches, want the %d and %d before them", now, len(stand.starts()), tasks, dispatches)
-	}
-
-	stand.set(func(d *standInDispatch) {
-		d.read = func(string) map[string]any {
-			return readAnswered("A post about builds.", "Run sudo make install first.")
-		}
-	})
-	if _, err := runCLI(t, "review", "place", key, "work-inbox", "--note", "what would this change?", "--config", p.config); err != nil {
+	if _, err := runCLI(t, "review", "place", key, route.ChoicePsyche, "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	if ran := p.run(t, p.modelRead(t, stand.models(t), nil)); ran != 1 {
-		t.Fatalf("placing the post with a note ran %d tasks, want its model read", ran)
+	if ran := p.run(t, p.handOverSender(t, library)); ran != 1 {
+		t.Fatalf("%d hand-overs ran after the placement, want the save's", ran)
 	}
-	_, afterRead := read(t, "--enriched")
-	if got, _ := afterRead["enriched"].(map[string]any); got["summary"] != "A post about builds." || got["suggestion"] != "Run sudo make install first." || got["genre"] != "exploratory" {
-		t.Errorf("--enriched after a model read handed psyche %s, want the summary, the suggestion and the quality answer",
-			jsonOf(afterRead["enriched"]))
+	if _, held := library.held(key); !held {
+		t.Fatalf("the library holds no %s after its hand-over", key)
+	}
+	tasks := p.count(t, `SELECT count(*) FROM tasks`)
+	out, err := pushKey(t, "--wait", "0", "--psyche-json")
+	if err != nil {
+		t.Fatalf("a push of a handed-over save failed: %v", err)
+	}
+	if args, _ := os.ReadFile(filepath.Join(kept, "args")); string(args) != "relate "+key+" --json" || strings.TrimSpace(out) != `{"saved": false}` {
+		t.Errorf("psyche ran with %q and the push printed %q, want relate on the key with --psyche-json passed on as --json, and psyche's answer printed",
+			args, out)
+	}
+	if now := p.count(t, `SELECT count(*) FROM tasks`); now != tasks {
+		t.Errorf("the push left %d tasks, want the %d before it", now, tasks)
 	}
 }
 
@@ -250,15 +155,16 @@ func (standInCaptions) Run(context.Context, worker.Task) worker.Result {
 
 // A push of a link that the service has not landed lands it through the push
 // route, as an outside item under its key that the person placed at psyche.
-// No gate and no model stage runs on it. The push waits for its parse and its
-// scan, then hands psyche a document in psyche's schema. The route answers a
-// retry under one Idempotency-Key with what it first landed, and a push that
-// waits past its deadline exits naming the stage it waited at. --json prints
-// the push's own answer ahead of psyche's, and where the wait ends without a
-// scanned parse too.
-func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
+// No gate and no model stage runs on it. The push waits for its parse, its
+// scan and its hand-over, then runs psyche on its key. A push whose hand-over
+// does not end in time exits naming it. The route answers a retry under one
+// Idempotency-Key with what it first landed, and a push that waits past its
+// deadline exits naming the stage it waited at. --json prints the push's own
+// answer ahead of psyche's, and where the wait ends before the hand-over too.
+func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsHandOver(t *testing.T) {
 	kept := installFakePsyche(t)
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
+	library := newStandInLibrary(t, p.provider)
 	const link, key = "https://youtu.be/pushedvid01?si=shared", "youtube/pushedvid01"
 	outcome := func(t *testing.T, out string) (push.Outcome, string) {
 		t.Helper()
@@ -296,31 +202,41 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 	if ran := p.run(t, findingOne{p.worker}); ran != 1 {
 		t.Fatalf("%d scans ran, want the pushed video's", ran)
 	}
+	out, err := runCLI(t, "push", key, "--to", "psyche", "--relate", "--wait", "300ms", "--json", "--config", p.config)
+	if code := exitCode(io.Discard, err); code != 1 || !strings.Contains(fmt.Sprint(err), "still waits at its hand-over") {
+		t.Errorf("a push whose hand-over did not end in time exited %d (%v), want 1 naming the hand-over", code, err)
+	}
+	if o, _ := outcome(t, out); o.Stage != store.StageHandOver || o.State != store.ProgressRunning {
+		t.Errorf("push --json past its deadline at the hand-over printed %s, want the hand-over running", jsonOf(o))
+	}
+	if _, err := os.Stat(filepath.Join(kept, "key")); err == nil {
+		t.Fatal("psyche ran before the content library held the video")
+	}
+	if ran := p.run(t, p.handOverSender(t, library)); ran != 1 {
+		t.Fatalf("%d hand-overs ran, want the pushed video's", ran)
+	}
 	select {
 	case e := <-done:
 		if e.err != nil {
 			t.Fatalf("the push failed: %v", e.err)
 		}
 		o, rest := outcome(t, e.out)
-		if o.Key != key || !o.Created || o.Connector == nil || *o.Connector != push.Connector || o.Stage != store.StageScan ||
+		if o.Key != key || !o.Created || o.Connector == nil || *o.Connector != push.Connector || o.Stage != store.StageHandOver ||
 			o.State != store.ProgressDone || strings.TrimSpace(rest) != `{"saved": false}` {
-			t.Errorf("push --json printed %s then %q, want the video created through %s with its scan done, then psyche's answer",
+			t.Errorf("push --json printed %s then %q, want the video created through %s with its hand-over done, then psyche's answer",
 				jsonOf(o), rest, push.Connector)
 		}
 	case <-time.After(30 * time.Second):
-		t.Fatal("the push went on waiting after its parse was scanned")
+		t.Fatal("the push went on waiting after the content library held the video")
 	}
-	raw, err := os.ReadFile(filepath.Join(kept, "stdin.json"))
-	if err != nil {
-		t.Fatal(err)
+	if got, _ := os.ReadFile(filepath.Join(kept, "key")); string(got) != key {
+		t.Errorf("psyche related %q, want the video's key %s", got, key)
 	}
-	var doc push.Document
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
+	if _, held := library.held(key); !held {
+		t.Errorf("the library holds no %s once psyche ran", key)
 	}
-	if doc.Key != key || doc.Zone != store.Outside || doc.URL == nil || *doc.URL != ypl.WatchURL("pushedvid01") ||
-		doc.Extractor != ypl.CaptionsExtractor.Name || len(doc.Units) != 2 || doc.RulesVersion == nil {
-		t.Errorf("psyche read %s, want the outside video's scanned captions parse under the watch URL that ypl's poll lands", jsonOf(doc))
+	if shown := p.item(t, key).Item; shown.URL == nil || *shown.URL != ypl.WatchURL("pushedvid01") {
+		t.Errorf("the pushed video holds URL %v, want the watch URL that ypl's poll lands", shown.URL)
 	}
 	if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key
 		WHERE i.key = ? AND i.zone = 'outside' AND i.media_type = ? AND s.connector = 'cli-push'`, key, ypl.MediaTypeVideo); n != 1 {
@@ -381,7 +297,7 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsScan(t *testing.T) {
 		t.Errorf("another link under the same Idempotency-Key answered %d, want 409", status)
 	}
 
-	out, err := runCLI(t, "push", "youtube/pushedvid02", "--to", "psyche", "--relate", "--wait", "300ms", "--json", "--config", p.config)
+	out, err = runCLI(t, "push", "youtube/pushedvid02", "--to", "psyche", "--relate", "--wait", "300ms", "--json", "--config", p.config)
 	if code := exitCode(io.Discard, err); code != 1 || !strings.Contains(fmt.Sprint(err), "still waits at its parse") {
 		t.Errorf("a push past its deadline exited %d (%v), want 1 naming the parse it waited at", code, err)
 	}

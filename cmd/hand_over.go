@@ -281,7 +281,7 @@ func readLinks(path string) ([]linkLine, error) {
 func textOutcome(item server.ItemAnswer) (outcome, reason string) {
 	stage, state, ended := push.WaitingOn(item)
 	switch {
-	case stage == store.StageScan:
+	case stage != store.StageParse:
 		return fetchRead, ""
 	case ended != "":
 		return fetchNotRead, "its " + stage + " " + ended

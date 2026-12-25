@@ -1510,8 +1510,9 @@ Archived youtube/Ks-_Mh1QhMc, liked for its channel. Its record stays with no de
   both a choice's and a destination's is read as the choice. The tab's note menu numbers each
   such destination after the choices.
 - **A psyche placement only places the item.** psyche does not open, and nothing relates the item.
-  No deliverer reaches `psyche`, so the item stays in ingestion under that destination.
-  `ingestion push <key> --to psyche --relate` relates one on this machine.
+  No deliverer reaches `psyche`, so the item stays in ingestion under that destination, and the
+  hand-over sends it to the content library. `ingestion push <key> --to psyche --relate` relates
+  one on this machine once the library holds it.
 - **An archive is done with the item, such as a video watched elsewhere.** Its side decision is
   the person's, on the personal side with no destination. Its read decision has verdict
   `archive`, so nothing is delivered, and the item's phase reads `archived`. It writes the `read`
@@ -1994,8 +1995,7 @@ lens's definition of the row, beside the lens's context where the worker opened 
   sentence, or both, with the other null. An answer holding neither fails the task.
 - **A suggestion states a change in words, never a command to run.** The prompt forbids commands,
   code, paths and links in it.
-- **The summary is kept on the item, and no delivery carries it.** `items show` prints it, and
-  `ingestion push --enriched` hands it to psyche.
+- **The summary is kept on the item, and no delivery carries it.** `items show` prints it.
 - **The output's version is the prompt's, under its lens.** It digests `prompt.tmpl`,
   `answer.schema.json` and the lens's file. The output records the lens and the lens's own
   version beside it. A change to any of the three writes beside the old read.
@@ -2052,41 +2052,34 @@ settles the book queues each of its chapters in order, and so does a replay of t
 over the book. When the service starts, it queues each chapter of a delivered book that holds no
 delivery. A refused book delivers no chapter.
 
-### `ingestion push` hands one item's scanned parse to psyche's relate on this machine
+### `ingestion push --to psyche --relate` runs psyche's relate on an item once the content library holds it
 
-psyche relates a source to its reader's own notes. Its `relate --parse -` reads one parsed source
-as JSON on stdin, in the parse-input schema that psyche publishes. `ingestion push` writes that
-document from the service's answers, and runs psyche with it:
+psyche relates a source to its reader's own notes. Its `relate <key>` reads the item from the
+content library by its key: the item's text, and the findings of the scan that read it. So
+`ingestion push` waits until the hand-over has sent the item, then runs psyche with its key:
 
 ```text
 $ ingestion push https://www.reddit.com/r/golang/comments/aq7ggd/ --to psyche --relate
-pushing reddit/t3_aq7ggd to psyche relate: 4 units, 1 finding, 2 suggestions
+the content library holds reddit/t3_aq7ggd, so psyche relate reads it there
 …psyche's answer…
 ```
 
-A link that the service has not landed lands first, and the push waits for its parse:
+A link that the service has not landed lands first, and the push waits for its parse, its scan
+and its hand-over:
 
 ```text
 $ ingestion push https://www.youtube.com/watch?v=<video id> --to psyche --relate
 landed youtube/<video id> through cli-push, placed at psyche
 waiting up to 10m0s for youtube/<video id>'s parse
 waiting up to 9m58s for youtube/<video id>'s scan
-pushing youtube/<video id> to psyche relate: 7 units, 0 findings, 0 suggestions
+waiting up to 9m57s for youtube/<video id>'s hand-over
+the content library holds youtube/<video id>, so psyche relate reads it there
 …psyche's answer…
 ```
 
-- **The document is the item's parse and the findings of the scan that read it**, as
-  `GET /api/v1/items/{key}/parse` answers them. It keeps that route's field names, under the
-  parse-input `schema_version` that `push.SchemaVersion` names.
-- **A finding goes under `suggested` where its rule's file declares `suggests`**, with the kind
-  that the rule names. Every other finding, such as an instruction aimed at a model, stays a
-  finding.
-- **`--enriched` adds the item's current quality gate answer and model read.**
-  `GET /api/v1/items/{key}` serves them as `quality_answer` and `model_read`. The push names each
-  part it left out, and why. A stage may never have answered, may still wait, or may have failed.
-  An answer may also not read in this release.
-- **No scanner reads the model read's answer or the quality gate's words.** Each restates the
-  text, which psyche reads whole beside its findings.
+- **psyche reads the item from the content library, and the push hands it the key alone.** The
+  item's text reaches psyche by the one path that the library keeps, under the key that names it
+  there.
 - **A link that the service has not landed lands through `POST /api/v1/items`.** The push names
   the push connector that `--connector` names, whose default `ingestion push --help` prints, and
   the destination `psyche`. So the set in force declares both, and `examples/declarations/` holds
@@ -2097,32 +2090,38 @@ pushing youtube/<video id> to psyche relate: 7 units, 0 findings, 0 suggestions
 - **A push of an item already landed starts no stage in the service**, so no model reads the item
   there. psyche's relate is its only model call. A key that the service has not landed exits 2,
   because a key names no link to land.
-- **The push waits up to `--wait` for the item's parse and the scan of it.** A captions parse
-  waits its turn at ypl's door, and the default wait outlasts the longest door wait and captions
-  read that ypl publishes. `ingestion push --help` prints the default. Each stage's state comes
-  from the item's `progress`, which `GET /api/v1/items/{key}` reads from the stage's tasks as
-  well as its outputs. So a stage that a retry queued again still waits, and a task that failed
-  with no output ends the wait.
-  - A wait that ends with no scanned parse exits 1, naming the stage it waited at.
-  - A parse or scan that failed, or one that nothing queued, exits 1 at once with how it ended.
+- **The push waits up to `--wait` for the item's parse, the scan of it, and its hand-over.** A
+  captions parse waits its turn at ypl's door, and the default wait outlasts the longest door wait
+  and captions read that ypl publishes. `ingestion push --help` prints the default. Each stage's
+  state comes from the item's `progress`, which `GET /api/v1/items/{key}` reads from the stage's
+  tasks as well as its outputs. So a stage that a retry queued again still waits, and a task that
+  failed with no output ends the wait. The hand-over writes no output, so its newest task says
+  how it stands.
+  - A wait that ends before the hand-over is done exits 1, naming the stage it waited at.
+  - A parse, scan or hand-over that failed, or one that nothing queued, exits 1 at once with how
+    it ended.
+  - A hand-over follows the item's placement, archive or drop. So a held item that waits in review
+    has none, and its push exits 1 at once. `ingestion review place <key> psyche` places it, and
+    `ingestion hand-over send --settled` hands over an item finished before hand-overs began.
   - A read that the server gives no answer to is read again until the wait ends. Each read ends
     by then, and one that still gets no answer exits 4, naming the stage last seen.
-  - `--wait 0` hands on only a parse already scanned. `ingestion items show <key>` says where an
-    item waits.
-- **psyche runs from `PATH` on the machine that runs the push**, with the push's environment.
-  `--psyche-json` asks psyche for its JSON answer. The command exits 4 when the service gives no answer,
-  and psyche never runs then. It exits 1 where psyche fails, after psyche's own message.
+  - `--wait 0` runs psyche only on an item already handed over. `ingestion items show <key>` says
+    where an item waits.
+- **psyche runs from `PATH` on the machine that runs the push**, with the push's environment and
+  its stdin. `--psyche-json` asks psyche for its JSON answer. The command exits 4 when the service
+  gives no answer, and psyche never runs then. It exits 1 where psyche fails, after psyche's own
+  message.
 - **`--json` prints the push's own answer to stdout as one line, ahead of psyche's answer.** It
   holds the item's key and whether the push `created` it. It names the `connector` that the push
   sent the link through, null where the service already held the item. It names the `stage` and
   `state` that the wait ended at. `schemas/push-outcome.schema.json` holds the line. A wait that
-  ends with no scanned parse prints it too, so a script reads the stage beside the exit code. A
-  push whose reads of the item the service never answered prints none. The sentences on stderr
-  stay for a person.
+  ends before the hand-over is done prints it too, so a script reads the stage beside the exit
+  code. A push whose reads of the item the service never answered prints none. The sentences on
+  stderr stay for a person.
 
 ```text
 $ ingestion push https://www.youtube.com/watch?v=<video id> --to psyche --relate --json --psyche-json
-{"schema_version":1,"key":"youtube/<video id>","created":true,"connector":"cli-push","stage":"scan","state":"done"}
+{"schema_version":2,"key":"youtube/<video id>","created":true,"connector":"cli-push","stage":"hand-over","state":"done"}
 …psyche's JSON answer…
 ```
 
@@ -2138,8 +2137,7 @@ landed url/<hash> through cli-push, placed on articles. The hand-over puts it on
   The placement is the person's, so no gate and no model reads it.
 - **A link that the service already holds is placed there too**, as any push that names a
   destination places it.
-- **It hands nothing to psyche**, so `--relate`, `--enriched` and `--psyche-json` exit 2 beside
-  it. `--json` prints the same line as a push to psyche, with the stage that one read of the item
+- **It hands nothing to psyche**, so `--relate` and `--psyche-json` exit 2 beside it. `--json` prints the same line as a push to psyche, with the stage that one read of the item
   names after the push.
 
 ### `ingestion hand-over fetch-text` fetches the text of links that the reading list holds with none, and fills each missing title

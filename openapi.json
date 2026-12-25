@@ -1559,7 +1559,7 @@
                 "type": "null"
               }
             ],
-            "description": "Progress is the parse's and the scan's progress, as\nstore.ItemRecords.Progress reads it from their tasks and outputs."
+            "description": "Progress is the parse's, the scan's and the hand-over's progress, as\nstore.ItemRecords.Progress reads it from their tasks and outputs."
           },
           "scan_cleared": {
             "type": "boolean",
@@ -4976,7 +4976,7 @@
           },
           "state": {
             "type": "string",
-            "description": "State is running where a task of the stage is queued or leased, done\nwhere one of its outputs is done, and failed otherwise, since no task\nof it is left to run."
+            "description": "State is running where a task of the stage is queued or leased, done\nwhere one of its outputs is done, and failed otherwise, since no task\nof it is left to run. The hand-over writes no output, so it reads done\nwhere its newest task is done."
           },
           "error": {
             "anyOf": [

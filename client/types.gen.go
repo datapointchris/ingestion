@@ -468,7 +468,7 @@ type ItemAnswer struct {
 	ModelRead *OutputView   `json:"model_read"`
 	Outputs   *[]OutputView `json:"outputs"`
 
-	// Progress Progress is the parse's and the scan's progress, as
+	// Progress Progress is the parse's, the scan's and the hand-over's progress, as
 	// store.ItemRecords.Progress reads it from their tasks and outputs.
 	Progress *[]StageProgress `json:"progress"`
 
@@ -1490,7 +1490,8 @@ type StageProgress struct {
 
 	// State State is running where a task of the stage is queued or leased, done
 	// where one of its outputs is done, and failed otherwise, since no task
-	// of it is left to run.
+	// of it is left to run. The hand-over writes no output, so it reads done
+	// where its newest task is done.
 	State string `json:"state"`
 }
 

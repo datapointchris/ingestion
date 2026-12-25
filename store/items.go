@@ -752,7 +752,7 @@ const (
 
 // progressed are the stages whose progress Progress reads: those that a push
 // waits on before it hands an item on.
-var progressed = []string{StageParse, StageScan}
+var progressed = []string{StageParse, StageScan, StageHandOver}
 
 // StageProgress is how far one stage has gone with an item, read from the
 // stage's tasks as well as its outputs.
@@ -760,17 +760,18 @@ type StageProgress struct {
 	Stage string `json:"stage"`
 	// State is running where a task of the stage is queued or leased, done
 	// where one of its outputs is done, and failed otherwise, since no task
-	// of it is left to run.
+	// of it is left to run. The hand-over writes no output, so it reads done
+	// where its newest task is done.
 	State string `json:"state"`
 	// Error is why the stage failed, from its newest task where that failed
 	// and from a failed output otherwise, and nil where neither says.
 	Error *string `json:"error"`
 }
 
-// Progress is the parse's and the scan's progress. A stage that a retry
-// queued again reads running whatever its last output was, and one whose
-// task failed with no output reads failed. A stage with no task and no output
-// is left out, since nothing queued it.
+// Progress is the parse's, the scan's and the hand-over's progress. A stage
+// that a retry queued again reads running whatever its last output was, and
+// one whose task failed with no output reads failed. A stage with no task and
+// no output is left out, since nothing queued it.
 func (r ItemRecords) Progress() []StageProgress {
 	out := []StageProgress{}
 	for _, stage := range progressed {
@@ -805,8 +806,12 @@ func (r ItemRecords) stageProgress(stage string) (StageProgress, bool) {
 			failed = &r.Outputs[i]
 		}
 	}
-	if newest == nil && failed == nil {
+	switch {
+	case newest == nil && failed == nil:
 		return p, false
+	case stage == StageHandOver && newest != nil && newest.State == TaskDone:
+		p.State = ProgressDone
+		return p, true
 	}
 	p.State = ProgressFailed
 	if newest != nil && newest.State == TaskFailed && newest.Error != nil {
