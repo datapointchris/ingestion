@@ -1008,6 +1008,11 @@ type PushRequest struct {
 	// person's own token names none, or its own.
 	Login *string `json:"login,omitempty"`
 
+	// Title Title is the item's title as the person holds it, such as the one their
+	// reading list read when they saved the link. It fills an item that holds
+	// no title, and an item that holds one keeps its own.
+	Title *string `json:"title,omitempty"`
+
 	// URL URL is the link, an http or https URL naming a host.
 	URL string `json:"url"`
 }

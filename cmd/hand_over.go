@@ -54,28 +54,40 @@ var handOverSendCmd = &cobra.Command{
 
 var handOverFetchTextCmd = &cobra.Command{
 	Use:   "fetch-text --from <file>",
-	Short: "Land each link of a file on the reading list, so its parse fetches the text and the hand-over sends it",
+	Short: "Land each link of a file on the reading list, so the hand-over sends its text, and fill each held item's missing title",
 	Long: "Reads one link a line from --from, and lands each that the service does not hold\n" +
 		"through --connector, placed on articles. Its parse fetches the page on a worker,\n" +
 		"and the hand-over sends the text to the content library, whose reading list\n" +
 		"already holds the item. The placement is yours, so no gate and no model reads it.\n" +
 		"A blank line, and one opening with #, is passed over.\n" +
 		"\n" +
+		"A tab after the link opens the link's title, which runs to the end of the line.\n" +
+		"A link landed here takes that title. A link that the service holds, whose item\n" +
+		"holds no title, is pushed again through --connector with the title alone. The\n" +
+		"item takes the title, its placement stays, and no parse runs again. The next\n" +
+		"hand-over sends the title to the content library. An item that holds a title\n" +
+		"keeps its own.\n" +
+		"\n" +
 		"A link that the service holds is not landed again, so a run again lands the next\n" +
-		"ones. --limit lands at most that many. A link that the service refuses to land\n" +
-		"counts toward no limit, and a run again tries it again.\n" +
+		"ones. --limit pushes at most that many links, counting each landing and each\n" +
+		"title filled. A link that the service refuses counts toward no limit, and a run\n" +
+		"again tries it again.\n" +
 		"\n" +
 		"It then waits up to --wait for each landed link's parse to end, and prints one\n" +
-		"line for each link that it held or landed: its line, its key, and whether its\n" +
-		"text was read, or why not. A link left past --limit prints nothing. --json\n" +
-		"prints each line as JSON, and the counts go to stderr either way.\n" +
+		"line for each link that it held or landed: its line, its key, \"title filled\"\n" +
+		"where its push gave the item the line's title, and whether its text was read,\n" +
+		"or why not. A link left past --limit prints nothing. --json prints each line as\n" +
+		"JSON, and the counts go to stderr either way.\n" +
 		"\n" +
 		"It exits 2 for a file that holds a line that is not a link.",
 	Example: "  # ten first, to read what they hold in the library\n" +
 		"  ingestion hand-over fetch-text --from links.txt --limit 10\n" +
 		"\n" +
 		"  # then the next fifty, and again until none is left\n" +
-		"  ingestion hand-over fetch-text --from links.txt --limit 50 --json",
+		"  ingestion hand-over fetch-text --from links.txt --limit 50 --json\n" +
+		"\n" +
+		"  # links with their titles, as <link><TAB><title>, ten first\n" +
+		"  ingestion hand-over fetch-text --from titled-links.tsv --limit 10",
 	Args: cobra.NoArgs,
 	RunE: runHandOverFetchText,
 }
@@ -88,8 +100,8 @@ func init() {
 	handOverSendCmd.Flags().String("api", "", "Call this server rather than the config file's api")
 	addConfigFlag(handOverSendCmd)
 	handOverCmd.AddCommand(handOverSendCmd)
-	handOverFetchTextCmd.Flags().String("from", "", "Read the links from this file, one a line (required)")
-	handOverFetchTextCmd.Flags().Int("limit", 0, "Land at most this many links, and every one where 0")
+	handOverFetchTextCmd.Flags().String("from", "", "Read the links from this file, one a line, each with an optional tab and title (required)")
+	handOverFetchTextCmd.Flags().Int("limit", 0, "Land or fill the title of at most this many links, and every one where 0")
 	handOverFetchTextCmd.Flags().String("connector", push.Connector, "Land each link through this push connector")
 	handOverFetchTextCmd.Flags().Duration("wait", push.Wait, "Wait this long for the landed links' parses to end")
 	handOverFetchTextCmd.Flags().Bool("json", false, "Print each link's line as JSON")
@@ -146,8 +158,11 @@ type fetchedText struct {
 	Line int    `json:"line"`
 	Key  string `json:"key"`
 	// Landed says that this run landed the link, rather than finding it held.
-	Landed  bool   `json:"landed"`
-	Outcome string `json:"outcome"`
+	Landed bool `json:"landed"`
+	// TitleFilled says that this run's push gave the line's title to an item
+	// that held none.
+	TitleFilled bool   `json:"title_filled"`
+	Outcome     string `json:"outcome"`
 	// Reason says why a link's text was not read, or why the service refused it.
 	Reason string `json:"reason,omitempty"`
 }
@@ -174,7 +189,7 @@ func runHandOverFetchText(cmd *cobra.Command, _ []string) error {
 	ctx, config, stderr := cmd.Context(), configPath(cmd), cmd.ErrOrStderr()
 	var lines []fetchedText
 	pending := map[string]int{}
-	landed := 0
+	pushes := 0
 	for _, l := range links {
 		line := fetchedText{Line: l.line, Key: l.key}
 		var item server.ItemAnswer
@@ -183,11 +198,29 @@ func runHandOverFetchText(cmd *cobra.Command, _ []string) error {
 		switch {
 		case err == nil:
 			line.Outcome, line.Reason = textOutcome(item)
-		case errors.As(err, &refused) && refused.Code == server.CodeItemNotFound && refused.Status < http.StatusInternalServerError:
-			if limit > 0 && landed == limit {
+			if l.title == "" || item.Item.Title != nil {
+				break
+			}
+			if limit > 0 && pushes == limit {
 				continue
 			}
-			pushed, err := pushOne(ctx, config, api, server.PushRequest{Connector: connector, URL: l.link, Destination: route.ArticlesDestination}, "")
+			// The push names no destination, so the held item's placement stays.
+			_, err := pushOne(ctx, config, api, server.PushRequest{Connector: connector, URL: l.link, Title: l.title}, "")
+			if errors.As(err, &refused) && isLinkRefusal(refused) {
+				line.Outcome, line.Reason = fetchRefused, refused.Message
+				break
+			}
+			if err != nil {
+				return pushRefusal(err, "")
+			}
+			pushes++
+			line.TitleFilled = true
+		case errors.As(err, &refused) && refused.Code == server.CodeItemNotFound && refused.Status < http.StatusInternalServerError:
+			if limit > 0 && pushes == limit {
+				continue
+			}
+			pushed, err := pushOne(ctx, config, api,
+				server.PushRequest{Connector: connector, URL: l.link, Destination: route.ArticlesDestination, Title: l.title}, "")
 			if errors.As(err, &refused) && isLinkRefusal(refused) {
 				line.Outcome, line.Reason = fetchRefused, refused.Message
 				break
@@ -195,8 +228,9 @@ func runHandOverFetchText(cmd *cobra.Command, _ []string) error {
 			if err != nil {
 				return pushRefusal(err, route.ArticlesDestination)
 			}
-			landed++
+			pushes++
 			line.Key, line.Landed, line.Outcome = pushed.Key, true, fetchWaiting
+			line.TitleFilled = l.title != "" && pushed.Created
 			pending[pushed.Key] = len(lines)
 		default:
 			return err
@@ -209,14 +243,15 @@ func runHandOverFetchText(cmd *cobra.Command, _ []string) error {
 	return printFetchedTexts(cmd.OutOrStdout(), stderr, lines, asJSON)
 }
 
-// linkLine is one link of fetch-text's file, with its key.
+// linkLine is one link of fetch-text's file, with its key, and the title
+// that the line names after a tab, or "".
 type linkLine struct {
-	line      int
-	link, key string
+	line             int
+	link, key, title string
 }
 
-// readLinks reads the links of path, one a line, passing over a blank line and
-// one opening with #.
+// readLinks reads the links of path, one a line, each with the title that
+// follows a tab, passing over a blank line and one opening with #.
 func readLinks(path string) ([]linkLine, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -228,14 +263,16 @@ func readLinks(path string) ([]linkLine, error) {
 		if text == "" || strings.HasPrefix(text, "#") {
 			continue
 		}
-		if !isLink(text) {
-			return nil, fmt.Errorf("%w: line %d of %s is not an http or https link", goclikit.ErrUsage, i+1, path)
+		link, title, _ := strings.Cut(text, "\t")
+		link, title = strings.TrimSpace(link), strings.TrimSpace(title)
+		if !isLink(link) {
+			return nil, fmt.Errorf("%w: line %d of %s is not an http or https link, with an optional tab and title", goclikit.ErrUsage, i+1, path)
 		}
-		key, err := itemkey.FromURL(text)
+		key, err := itemkey.FromURL(link)
 		if err != nil {
 			return nil, fmt.Errorf("%w: line %d of %s: %v", goclikit.ErrUsage, i+1, path, err)
 		}
-		links = append(links, linkLine{line: i + 1, link: text, key: key})
+		links = append(links, linkLine{line: i + 1, link: link, key: key, title: title})
 	}
 	return links, nil
 }
@@ -282,11 +319,14 @@ func waitForTexts(ctx context.Context, config, api string, wait time.Duration, l
 }
 
 // printFetchedTexts prints each of lines to stdout, and how many ended in
-// each outcome to stderr.
+// each outcome, and how many titles were filled, to stderr.
 func printFetchedTexts(stdout, stderr io.Writer, lines []fetchedText, asJSON bool) error {
-	counts := map[string]int{}
+	counts, titles := map[string]int{}, 0
 	for _, line := range lines {
 		counts[line.Outcome]++
+		if line.TitleFilled {
+			titles++
+		}
 		if asJSON {
 			raw, err := json.Marshal(line)
 			if err != nil {
@@ -301,11 +341,19 @@ func printFetchedTexts(stdout, stderr io.Writer, lines []fetchedText, asJSON boo
 		if line.Reason != "" {
 			reason = ": " + line.Reason
 		}
-		if _, err := printStripped(stdout, "line %d  %s  %s%s\n", line.Line, line.Key, line.Outcome, reason); err != nil {
+		filled := ""
+		if line.TitleFilled {
+			filled = "title filled  "
+		}
+		if _, err := printStripped(stdout, "line %d  %s  %s%s%s\n", line.Line, line.Key, filled, line.Outcome, reason); err != nil {
 			return err
 		}
 	}
-	_, err := printStripped(stderr, "%d read, %d not read, %d waiting, %d refused\n",
-		counts[fetchRead], counts[fetchNotRead], counts[fetchWaiting], counts[fetchRefused])
+	noun := "titles"
+	if titles == 1 {
+		noun = "title"
+	}
+	_, err := printStripped(stderr, "%d read, %d not read, %d waiting, %d refused, %d %s filled\n",
+		counts[fetchRead], counts[fetchNotRead], counts[fetchWaiting], counts[fetchRefused], titles, noun)
 	return err
 }

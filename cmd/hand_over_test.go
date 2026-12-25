@@ -9,16 +9,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/datapointchris/goapiauth/authtest"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/handover"
+	"github.com/datapointchris/ingestion/itemkey"
+	"github.com/datapointchris/ingestion/publicweb"
+	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/worker"
 )
 
@@ -200,5 +205,60 @@ func TestADroppedItemHasARowWithItsCauseAndIsOnNoList(t *testing.T) {
 	}
 	if held, _ := library.held(key); held.Revision != 2 || held.Outcome != "placed" || !slices.Equal(held.Lists, []string{"articles"}) {
 		t.Errorf("after the placement the library holds %s as %s, want revision 2 placed on articles", key, jsonOf(held))
+	}
+}
+
+// fetch-text pushes a held link again with its line's title where its item
+// holds none, as for a page whose parse was refused. The item takes the
+// title, and no parse runs again. A later push's title is not taken, because
+// the item holds one.
+func TestFetchTextFillsTheTitleOfAHeldItemThatHoldsNone(t *testing.T) {
+	pages := newStandInPages(t, []int{6}, nil)
+	p, extractors := newFreshRSSPipeline(t)
+	parse := extractors.Handlers(p.worker, publicweb.NewReader(&http.Client{Timeout: 10 * time.Second, Transport: standInPagesAlone(pages)}), quiet)
+	link := pages.URL + "/post/6"
+	key, err := itemkey.FromURL(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "links.tsv")
+	fetch := func(t *testing.T, line string) fetchedText {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runCLI(t, "hand-over", "fetch-text", "--from", file, "--wait", "0", "--json", "--config", p.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got fetchedText
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("fetch-text printed %q: %v", out, err)
+		}
+		return got
+	}
+	title := func(t *testing.T) string {
+		t.Helper()
+		return text(p.item(t, key).Item.Title)
+	}
+
+	if got := fetch(t, link); !got.Landed || got.TitleFilled {
+		t.Fatalf("fetch-text of a new link with no title printed %s, want it landed with no title filled", jsonOf(got))
+	}
+	if ran := p.run(t, parse...); ran != 1 || title(t) != "" {
+		t.Fatalf("%d parses ran and the item holds title %q, want one parse refused with 403 that left no title", ran, title(t))
+	}
+	if got := fetch(t, link+"\tThe person's title"); got.Landed || !got.TitleFilled {
+		t.Errorf("fetch-text of the held link with a title printed %s, want its title filled", jsonOf(got))
+	}
+	if title(t) != "The person's title" {
+		t.Errorf("the held item holds title %q, want the line's", title(t))
+	}
+	if ran := p.run(t, parse...); ran != 0 {
+		t.Errorf("%d parses ran after the title's push, want none", ran)
+	}
+	if _, err := pushOne(t.Context(), p.config, "", server.PushRequest{Connector: "cli-push", URL: link, Title: "Another title"}, ""); err != nil ||
+		title(t) != "The person's title" {
+		t.Errorf("a push with another title answered %v and left %q, want the item's own title kept", err, title(t))
 	}
 }

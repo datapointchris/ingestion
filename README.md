@@ -478,6 +478,10 @@ newest task past its parse failed.
   carries. It lands a link outside, and a memo as the owner's. So an apply refuses a push
   connector that declares a `zone`. A service's push that names a destination acts for a person,
   so its body names that person's `login` too, as the content library's add box sends it.
+  - **A push's optional `title` fills an item that holds no title.** An item that holds one keeps
+    its own, whether a feed, a fetched page or an earlier push gave it. A push of an item that the
+    service holds lands its sighting and fills the title, and queues no parse. The item's next
+    hand-over then carries the title to the content library.
   - **A memo's recording is the body itself**, sent to `POST /api/v1/items?connector=<name>`
     with any Content-Type, as an iPhone Shortcut sends a file. The route reads the body's opening:
     a `{` is a link's JSON, and an M4A, MP3 or WAV recording is a memo. Any other body answers
@@ -2138,19 +2142,32 @@ landed url/<hash> through cli-push, placed on articles. The hand-over puts it on
   it. `--json` prints the same line as a push to psyche, with the stage that one read of the item
   names after the push.
 
-### `ingestion hand-over fetch-text` fetches the text of links that the reading list holds with none
+### `ingestion hand-over fetch-text` fetches the text of links that the reading list holds with none, and fills each missing title
 
 ```text
 $ ingestion hand-over fetch-text --from links.txt --limit 10
 line 1  url/<hash>  read
 line 2  url/<hash>  not-read: its parse failed: GET answered 404 Not Found, and a later GET reaches the same page
 line 3  reddit/t3_<id>  refused: the link keys as reddit/t3_<id>, and no extractor of this build reads a reddit link at its source, so nothing was stored. …
-9 read, 1 not read, 0 waiting, 1 refused
+9 read, 1 not read, 0 waiting, 1 refused, 0 titles filled
 ```
 
 - **Each link that the service lacks lands as `--to articles` lands one**, so its parse fetches
   the page and no gate or model reads it. One that the service holds prints how its text stands,
   and is not landed again. So a run again with the same file lands the next `--limit`.
+- **A tab after a link opens its title**, which runs to the end of the line. A link landed here
+  takes the title. A held link whose item holds no title is pushed again with the title alone and
+  no destination. Its placement stays, no parse runs again, and the next hand-over sends the
+  title to the content library. An item that holds a title keeps its own. `--limit` counts each
+  title filled beside each landing, so a first run of `--limit 10` pushes ten links.
+
+```text
+$ printf 'https://example.com/post\tA post title\n' > titled-links.tsv
+$ ingestion hand-over fetch-text --from titled-links.tsv --limit 10
+line 1  url/<hash>  title filled  not-read: its parse failed: the page was not fetched: HTTP 403
+0 read, 1 not read, 0 waiting, 0 refused, 1 title filled
+```
+
 - **It waits up to `--wait` for each landed link's parse to end.** A link still parsing then
   prints `waiting`, and a run again prints how it ended.
 - **A link that ends with no text is handed over saying why.** The hand-over sends an annotation

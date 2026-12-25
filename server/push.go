@@ -153,6 +153,10 @@ type PushRequest struct {
 	// names its destination needs, because the placement is that person's. A
 	// person's own token names none, or its own.
 	Login string `json:"login,omitempty"`
+	// Title is the item's title as the person holds it, such as the one their
+	// reading list read when they saved the link. It fills an item that holds
+	// no title, and an item that holds one keeps its own.
+	Title string `json:"title,omitempty"`
 }
 
 // push lands what the body carries, which it tells apart by the body's
@@ -194,7 +198,9 @@ func (h connectorHandlers) push(w http.ResponseWriter, r *http.Request) {
 // is the same item. Any other link answers 422 and stores nothing, as does a
 // page of a site whose items an extractor reads, such as a channel's. A push
 // that names its destination is the person's placement, written in the
-// landing's write, so no gate and no model stage reads the item.
+// landing's write, so no gate and no model stage reads the item. A push's
+// title fills an item that holds no title, whether the push lands it or the
+// service held it. A held item's push queues no parse.
 func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw io.Reader) {
 	key := RequestKey(r)
 	var body PushRequest
@@ -246,7 +252,13 @@ func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw 
 		}
 	}
 	caller := CallerOf(r)
-	fingerprint := fingerprintOf(store.KeyedRoutePushes, c.Name, link, body.Destination)
+	title := strings.TrimSpace(body.Title)
+	parts := []string{store.KeyedRoutePushes, c.Name, link, body.Destination}
+	if title != "" {
+		// A push with no title keeps the fingerprint that its key stored.
+		parts = append(parts, title)
+	}
+	fingerprint := fingerprintOf(parts...)
 	var (
 		answer PushAnswer
 		replay *store.KeyedRequest
@@ -258,7 +270,7 @@ func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw 
 			return err
 		}
 		landed, err := h.cfg.Lander.LandIn(r.Context(), tx, landing.Arrival{
-			Connector: c.Name, Zone: store.Outside, Key: itemKey, MediaType: mediaType, URL: landAt, Tags: c.Tags,
+			Connector: c.Name, Zone: store.Outside, Key: itemKey, MediaType: mediaType, URL: landAt, Tags: c.Tags, Title: title,
 		})
 		if err != nil {
 			return err

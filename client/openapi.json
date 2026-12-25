@@ -3214,6 +3214,10 @@
           "login": {
             "type": "string",
             "description": "Login is the person that a service's push acts for, which a push that\nnames its destination needs, because the placement is that person's. A\nperson's own token names none, or its own."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title is the item's title as the person holds it, such as the one their\nreading list read when they saved the link. It fills an item that holds\nno title, and an item that holds one keeps its own."
           }
         },
         "additionalProperties": false,

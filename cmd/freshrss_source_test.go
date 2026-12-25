@@ -234,7 +234,8 @@ func newStandInPoller(api, pages *httptest.Server) freshrss.Poller {
 }
 
 // newFreshRSSPipeline is a pipeline under one freshrss connector, polled
-// hourly, and the cli-push connector, which pushes to the destination psyche.
+// hourly, and the cli-push connector, which pushes to the destination psyche
+// or to life-articles.
 // Its parse of a page runs a stand-in for article-trafilatura that writes one
 // unit for each line that holds a paragraph, and fetches the page of an item
 // that holds no bytes. Its parse of a PDF runs a stand-in for pdf-text that
@@ -266,7 +267,7 @@ func newFreshRSSPipeline(t *testing.T) (*pipeline, *extract.Registry) {
 	for name, declaration := range map[string]string{
 		"connectors/freshrss.yml": "name: freshrss\nmode: poll\nsource: freshrss\nzone: outside\nschedule: \"@hourly\"\n",
 		"connectors/cli-push.yml": "name: cli-push\nmode: push\nsource: cli-pushes\ndue_interval: 30d\n",
-		"destinations.yml":        "destinations:\n  - name: psyche\n    side: personal\n    push_only: true\n",
+		"destinations.yml":        "destinations:\n  - name: psyche\n    side: personal\n    push_only: true\n  - name: life-articles\n    side: personal\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, "set", name), []byte(declaration), 0o600); err != nil {
 			t.Fatal(err)
