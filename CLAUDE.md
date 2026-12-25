@@ -333,8 +333,8 @@ Docling, and the newest done parse otherwise.
   chapter-descriptions` runs the stage over each delivered book that holds no done answer of the
   kind's version in force.
 - **An item's source time is when its artifact was made at its source**, such as a Reddit post's
-  creation. A destination's own date, such as life's save date, takes it, and takes the landing
-  time where the source gives none. Reddit's saved listing holds no time of the save, so a save is
+  creation. The hand-over sends it to the content library as `published_at`, beside the landing
+  time as `arrived_at`. Reddit's saved listing holds no time of the save, so a save is
   dated by its post, the earliest it could have been saved. A source registers the reader of its
   bytes' time with `landing.RegisterSourceTime`, and `serve` fills each item that landed without
   one once it listens.

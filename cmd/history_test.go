@@ -26,11 +26,10 @@ import (
 
 // Once the gate's family has earned hiding a share of its drops, a save that it hid lists under the
 // history tab's dropped filter, with the gate's model as who decided and quality-drop as why. Placing it
-// there by the articles choice delivers it to life's stand-in, lists it under placed, and records
+// there by the articles choice puts it on life-articles, lists it under placed, and records
 // the person's disagreement, which returns the family to rung 0.
 func TestTheHistoryTabListsAGateDropAndAPlacementThereOverrulesTheGate(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
-	life := newStandInLife(t, p.provider)
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = func(string) map[string]any { return judged(qualitygate.AnswerDrop, 0.95, connectors.SidePersonal, 0.4) }
 	gate := p.qualityGate(t, stand.models(t))
@@ -137,10 +136,7 @@ func TestTheHistoryTabListsAGateDropAndAPlacementThereOverrulesTheGate(t *testin
 	}
 	runKey(t, m, letter('A'))
 	runKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	p.run(t, p.lifeDeliverer(t, life))
-	if life.find(func(a *standInArticle) bool { return text(a.sourceKey) == hidden }) == nil {
-		t.Errorf("life holds no article under %s after the articles key placed it from history", hidden)
-	}
+	p.run(t)
 	if n := p.count(t, `SELECT count(*) FROM gate_trust_decisions WHERE family = ? AND item_key = ? AND kind = ? AND agreement = ? AND decided_by = ?`,
 		family, hidden, gatetrust.KindPlacement, gatetrust.Disagreed, route.ByPerson("person")); n != 1 {
 		t.Errorf("gate trust holds %d of the person's disagreements on %s, want 1", n, hidden)

@@ -95,10 +95,6 @@ func redditExport(saves ...string) []byte {
 	return []byte(`{"kind":"reddit-saved","complete":true,"exported_at":"2026-10-30T19:18:39Z","items":[` + strings.Join(saves, ",") + `]}`)
 }
 
-// redditPosted is when every post that redditSave makes was posted, as a
-// store stamp.
-const redditPosted = "2019-07-11T19:06:40.000Z"
-
 // redditSave is one self post saved from subreddit, as an export holds it.
 func redditSave(name, subreddit string) string {
 	post := `{"kind":"t3","data":{"name":"` + name + `","author":"op","subreddit":"` + subreddit + `","title":"A post","selftext":"Its body","is_self":true,` +
@@ -444,7 +440,7 @@ func TestAShelfReadOrALearningRefusalAlreadyWrittenWaitsInReviewForAChoice(t *te
 // A rating sent with a placement over the gate's drop teaches the gate once, because its mark takes
 // the place of the placement's disagreement. A 5 disagrees with the drop, and a 1 agrees with it.
 func TestARatedPlacementOverTheGatesDropTeachesTheGateOnce(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = func(string) map[string]any { return judged(qualitygate.AnswerDrop, 0.95, connectors.SidePersonal, 0.4) }
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_aa1", "misc"), redditSave("t3_bb2", "misc"))})

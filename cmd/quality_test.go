@@ -603,27 +603,26 @@ func TestTheQualityGateJudgesEverySaveAfterItsRule(t *testing.T) {
 }
 
 // With every dispatch held, a save that a rule places is still parsed,
-// scanned, placed and delivered while its own dispatch waits, and the save
+// scanned, placed and read while its own dispatch waits, and the save
 // that waits on the gate holds no worker slot. connectors list counts it
 // waiting, and items show names the dispatch and the service's note. A rule
-// that a later set adds places the held save, which is delivered while its
+// that a later set adds places the held save, which is read while its
 // dispatch still waits. Once the runs answer, each gate's answer stands beside
 // its rule's placement.
 func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = answerBy(nil)
 	stand.hold = "the model budget holds new runs"
-	life := newStandInLife(t, p.provider)
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_aa1", "Cooking"), redditSave("t3_bb2", "golang"))})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
 	gate := p.qualityGate(t, stand.models(t))
-	if ran := p.run(t, gate, p.lifeDeliverer(t, life)); ran != 2 {
-		t.Fatalf("the worker ran %d tasks, want the ruled save's dispatch and its delivery", ran)
+	if ran := p.run(t, gate); ran != 1 {
+		t.Fatalf("the worker ran %d tasks, want the ruled save's dispatch", ran)
 	}
-	if articles, _ := life.counts(); articles != 1 {
-		t.Errorf("the stand-in life holds %d articles, want the ruled save's", articles)
+	if shown := p.shown(t, "reddit/t3_aa1"); shown.Item.Phase != store.PhaseRead {
+		t.Errorf("the ruled save is %s, want read while its dispatch waits", shown.Item.Phase)
 	}
 	if _, err := runCLI(t, "connectors", "release", "reddit-exports", "--config", p.config); err != nil {
 		t.Fatal(err)
@@ -651,8 +650,8 @@ func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
 	}
 
 	// A rule that a later set adds places the held save, which stops waiting
-	// at the gate and is delivered while its dispatch waits.
-	ruled := lifeSet(t, withLife)
+	// at the gate and is read while its dispatch waits.
+	ruled := exampleSetWith(t, sideDefaults)
 	rules, err := os.ReadFile(filepath.Join(ruled, connectors.RoutingRulesFile))
 	if err != nil {
 		t.Fatal(err)
@@ -669,9 +668,9 @@ func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
 	if _, err := connectors.Apply(t.Context(), p.st, set, "test-ruled", new("test"), "person:test", nil, route.AfterApply(quiet)); err != nil {
 		t.Fatal(err)
 	}
-	p.run(t, p.lifeDeliverer(t, life))
-	if shown := p.shown(t, "reddit/t3_bb2"); shown.Item.Phase != "delivered" || shown.Waiting != nil {
-		t.Errorf("once a rule placed the held save it is %s and shows waiting %s, want delivered", shown.Item.Phase, jsonOf(shown.Waiting))
+	p.run(t)
+	if shown := p.shown(t, "reddit/t3_bb2"); shown.Item.Phase != store.PhaseRead || shown.Waiting != nil {
+		t.Errorf("once a rule placed the held save it is %s and shows waiting %s, want read", shown.Item.Phase, jsonOf(shown.Waiting))
 	}
 
 	stand.set(func(d *standInDispatch) { d.hold = "" })
@@ -681,9 +680,9 @@ func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
 	}
 	for _, key := range []string{"reddit/t3_aa1", "reddit/t3_bb2"} {
 		d, side, _ := p.decisions(t, key)
-		if !strings.HasPrefix(side.DecidedBy, "rule:") || p.phase(t, key) != "delivered" ||
+		if !strings.HasPrefix(side.DecidedBy, "rule:") || p.phase(t, key) != store.PhaseRead ||
 			!slices.ContainsFunc(d, func(v server.DecisionView) bool { return v.Gate == store.GateQuality }) {
-			t.Errorf("after the gate answered %s it holds %s, want its rule's placement delivered beside the gate's answer", key, jsonOf(d))
+			t.Errorf("after the gate answered %s it holds %s, want its rule's placement read beside the gate's answer", key, jsonOf(d))
 		}
 	}
 }
@@ -693,7 +692,7 @@ func TestAHeldDispatchHoldsUpOnlyItsOwnSave(t *testing.T) {
 // queues nothing new while that run waits, and once the run fails, it sends
 // one new dispatch, whose answer places the save.
 func TestAModelCallIsSentOnceAndAgainOnlyAfterItsRunFails(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = answerBy(nil)
 	stand.hold = "queued behind other runs"

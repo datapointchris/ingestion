@@ -362,7 +362,7 @@ func TestABookPlacedAtLearningIsCreatedThereUnderItsKeyAtItsPath(t *testing.T) {
 	}
 	extractors := standInBookExtractors(t)
 	p := newPipelineOver(t, extractors, afterStage(quiet), map[string]string{"books": books})
-	declarations := lifeSet(t, withLife+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
+	declarations := exampleSetWith(t, sideDefaults+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
 	p.apply(t, declarations)
 	learning := newStandInLearning(t, p.provider)
 	byHand, series, gone := learning.hold("shelf/by-hand.pdf", false), learning.hold("series", false), learning.hold("gone.pdf", true)
@@ -525,7 +525,7 @@ func TestEachChapterEntersLearningPartOfItsBookOnceTheBookIsThere(t *testing.T) 
 			return after(ctx, tx, task)
 		}
 	}, map[string]string{"books": books})
-	declarations := lifeSet(t, withLife+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
+	declarations := exampleSetWith(t, sideDefaults+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
 	p.apply(t, declarations)
 	learning := newStandInLearning(t, p.provider)
 	learning.hold("series", false)
@@ -664,7 +664,7 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 	}
 
 	p := newPipelineOver(t, extractors, afterStage(quiet), map[string]string{"books": books})
-	declarations := lifeSet(t, withLife+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
+	declarations := exampleSetWith(t, sideDefaults+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
 	p.apply(t, declarations)
 	learning := newStandInLearning(t, p.provider)
 	learning.failing[chapter(2)] = 1

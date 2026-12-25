@@ -77,26 +77,26 @@ func (r *traceRecorder) carriesFlow(t *testing.T, stand, flow, key string, route
 	}
 }
 
-// flowDestinations are withLife's destinations beside one for learning and
+// flowDestinations are sideDefaults's destinations beside one for learning and
 // one for watching.
-const flowDestinations = "destinations:\n  - name: life-articles\n    side: personal\n    deliverer: life-articles\n    default_for_side: true\n" +
+const flowDestinations = "destinations:\n  - name: life-articles\n    side: personal\n    default_for_side: true\n" +
 	"  - name: learning-plan\n    side: personal\n    deliverer: learning-resources\n" +
 	"  - name: watch\n    side: personal\n    deliverer: ypl-watch\n" +
 	"  - name: work-inbox\n    side: fleet\n    default_for_side: true\n  - name: dropped\n"
 
 // A save's quality gate dispatches its run, reads the dispatch while it waits,
-// then reads its answer, whose guess delivers the save to life. A video is
-// delivered to learning and to a playlist through ypl. Every request for an
-// item that the dispatch service, life, learning and ypl answer carries a
+// then reads its answer. A video is delivered to learning and to a playlist
+// through ypl. Every request for an item that the dispatch service, learning
+// and ypl answer carries a
 // traceparent whose trace id is its item's flow_id, and baggage naming its
 // item's key. A kinds-refresh's read of each kind's template is for no item.
 func TestEachDeliveryAndModelRunCarriesItsItemsFlow(t *testing.T) {
 	ctx := t.Context()
-	p := newGatedPipeline(t, lifeSet(t, flowDestinations))
-	life, learning, dispatch := newStandInLife(t, p.provider), newStandInLearning(t, p.provider), newStandInDispatch(t, p.provider)
+	p := newGatedPipeline(t, exampleSetWith(t, flowDestinations))
+	learning, dispatch := newStandInLearning(t, p.provider), newStandInDispatch(t, p.provider)
 	videos, yplAPI := newStandInYPL(t)
 	videos.playlistIDs["Later"] = "PLlater"
-	lifeSeen, learningSeen := recordTraces(t, life.Config.Handler), recordTraces(t, learning.Config.Handler)
+	learningSeen := recordTraces(t, learning.Config.Handler)
 	dispatchSeen, yplSeen := recordTraces(t, dispatch.Config.Handler), recordTraces(t, yplAPI.Config.Handler)
 
 	save := "reddit/t3_bb2"
@@ -136,22 +136,18 @@ func TestEachDeliveryAndModelRunCarriesItsItemsFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv(deliverSecretEnv(deliver.LifeArticles), lifeSecret)
 	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
 	opened := openDeliverers(ctx, fileConfig{Deliver: map[string]deliverTable{
-		deliver.LifeArticles:      {serviceClient: serviceClient{API: lifeSeen.URL, ClientID: lifeClient}},
 		deliver.LearningResources: {serviceClient: serviceClient{API: learningSeen.URL, ClientID: learningClient}},
 	}}, p.provider.URL, quiet)
 	watch := yplHandlers(t, p, yplSeen.URL)[store.DeliverCapability(route.WatchDeliverer)]
-	if ran := p.run(t, deliver.Handler(deliver.LifeArticles, opened[deliver.LifeArticles]),
-		deliver.Handler(deliver.LearningResources, opened[deliver.LearningResources]), watch); ran != 3 {
-		t.Fatalf("the worker ran %d deliveries, want the save's to life and the video's to learning and to its playlist", ran)
+	if ran := p.run(t, deliver.Handler(deliver.LearningResources, opened[deliver.LearningResources]), watch); ran != 2 {
+		t.Fatalf("the worker ran %d deliveries, want the video's to learning and to its playlist", ran)
 	}
 
 	saveFlow, videoFlow := p.shown(t, save).Item.FlowID, p.shown(t, video).Item.FlowID
 	dispatchSeen.carriesFlow(t, "the dispatch service", saveFlow, save,
 		"POST /api/v1/dispatches/", "GET /api/v1/dispatches/dispatch-1/", "GET /api/v1/outside-text-answers/dispatch-1")
-	lifeSeen.carriesFlow(t, "life", saveFlow, save, "POST /api/v1/articles")
 	learningSeen.carriesFlow(t, "learning", videoFlow, video, "POST /api/v1/resources")
 	yplSeen.carriesFlow(t, "ypl", videoFlow, video, "POST /api/v1/youtube/playlists/Later/items")
 }

@@ -11,12 +11,10 @@
 #   Where a source reads the public web alone, it takes no table.
 # - A Secret named ingestion-worker-client. Its secret key holds that client's
 #   secret.
-# - A Secret named ingestion-deliver-life-articles, where
-#   [deliver.life-articles] names a client_id. Its secret key holds that
-#   client's secret. Without it the worker runs on and opens no life-articles.
 # - A Secret named ingestion-deliver-learning-resources, where
-#   [deliver.learning-resources] names a client_id, holding that client's
-#   secret the same way. Without it the worker opens no learning-resources.
+#   [deliver.learning-resources] names a client_id. Its secret key holds that
+#   client's secret. Without it the worker runs on and opens no
+#   learning-resources.
 # - A Secret named ingestion-source-ypl, where [source.ypl] names a
 #   client_id, holding that client's secret the same way. Without it the
 #   worker runs on and claims no poll:ypl or delete:ypl task.
@@ -95,12 +93,6 @@ spec:
                 secretKeyRef:
                   name: ingestion-worker-client
                   key: secret
-            - name: INGESTION_DELIVER_LIFE_ARTICLES_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: ingestion-deliver-life-articles
-                  key: secret
-                  optional: true
             - name: INGESTION_DELIVER_LEARNING_RESOURCES_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

@@ -20,13 +20,12 @@ import (
 // decisions and delivery, and gates agreement prints sonnet's answer beside
 // the gate's on that save.
 func TestOnlyAPlacementFromReviewIsALabelAndAnArmMovesNothing(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = answerBy(map[string]map[string]any{
 		"bb2": judged(qualitygate.AnswerUnsure, 0.6, connectors.SidePersonal, 0.6),
 		"cc3": judged(qualitygate.AnswerDrop, 0.7, connectors.SideFleet, 0.9),
 	})
-	life := newStandInLife(t, p.provider)
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_bb2", "golang"), redditSave("t3_cc3", "misc"), redditSave("t3_dd4", "misc"))})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
@@ -37,7 +36,7 @@ func TestOnlyAPlacementFromReviewIsALabelAndAnArmMovesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	models := stand.models(t)
-	p.run(t, p.qualityGate(t, models), p.lifeDeliverer(t, life))
+	p.run(t, p.qualityGate(t, models))
 	for _, key := range []string{"reddit/t3_bb2", "reddit/t3_cc3"} {
 		if shown := p.shown(t, key); shown.Item.Phase != "review" {
 			t.Fatalf("after the gate %s is %s, want review", key, shown.Item.Phase)
@@ -49,7 +48,7 @@ func TestOnlyAPlacementFromReviewIsALabelAndAnArmMovesNothing(t *testing.T) {
 	if _, err := runCLI(t, "review", "drop", "reddit/t3_cc3", "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	p.run(t, p.qualityGate(t, models), p.lifeDeliverer(t, life))
+	p.run(t, p.qualityGate(t, models))
 
 	agreement := func() accuracy.Report {
 		t.Helper()
@@ -90,7 +89,7 @@ func TestOnlyAPlacementFromReviewIsALabelAndAnArmMovesNothing(t *testing.T) {
 	stand.set(func(d *standInDispatch) {
 		d.answer = func(string) map[string]any { return judged(qualitygate.AnswerPass, 0.9, connectors.SidePersonal, 0.9) }
 	})
-	if ran := p.run(t, p.modelHandler(t, models, qualitygate.ArmCapability), p.qualityGate(t, models), p.lifeDeliverer(t, life)); ran != 1 {
+	if ran := p.run(t, p.modelHandler(t, models, qualitygate.ArmCapability), p.qualityGate(t, models)); ran != 1 {
 		t.Fatalf("the worker ran %d tasks, want the arm's one", ran)
 	}
 	starts := stand.starts()
@@ -99,12 +98,9 @@ func TestOnlyAPlacementFromReviewIsALabelAndAnArmMovesNothing(t *testing.T) {
 	}
 	after, side, _ := p.decisions(t, "reddit/t3_bb2")
 	shown := p.shown(t, "reddit/t3_bb2")
-	if len(after) != len(before) || side.Verdict != connectors.SidePersonal || shown.Item.Phase != "delivered" || len(shown.Deliveries) != 1 {
-		t.Errorf("after the arm the save is %s with decisions %s and deliveries %s, want it delivered as the person placed it",
+	if len(after) != len(before) || side.Verdict != connectors.SidePersonal || shown.Item.Phase != store.PhaseRead || len(shown.Deliveries) != 0 {
+		t.Errorf("after the arm the save is %s with decisions %s and deliveries %s, want it read as the person placed it, with no delivery",
 			shown.Item.Phase, jsonOf(after), jsonOf(shown.Deliveries))
-	}
-	if articles, creates := life.counts(); articles != 2 || creates != 2 {
-		t.Errorf("life holds %d articles from %d creates, want each kept save written once", articles, creates)
 	}
 
 	report = agreement()

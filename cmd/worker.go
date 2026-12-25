@@ -382,7 +382,7 @@ var workerRunCmd = &cobra.Command{
 		"  api            the app's address\n" +
 		"  client_id      the service client it writes as, whose secret is in\n" +
 		"                 INGESTION_DELIVER_<NAME>_CLIENT_SECRET, such as\n" +
-		"                 " + deliverSecretEnv(deliver.LifeArticles) + "\n" +
+		"                 " + deliverSecretEnv(deliver.LearningResources) + "\n" +
 		"  token_command  in place of client_id, a command that prints an OAuth token\n" +
 		"                 response, the JSON {\"access_token\": ..., \"expires_in\": ...}\n" +
 		"  issuer         the OIDC provider that signs its tokens (default the file's\n" +
@@ -390,9 +390,8 @@ var workerRunCmd = &cobra.Command{
 		"  root           for a deliverer that writes an item by its file, the\n" +
 		"                 [serve.homes] root its paths are below, which serve reads\n" +
 		"\n" +
-		"The " + deliver.LifeArticles + " client needs the scope " + strings.Join(deliver.LifeArticlesScopes, " ") + ", and the\n" +
-		deliver.LearningResources + " client " + strings.Join(deliver.LearningResourcesScopes, " ") + ". A table that\n" +
-		"cannot open is logged and left out, and the worker's other stages run on.\n" +
+		"The " + deliver.LearningResources + " client needs the scope " + strings.Join(deliver.LearningResourcesScopes, " ") + ". A table\n" +
+		"that cannot open is logged and left out, and the worker's other stages run on.\n" +
 		"\n" +
 		"It runs each stage that a source registers, such as its poll, its delete,\n" +
 		"its refresh of metrics and a deliverer that writes through it, such as\n" +

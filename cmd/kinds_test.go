@@ -189,7 +189,7 @@ func refusedAsStale(err error) bool {
 // A new version of one lens's kind makes only that lens's reads due, so a
 // model read's replay counts the personal save and leaves the fleet ones.
 func TestANewVersionOfOneLensKindMakesOnlyThatLensReadsDue(t *testing.T) {
-	set := lifeSet(t, withLife)
+	set := exampleSetWith(t, sideDefaults)
 	connector := filepath.Join(set, "connectors", "reddit-exports.yml")
 	declared, err := os.ReadFile(connector)
 	if err != nil {

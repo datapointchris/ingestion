@@ -152,15 +152,8 @@ poll = "10s"  # how often an idle worker asks for work
 [worker.slot_limits]
 heavy = 1
 
-# A table for each deliverer the worker opens, named for it. This one saves
-# items as life articles, as a client that holds the scope life.articles.write.
-[deliver.life-articles]
-api = "https://life.example.com"
-client_id = "life-svc-ingestion"
-# token_command = ["my-token-helper", "life"]  # in place of client_id
-# issuer = "..."  # the OIDC provider that signs life's tokens, if not the one above
-
-# This one creates each PDF book as a resource in learning, and each other item
+# A table for each deliverer the worker opens, named for it. This one creates
+# each PDF book as a resource in learning, and each other item
 # with a web link by that link: a video as a video, and a page as an article. It
 # calls learning as a client that holds the scope learning.resources.write. It
 # writes a book by its file, so serve reads root too: the [serve.homes] root
@@ -367,7 +360,7 @@ destination with no side drops what it takes. The side gate reads the rules and 
 the set in force.
 
 A destination's `deliverer` names the code that writes each item placed there into its app, such
-as `life-articles`. A destination with none keeps its items in ingestion for a reader to pull.
+as `learning-resources`. A destination with none keeps its items in ingestion for a reader to pull.
 `default_for_side: true` makes a destination take each item placed on its side with no
 destination named. The quality gate's guess places an item that way, and so do tags naming two
 destinations on one side. A side holds one default at most. A set naming a deliverer that the
@@ -2036,10 +2029,7 @@ Where the read gate reads an item as is, the service queues its delivery in the 
 delivery goes to the destination that the side decision names, or else to its side's default. A
 worker running that destination's deliverer leases the task, whose capability is
 `deliver:<deliverer>`. It writes the item through the app's own API, never its store, and the app
-keeps the item's key as the record's source key. `life-articles` posts the item to life's
-`/api/v1/articles`. It sends the item's title, or its URL where it has none, its URL, its source
-time as the save date, or the time it first landed where its source gave none, and its key as
-`source_key`. `learning-resources` posts a PDF to
+keeps the item's key as the record's source key. `learning-resources` posts a PDF to
 learning's `/api/v1/resources` as a book whose copy is that PDF. It sends the item's title, the
 type `book`, the copy `pdf`, its key as `source_key`, and its file as `file_path`: the path of its
 live home below the `[serve.homes]` root that `[deliver.learning-resources]` names as `root`. It
@@ -2170,16 +2160,16 @@ line 3  reddit/t3_<id>  refused: the link keys as reddit/t3_<id>, and no extract
 Each delivery ends in one outcome, which `items show` prints with the app's id for the record:
 
 ```text
-delivery  reading-list  delivered as 3  attempts 1
-delivery  reading-list  delivered-to-existing as 8  attempts 1
-delivery  reading-list  refused as 5  attempts 1  life's article 5 holds this key from another body
-delivery  reading-list  pending  attempts 2  life answered 500: …
-delivery  reading-list  pending  attempts 0  no worker heard from lately claims deliver:life-articles
+delivery  learning-plan  delivered as 3  attempts 1
+delivery  learning-plan  delivered-to-existing as 8  attempts 1
+delivery  learning-plan  refused as 5  attempts 1  learning's resource 5 holds this key from another body
+delivery  learning-plan  pending  attempts 2  learning answered 500: …
+delivery  learning-plan  pending  attempts 0  no worker heard from lately claims deliver:learning-resources
 delivery  none: no destination in the set in force is default_for_side personal, so an item placed on that side with no destination named waits
 ```
 
-- **`delivered`**: the app saved the item under its key. Under `life-articles`, a record that the
-  key already names reads `delivered` too.
+- **`delivered`**: the app saved the item under its key. Under `ypl-watch`, a playlist that
+  already holds the video reads `delivered` too.
 - **`delivered-to-existing`**: the app held a record of the same URL or file path under no key,
   and gave it this key. Under `learning-resources`, a record that the key already names reads
   `delivered-to-existing` too, because learning answers both the same way.
@@ -2191,9 +2181,8 @@ delivery  none: no destination in the set in force is default_for_side personal,
   same request cannot mend, such as a refused token or an invalid body, fails the task instead.
   The delivery then stays pending with that answer.
 - **`delivery  none:`** marks an item read as is that no deliverer takes. Its side has no default,
-  its destination names no deliverer or is not declared, or the deliverer cannot take the item,
-  as `life-articles` cannot take one with no URL or a book's chapter. `learning-resources` takes a
-  PDF, a book's chapter and any item with a web link. It cannot take any other item, or a PDF with
+  its destination names no deliverer or is not declared, or the deliverer cannot take the item.
+  `learning-resources` takes a PDF, a book's chapter and any item with a web link. It cannot take any other item, or a PDF with
   no live home below its root. An apply that changes any of these queues each such item. A chapter
   also reads `none:` while its book's delivery has not settled, and for good where the app refused
   its book.

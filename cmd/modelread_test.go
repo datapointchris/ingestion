@@ -43,10 +43,10 @@ func readAnswered(summary, suggestion string) map[string]any {
 // beside them, under the rules' version. The item's suggestion carries them
 // as its schema publishes it. A person who places the read save again with
 // another note gets that note answered, and placing it again with no note
-// reads nothing and drafts no note. A save that its rule reads as is reaches
-// delivery with no model read.
+// reads nothing and drafts no note. A save that its rule reads as is ends
+// read with no model read.
 func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
 	stand := newStandInDispatch(t, p.provider)
 	stand.answer = answerBy(nil)
 	sentence := "This post suggests that setup scripts stop calling sudo, because a script run as root hides what it changes."
@@ -57,7 +57,6 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 		}
 		return readAnswered("A post about setup scripts.", sentence)
 	}
-	life := newStandInLife(t, p.provider)
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_aa1", "Cooking"), redditSave("t3_bb2", "golang"))})
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
@@ -72,8 +71,8 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 	}
 
 	models := stand.models(t)
-	if ran := p.run(t, p.modelRead(t, models, nil), p.lifeDeliverer(t, life)); ran != 2 {
-		t.Fatalf("the worker ran %d tasks, want the fleet save's model read and the other's delivery", ran)
+	if ran := p.run(t, p.modelRead(t, models, nil)); ran != 1 {
+		t.Fatalf("the worker ran %d tasks, want the fleet save's model read", ran)
 	}
 	starts := stand.starts()
 	if len(starts) != 1 || starts[0].Agent != store.KindModelReadPrefix+"fleet" {
@@ -145,7 +144,7 @@ func TestAFleetSavesModelReadAnswersEachNoteAPersonPlacesItWith(t *testing.T) {
 	}
 
 	ruled := p.shown(t, "reddit/t3_aa1")
-	if slices.ContainsFunc(ruled.Outputs, func(o server.OutputView) bool { return o.Stage == store.StageModelRead }) || ruled.Item.Phase != "delivered" {
-		t.Errorf("the save its rule reads as is is %s with outputs %s, want delivered with no model read", ruled.Item.Phase, jsonOf(ruled.Outputs))
+	if slices.ContainsFunc(ruled.Outputs, func(o server.OutputView) bool { return o.Stage == store.StageModelRead }) || ruled.Item.Phase != store.PhaseRead {
+		t.Errorf("the save its rule reads as is is %s with outputs %s, want read with no model read", ruled.Item.Phase, jsonOf(ruled.Outputs))
 	}
 }

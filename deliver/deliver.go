@@ -18,8 +18,10 @@ package deliver
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/datapointchris/ingestion/connectors"
@@ -240,4 +242,38 @@ func (h handler) Run(ctx context.Context, task worker.Task) worker.Result {
 		return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: o.RetryAfter, Wait: true, Delivery: delivery}
 	}
 	return worker.Result{Outcome: server.OutcomeRetry, Error: o.Error, RetryAfter: worker.Backoff(task.Attempts), Delivery: delivery}
+}
+
+// answerQuoted bounds the runes of a destination's answer that a delivery keeps.
+const answerQuoted = 300
+
+func pending(why string) Outcome { return Outcome{Outcome: store.DeliveryPending, Error: &why} }
+
+func permanent(why string) Outcome {
+	o := pending(why)
+	o.Permanent = true
+	return o
+}
+
+// quoted is the message of a destination's error answer, {"error", "message"},
+// else the answer itself, cut to answerQuoted runes.
+func quoted(raw []byte) string {
+	var answer struct {
+		Message string `json:"message"`
+	}
+	text := strings.TrimSpace(string(raw))
+	if json.Unmarshal(raw, &answer) == nil && answer.Message != "" {
+		text = answer.Message
+	}
+	if runes := []rune(text); len(runes) > answerQuoted {
+		text = string(runes[:answerQuoted]) + "…"
+	}
+	return text
+}
+
+func orNone(s *string) string {
+	if s == nil {
+		return "none"
+	}
+	return *s
 }

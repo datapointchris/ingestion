@@ -25,10 +25,9 @@ import (
 // draft, which the stand-in drafts above the note floor. Each save read by a
 // model then gets one model read, whose answers alternate a suggestion and
 // none. The first fill holds every dispatch after the first until the connector is
-// released. Each save read as is on the personal side is saved once in a
-// stand-in life. Dropping the same files again lands nothing,
+// released. No delivery stays pending. Dropping the same files again lands nothing,
 // and a copy of each under another name adds no item, task, dispatch or
-// article. The exports are outsider text kept out of this public repo, so the
+// delivery. The exports are outsider text kept out of this public repo, so the
 // test reads them only from redditExportsEnv, and it reports counts alone.
 func TestTheStoredRedditExportsDropThroughTheirConnectorAndPassEveryStage(t *testing.T) {
 	declarations := os.Getenv(declarationsEnv)
@@ -65,10 +64,9 @@ func TestTheStoredRedditExportsDropThroughTheirConnectorAndPassEveryStage(t *tes
 		return readAnswered("A summary.", "This item suggests a change.")
 	}
 	stand.note = func(string) map[string]any { return drafted(0.9, "stored") }
-	life := newStandInLife(t, p.provider)
 	models := stand.models(t)
 	workers := []worker.Handler{
-		p.qualityGate(t, models), p.noteDrafter(t, models, nil), p.modelRead(t, models, nil), p.lifeDeliverer(t, life),
+		p.qualityGate(t, models), p.noteDrafter(t, models, nil), p.modelRead(t, models, nil),
 	}
 
 	created := p.dropEach(t, files)
@@ -105,7 +103,6 @@ func TestTheStoredRedditExportsDropThroughTheirConnectorAndPassEveryStage(t *tes
 	reads := p.count(t, `SELECT count(*) FROM outputs WHERE stage = 'model-read' AND state = 'done'`)
 	drafts := p.count(t, `SELECT count(*) FROM outputs WHERE stage = 'note' AND state = 'done'`)
 	dispatches := len(stand.starts())
-	articles, creates := life.counts()
 	if unscanned != 0 || c.byRule == 0 || c.waiting != 0 || dispatches != c.saves-c.byRule+drafts+modelRead || reads != modelRead ||
 		drafts > modelRead {
 		t.Errorf("%d saves: %d unscanned, %d placed by rule, %d waiting, %d dispatches, %d drafts, %d of %d model reads done; "+
@@ -113,9 +110,8 @@ func TestTheStoredRedditExportsDropThroughTheirConnectorAndPassEveryStage(t *tes
 			"and at most one draft and one model read for each save read by a model",
 			c.saves, unscanned, c.byRule, c.waiting, dispatches, drafts, reads, modelRead)
 	}
-	if outcomes[store.DeliveryDelivered] != articles || outcomes[store.DeliveryPending] != 0 {
-		t.Errorf("%d deliveries are delivered and %d pending, and the stand-in life holds %d articles; want one article each and none pending",
-			outcomes[store.DeliveryDelivered], outcomes[store.DeliveryPending], articles)
+	if outcomes[store.DeliveryPending] != 0 {
+		t.Errorf("%d deliveries are pending, want none", outcomes[store.DeliveryPending])
 	}
 
 	replayed := 0
@@ -145,12 +141,11 @@ func TestTheStoredRedditExportsDropThroughTheirConnectorAndPassEveryStage(t *tes
 	ranAgain := p.parse(t, extract.Builtin()) + p.scanFindingNothing(t) + p.run(t, workers...)
 	queued := p.replayDeliveries(t)
 	ranAgain += p.run(t, workers...)
-	articlesAgain, createsAgain := life.counts()
 	if replayed != len(files) || createdAgain != 0 || itemsAgain != items || ranAgain != 0 || queued != 0 ||
-		len(stand.starts()) != dispatches || articlesAgain != articles || createsAgain != creates {
+		len(stand.starts()) != dispatches {
 		t.Errorf("dropping the %d files again replayed %d; a copy of each created %d items, ran %d tasks, queued %d deliveries, "+
-			"and started %d dispatches and %d articles; want every drop replayed and nothing more",
-			len(files), replayed, createdAgain+itemsAgain-items, ranAgain, queued, len(stand.starts())-dispatches, articlesAgain-articles)
+			"and started %d dispatches; want every drop replayed and nothing more",
+			len(files), replayed, createdAgain+itemsAgain-items, ranAgain, queued, len(stand.starts())-dispatches)
 	}
 
 	t.Logf("%d exports dropped: %d items landed (%d created), %d saves; %d parse tasks and %d scan tasks run",
@@ -159,8 +154,8 @@ func TestTheStoredRedditExportsDropThroughTheirConnectorAndPassEveryStage(t *tes
 	t.Logf("%d placed by rule, %d quality dispatches, %d placed on a side by the model's guess, %d dropped, review %v",
 		c.byRule, dispatches-reads, byGuess, dropped, c.review)
 	t.Logf("%d read by a model: %d model reads done", modelRead, reads)
-	t.Logf("deliveries: %d delivered, %d delivered to an existing article, %d refused, %d pending; the stand-in life holds %d articles",
-		outcomes[store.DeliveryDelivered], outcomes[store.DeliveryDeliveredToExisting], outcomes[store.DeliveryRefused], outcomes[store.DeliveryPending], articles)
+	t.Logf("deliveries: %d delivered, %d delivered to an existing record, %d refused, %d pending",
+		outcomes[store.DeliveryDelivered], outcomes[store.DeliveryDeliveredToExisting], outcomes[store.DeliveryRefused], outcomes[store.DeliveryPending])
 	t.Logf("a second drop of the %d files replayed %d and landed nothing; a copy of each under another name created %d items and ran %d tasks",
 		len(files), replayed, createdAgain, ranAgain)
 }

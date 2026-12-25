@@ -33,7 +33,7 @@ func choiceSet(t *testing.T) string {
 		"connectors/ypl-saves.yml": "name: ypl-saves\nmode: poll\nsource: ypl\nzone: outside\nperson_sorts: true\nschedule: once\n" +
 			"source_parameters:\n  playlist: saves\n",
 		"destinations.yml": "destinations:\n" +
-			"  - name: life-articles\n    side: personal\n    default_for_side: true\n    deliverer: life-articles\n" +
+			"  - name: life-articles\n    side: personal\n    default_for_side: true\n" +
 			"  - name: work-inbox\n    side: fleet\n    default_for_side: true\n" +
 			"  - name: learning-plan\n    side: personal\n    deliverer: learning-resources\n" +
 			"  - name: watch\n    side: personal\n    deliverer: ypl-watch\n" +
@@ -54,7 +54,8 @@ func choiceSet(t *testing.T) string {
 
 // One video waits in review for each choice, and a person places each by its choice:
 //
-//   - articles delivers it to life's articles, and learning to the learning plan, though the
+//   - articles places it on the reading list, which the hand-over carries to the content
+//     library with no delivery, and learning delivers it to the learning plan, though the
 //     quality gate would drop it
 //   - suggestion places it on the fleet side's default, read by a model under the fleet lens,
 //     which drafts the note and then reads it
@@ -147,11 +148,10 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 		return p.count(t, `SELECT count(*) FROM marks WHERE item_key = ? AND mark = ? AND decided_by = ?`, "youtube/"+key, mark, route.ByPerson("person"))
 	}
 
-	life := newStandInLife(t, p.provider)
 	place("articlevid1", route.ChoiceArticles)
-	p.run(t, p.lifeDeliverer(t, life))
-	if articles, _ := life.counts(); articles != 1 || life.find(func(a *standInArticle) bool { return a.url == "https://www.youtube.com/watch?v=articlevid1" }) == nil {
-		t.Errorf("life holds %d articles, want the one video under its URL", articles)
+	p.run(t)
+	if shown := p.shown(t, "youtube/articlevid1"); shown.Item.Phase != store.PhaseRead || len(shown.Deliveries) != 0 {
+		t.Errorf("the articles choice left the video %s with deliveries %s, want it read with none", shown.Item.Phase, jsonOf(shown.Deliveries))
 	}
 
 	learning := newStandInLearning(t, p.provider)

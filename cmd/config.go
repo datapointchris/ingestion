@@ -35,7 +35,7 @@ const workerScope = "ingestion.tasks.claim"
 
 // deliverSecretEnv is the variable that holds the secret of the service
 // client that the [deliver.<name>] table names, such as
-// INGESTION_DELIVER_LIFE_ARTICLES_CLIENT_SECRET for life-articles. It is read
+// INGESTION_DELIVER_LEARNING_RESOURCES_CLIENT_SECRET for learning-resources. It is read
 // from the environment alone, as clientSecretEnv is.
 func deliverSecretEnv(name string) string {
 	return "INGESTION_DELIVER_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_CLIENT_SECRET"

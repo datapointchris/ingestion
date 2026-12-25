@@ -145,7 +145,7 @@ func (d *standInDispatch) promptOfRun(id string) string {
 // decision's note, and gates agreement counts each draft by its confidence as
 // applied or rewritten.
 func TestOnlyARulesUnclearDraftWaitsOnAPersonAndAPersonsPlacementIsReadAtOnce(t *testing.T) {
-	set := lifeSet(t, withLife)
+	set := exampleSetWith(t, sideDefaults)
 	rules := filepath.Join(set, connectors.RoutingRulesFile)
 	declared, err := os.ReadFile(rules)
 	if err != nil {
@@ -167,7 +167,6 @@ func TestOnlyARulesUnclearDraftWaitsOnAPersonAndAPersonsPlacementIsReadAtOnce(t 
 		return drafted(0.5, "compost")
 	}
 	stand.read = func(string) map[string]any { return readAnswered("A post.", "") }
-	life := newStandInLife(t, p.provider)
 	slate := newStandInSlate(t, p.provider)
 	p.landExports(t, map[string][]byte{"first": redditExport(
 		redditSave("t3_aa1", "Cooking"), redditSave("t3_bb2", "golang"), redditSave("t3_cc3", "golang"), redditSave("t3_dd4", "selfhosted"),
@@ -187,8 +186,8 @@ func TestOnlyARulesUnclearDraftWaitsOnAPersonAndAPersonsPlacementIsReadAtOnce(t 
 	models := stand.models(t)
 	contexts := p.lensReaders(t, slate.URL, quiet)
 	reader := p.modelRead(t, models, contexts)
-	if ran := p.run(t, p.noteDrafter(t, models, contexts), reader, p.lifeDeliverer(t, life)); ran != 4 {
-		t.Fatalf("the worker ran %d tasks, want two drafts, the confident one's model read and the ruled save's delivery", ran)
+	if ran := p.run(t, p.noteDrafter(t, models, contexts), reader); ran != 3 {
+		t.Fatalf("the worker ran %d tasks, want two drafts and the confident one's model read", ran)
 	}
 	starts := stand.starts()
 	drafts := slices.DeleteFunc(slices.Clone(starts), func(s dispatchStart) bool { return s.Agent != store.KindNotePrefix+"fleet" })
@@ -327,7 +326,7 @@ func TestOnlyARulesUnclearDraftWaitsOnAPersonAndAPersonsPlacementIsReadAtOnce(t 
 // while its read waits on the draft. The person's note leaves nothing waiting
 // on it, so the read answers that note and the save reads as read.
 func TestAFailedDraftFailsAFleetSaveOnlyWhileItsReadWaitsOnTheDraft(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
 	stand := newStandInDispatch(t, p.provider)
 	stand.fail = modelport.FailureClaudeFailed
 	stand.read = func(string) map[string]any { return readAnswered("A post.", "") }
@@ -363,7 +362,7 @@ func TestAFailedDraftFailsAFleetSaveOnlyWhileItsReadWaitsOnTheDraft(t *testing.T
 // save whose parse fails is never drafted, and reads failed with its parse's
 // failure, so a person sees why its read cannot run.
 func TestASaveThatAPersonPlacesBeforeItsParseIsDraftedOnlyOnceAParseIsDone(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
 	stand := newStandInDispatch(t, p.provider)
 	stand.note = func(string) map[string]any { return drafted(0.9, "valve") }
 	stand.read = func(string) map[string]any { return readAnswered("A post.", "") }

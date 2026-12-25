@@ -81,7 +81,7 @@ func newStandInLibrary(t *testing.T, provider *authtest.Provider) *standInLibrar
 		l.mu.Lock()
 		l.originals[r.PathValue("sha256")] = int64(len(raw))
 		l.mu.Unlock()
-		writeLife(w, http.StatusOK, map[string]any{"sha256": r.PathValue("sha256"), "size_bytes": len(raw)})
+		writeLibrary(w, http.StatusOK, map[string]any{"sha256": r.PathValue("sha256"), "size_bytes": len(raw)})
 	})
 	mux.HandleFunc("PUT /api/v1/items/{address}", func(w http.ResponseWriter, r *http.Request) {
 		if !admitted(w, r) {
@@ -108,7 +108,7 @@ func newStandInLibrary(t *testing.T, provider *authtest.Provider) *standInLibrar
 			return
 		}
 		l.items[r.PathValue("address")] = sent
-		writeLife(w, http.StatusOK, map[string]any{"key": r.PathValue("address"), "revision": sent.Revision})
+		writeLibrary(w, http.StatusOK, map[string]any{"key": r.PathValue("address"), "revision": sent.Revision})
 	})
 	l.Server = httptest.NewServer(mux)
 	t.Cleanup(l.Close)
@@ -116,7 +116,13 @@ func newStandInLibrary(t *testing.T, provider *authtest.Provider) *standInLibrar
 }
 
 func libraryRefuses(w http.ResponseWriter, status int, code string) {
-	writeLife(w, status, map[string]any{"error": http.StatusText(status), "message": code, "code": code})
+	writeLibrary(w, status, map[string]any{"error": http.StatusText(status), "message": code, "code": code})
+}
+
+func writeLibrary(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 func (l *standInLibrary) held(key string) (heldHandOver, bool) {
@@ -165,7 +171,7 @@ func (p *pipeline) handOverSender(t *testing.T, library *standInLibrary) worker.
 // life-articles, the articles destination, it is handed over again at
 // its next revision, and goes on the articles list.
 func TestADroppedItemHasARowWithItsCauseAndIsOnNoList(t *testing.T) {
-	p := newGatedPipeline(t, lifeSet(t, withLife))
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
 	library := newStandInLibrary(t, p.provider)
 	key := "reddit/t3_bb2"
 	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_bb2", "golang"))})
