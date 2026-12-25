@@ -25,6 +25,11 @@ import (
 var handOverCmd = &cobra.Command{
 	Use:   "hand-over",
 	Short: "Hand finished items over to the content library",
+	Example: "  # the first ten past items, to read them in the library before the rest\n" +
+		"  ingestion hand-over send --settled --limit 10\n" +
+		"\n" +
+		"  # a file of links onto the reading list, ten first\n" +
+		"  ingestion hand-over fetch-text --from links.txt --limit 10",
 }
 
 var handOverSendCmd = &cobra.Command{
