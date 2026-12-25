@@ -29,25 +29,35 @@ var handOverCmd = &cobra.Command{
 
 var handOverSendCmd = &cobra.Command{
 	Use:   "send",
-	Short: "Queue the hand-over of each finished item that was never handed over",
-	Long: "Queues the first hand-over of each item that is placed, archived or dropped\n" +
-		"and was never handed over, in key order. A book's chapter is never handed\n" +
-		"over, because its book's text goes whole. A worker whose [hand-over] table\n" +
-		"names the content library sends each one: the item's original first where\n" +
-		"it lives in no home, then the item with its reading parse's text, its\n" +
-		"critiques, its note, its outcome and the list it goes on.\n" +
+	Short: "Queue the hand-over of each past item that the library lacks or holds as it was",
+	Long: "Queues a hand-over of past items that are placed, archived or dropped, in key\n" +
+		"order. A book's chapter is never handed over, because its book's text goes\n" +
+		"whole. A worker whose [hand-over] table names the content library sends each\n" +
+		"one: the item's original first where it lives in no home, then the item with\n" +
+		"its reading parse's text, its scan's findings, its critiques, its note, its\n" +
+		"outcome and the list it goes on.\n" +
 		"\n" +
-		"The service hands an item over in the write that finishes it, and again\n" +
-		"whenever what it sends changes. An item that finished before the service\n" +
-		"held the stage waits for this. --settled names those items, and is required.\n" +
+		"The service hands an item over in the write that finishes it, and again in\n" +
+		"each write that changes what it sends. Two kinds of past item wait for this\n" +
+		"instead, and exactly one flag names which:\n" +
+		"\n" +
+		"  --settled  each item that finished before the service held the stage, and\n" +
+		"             was never handed over\n" +
+		"  --changed  each item handed over before whose hand-over now sends something\n" +
+		"             else with no write since, such as after a release that sends a\n" +
+		"             new field, at its next revision\n" +
 		"\n" +
 		"Each run sends one Idempotency-Key, and its retries send the same, so the\n" +
-		"service queues each batch once.",
+		"service queues each batch once. A run again queues only the items left.",
 	Example: "  # the first ten past items, to read them in the library before the rest\n" +
 		"  ingestion hand-over send --settled --limit 10\n" +
 		"\n" +
 		"  # every past item\n" +
-		"  ingestion hand-over send --settled",
+		"  ingestion hand-over send --settled\n" +
+		"\n" +
+		"  # after a release that sends more, ten items first, then the rest\n" +
+		"  ingestion hand-over send --changed --limit 10\n" +
+		"  ingestion hand-over send --changed",
 	Args: cobra.NoArgs,
 	RunE: runHandOverSend,
 }
@@ -94,7 +104,10 @@ var handOverFetchTextCmd = &cobra.Command{
 
 func init() {
 	goclikit.AsNamespace(handOverCmd)
-	handOverSendCmd.Flags().Bool("settled", false, "Queue the items that finished before (required)")
+	handOverSendCmd.Flags().Bool("settled", false, "Queue the items that finished before and were never handed over")
+	handOverSendCmd.Flags().Bool("changed", false, "Queue the items handed over before whose hand-over now sends something else")
+	handOverSendCmd.MarkFlagsOneRequired("settled", "changed")
+	handOverSendCmd.MarkFlagsMutuallyExclusive("settled", "changed")
 	handOverSendCmd.Flags().Int("limit", 0, "Queue at most this many items, and every one where 0")
 	handOverSendCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
 	handOverSendCmd.Flags().String("api", "", "Call this server rather than the config file's api")
@@ -113,16 +126,14 @@ func init() {
 
 func runHandOverSend(cmd *cobra.Command, _ []string) error {
 	settled, _ := cmd.Flags().GetBool("settled")
+	changed, _ := cmd.Flags().GetBool("changed")
 	limit, _ := cmd.Flags().GetInt("limit")
 	asJSON, _ := cmd.Flags().GetBool("json")
 	api, _ := cmd.Flags().GetString("api")
-	switch {
-	case !settled:
-		return fmt.Errorf("%w: --settled queues the items that finished before, and an item that finishes later is queued as it finishes", goclikit.ErrUsage)
-	case limit < 0:
+	if limit < 0 {
 		return fmt.Errorf("%w: --limit is 0 for every item, or how many to queue, not %d", goclikit.ErrUsage, limit)
 	}
-	body, err := json.Marshal(handover.SendRequest{Settled: true, Limit: limit})
+	body, err := json.Marshal(handover.SendRequest{Settled: settled, Changed: changed, Limit: limit})
 	if err != nil {
 		return err
 	}

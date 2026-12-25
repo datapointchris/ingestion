@@ -28,43 +28,67 @@ func Reconcile(ctx context.Context, tx *store.Tx, r store.ItemRecords, moved boo
 	return err
 }
 
-// Queue queues the first hand-over of up to limit finished items that were
-// never handed over, in key order after the key after. It answers the keys it
-// queued, the last key it read, and whether no key is left past that one.
-func Queue(ctx context.Context, tx *store.Tx, after string, limit int) (queued []string, last string, done bool, err error) {
+// Past names the past items that Queue reads.
+type Past string
+
+const (
+	// PastSettled is each finished item that was never handed over, such as
+	// one that finished before the service held the stage.
+	PastSettled Past = "settled"
+	// PastChanged is each item handed over before whose hand-over now sends
+	// something else, with no write since that touched it, such as after a
+	// release that sends a new field. Reconcile runs only in a write that
+	// touches an item, so it queues none of them.
+	PastChanged Past = "changed"
+)
+
+// Queue queues a hand-over of up to limit of the past items that past names,
+// in key order after the key after, from one page of keys. It answers the keys
+// it queued, the last key it read, and whether no key is left past that one.
+// A page to a call keeps a write that queues few items as short as one that
+// queues many.
+func Queue(ctx context.Context, tx *store.Tx, past Past, after string, limit int) (queued []string, last string, done bool, err error) {
 	const page = 200
+	read := tx.NeverHandedOver
+	if past == PastChanged {
+		read = tx.HandedOver
+	}
+	keys, err := read(ctx, after, page)
+	if err != nil {
+		return nil, after, false, err
+	}
 	placedOn := placedOnIn(ctx, tx)
 	last = after
-	for len(queued) < limit {
-		keys, err := tx.NeverHandedOver(ctx, last, page)
+	for _, key := range keys {
+		last = key
+		r, err := tx.Records(ctx, key)
 		if err != nil {
 			return queued, last, false, err
 		}
-		for _, key := range keys {
-			last = key
-			r, err := tx.Records(ctx, key)
+		if !Finished(r) {
+			continue
+		}
+		digest, err := Digest(r, placedOn)
+		if err != nil {
+			return queued, last, false, err
+		}
+		if past == PastChanged {
+			held, _, err := tx.HandOver(ctx, key)
 			if err != nil {
 				return queued, last, false, err
 			}
-			if !Finished(r) {
+			if held.Digest == digest {
 				continue
 			}
-			digest, err := Digest(r, placedOn)
-			if err != nil {
-				return queued, last, false, err
-			}
-			if _, err := tx.QueueHandOver(ctx, key, digest); err != nil {
-				return queued, last, false, err
-			}
-			if queued = append(queued, key); len(queued) == limit {
-				return queued, last, false, nil
-			}
 		}
-		if len(keys) < page {
-			return queued, last, true, nil
+		if _, err := tx.QueueHandOver(ctx, key, digest); err != nil {
+			return queued, last, false, err
+		}
+		if queued = append(queued, key); len(queued) == limit {
+			return queued, last, false, nil
 		}
 	}
-	return queued, last, false, nil
+	return queued, last, len(keys) < page, nil
 }
 
 // placedOnIn reads each placement's destination in the set in force, read

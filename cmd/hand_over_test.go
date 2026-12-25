@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -23,7 +25,9 @@ import (
 	"github.com/datapointchris/ingestion/handover"
 	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/publicweb"
+	"github.com/datapointchris/ingestion/scan"
 	"github.com/datapointchris/ingestion/server"
+	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/worker"
 )
 
@@ -55,6 +59,8 @@ type heldHandOver struct {
 	OutcomeCause string             `json:"outcome_cause"`
 	Lists        []string           `json:"lists"`
 	Original     *handover.Original `json:"original"`
+	RulesVersion string             `json:"rules_version"`
+	Findings     []handover.Finding `json:"findings"`
 }
 
 func newStandInLibrary(t *testing.T, provider *authtest.Provider) *standInLibrary {
@@ -205,6 +211,80 @@ func TestADroppedItemHasARowWithItsCauseAndIsOnNoList(t *testing.T) {
 	}
 	if held, _ := library.held(key); held.Revision != 2 || held.Outcome != "placed" || !slices.Equal(held.Lists, []string{"articles"}) {
 		t.Errorf("after the placement the library holds %s as %s, want revision 2 placed on articles", key, jsonOf(held))
+	}
+}
+
+// foundACommandAndAThreat scans each parse as rules-1 finding one command
+// that the text suggests and one span aimed at its reader.
+type foundACommandAndAThreat struct{ client *worker.Client }
+
+func (foundACommandAndAThreat) Capability() string { return scan.Capability }
+
+func (h foundACommandAndAThreat) Run(ctx context.Context, task worker.Task) worker.Result {
+	parse, err := h.client.TaskParse(ctx, task.ID, task.LeaseToken, store.ParsePick{})
+	if err != nil {
+		reason := err.Error()
+		return worker.Result{Outcome: server.OutcomeFailed, Error: &reason}
+	}
+	return worker.Result{Outcome: server.OutcomeDone, Outputs: []server.ReportOutput{{
+		Producer: scan.Producer, ProducerVersion: store.ScanVersion("rules-1", parse.Extractor, parse.ExtractorVersion),
+		State: store.OutputDone, InputProducer: &parse.Extractor, InputVersion: &parse.ExtractorVersion,
+		Findings: []store.Finding{{Rule: "ingestion.command", Severity: "info", Length: 3}, {Rule: "test-instruction", Severity: "high", Length: 4}},
+		Spans:    []store.Span{{Rule: "ingestion.command", Span: "Its"}, {Rule: "test-instruction", Span: "body"}},
+	}}}
+}
+
+// A release that sends more leaves each past item's hand-over as it was,
+// because no write touched the item. send --changed hands such an item over
+// again at its next revision, with the kind that each finding's rule
+// suggests and the scan's rules, and a run again queues none.
+func TestSendChangedHandsOverAgainAnItemThatAnOlderReleaseHandedOver(t *testing.T) {
+	p := newGatedPipeline(t, exampleSetWith(t, sideDefaults))
+	library := newStandInLibrary(t, p.provider)
+	key := "reddit/t3_bb3"
+	p.landExports(t, map[string][]byte{"first": redditExport(redditSave("t3_bb3", "golang"))})
+	p.parse(t, extract.Builtin())
+	if out, err := runCLI(t, "review", "drop", key, "--cause", "subreddit", "--config", p.config); err != nil {
+		t.Fatalf("review drop printed %q, %v", out, err)
+	}
+	p.run(t, foundACommandAndAThreat{p.worker})
+	sender := p.handOverSender(t, library)
+	if ran := p.run(t, sender); ran != 1 {
+		t.Fatalf("the worker ran %d hand-overs after the drop, want 1", ran)
+	}
+	held, _ := library.held(key)
+	if held.RulesVersion != "rules-1" || len(held.Findings) != 2 || held.Findings[0].Suggests != "command" || held.Findings[1].Suggests != "" {
+		t.Fatalf("the library holds the scan of %s as %s, want rules-1 with a command suggested and a threat", key, jsonOf(held))
+	}
+
+	db, err := sql.Open("sqlite", p.storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.ExecContext(t.Context(), `UPDATE hand_overs SET digest = 'what-an-older-release-sent' WHERE item_key = ?`, key); err != nil {
+		t.Fatal(err)
+	}
+	sent := func() handover.SendAnswer {
+		t.Helper()
+		out, err := runCLI(t, "hand-over", "send", "--changed", "--json", "--config", p.config)
+		var answer handover.SendAnswer
+		if err != nil || json.Unmarshal([]byte(out), &answer) != nil {
+			t.Fatalf("hand-over send --changed printed %q, %v", out, err)
+		}
+		return answer
+	}
+	if answer := sent(); !slices.Equal(answer.Keys, []string{key}) {
+		t.Fatalf("send --changed queued %q, want the item whose hand-over moved", answer.Keys)
+	}
+	if ran := p.run(t, sender); ran != 1 {
+		t.Fatalf("the worker ran %d hand-overs after send --changed, want 1", ran)
+	}
+	if again, _ := library.held(key); again.Revision != held.Revision+1 {
+		t.Errorf("after send --changed the library holds %s at revision %d, want %d", key, again.Revision, held.Revision+1)
+	}
+	if answer := sent(); answer.Queued != 0 {
+		t.Errorf("a second send --changed queued %q, want none", answer.Keys)
 	}
 }
 

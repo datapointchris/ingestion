@@ -2172,6 +2172,26 @@ line 1  url/<hash>  title filled  not-read: its parse failed: the page was not f
   of kind `text-not-read` wherever an item's parse failed and none is done. A parse done later
   takes it away.
 
+### `ingestion hand-over send` queues the hand-over of past items that the content library lacks or holds as they were
+
+```text
+$ ingestion hand-over send --changed --limit 10
+Queued the hand-over of 10 items.
+```
+
+- **The service hands an item over in each write that finishes it or changes what it sends.** Two
+  kinds of past item wait for this command instead, and exactly one flag names which.
+  - `--settled` queues each finished item that was never handed over, such as one that finished
+    before the service held the stage.
+  - `--changed` queues each item handed over before whose hand-over now sends something else with
+    no write since, at its next revision. A release that sends a new field leaves every past item
+    so, because no write touched it.
+- **`--limit` queues at most that many**, in key order. A run again queues only the items left, so
+  ten first and then the rest is two runs.
+- **Each finding of the scan names what it suggests.** A finding whose rule lists something that
+  the text suggests, such as a command, a link or code, carries that kind as `suggests`. The body
+  names the reading scan's rules as `rules_version`.
+
 Each delivery ends in one outcome, which `items show` prints with the app's id for the record:
 
 ```text

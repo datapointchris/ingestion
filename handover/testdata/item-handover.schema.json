@@ -81,6 +81,10 @@
       "$ref": "#/$defs/HandedParse",
       "description": "Parse is the item's text, and absent where none was read out of it."
     },
+    "rules_version": {
+      "type": "string",
+      "description": "RulesVersion names the scanner rules that read the text and made findings. It is absent where no\nscan read the text."
+    },
     "findings": {
       "items": {
         "$ref": "#/$defs/Finding"
@@ -142,6 +146,10 @@
         },
         "span": {
           "type": "string"
+        },
+        "suggests": {
+          "type": "string",
+          "description": "Suggests is the kind of thing that the text suggests to its reader, such as command, link or code,\nwhere the rule lists a suggestion rather than flags an instruction aimed at an agent. It is absent\nfor every other finding."
         }
       },
       "additionalProperties": false,

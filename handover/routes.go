@@ -25,11 +25,22 @@ import (
 const CodeNotFinished = "item_not_finished"
 
 // SendRequest is what POST /api/v1/hand-overs reads. Settled asks for the
-// first hand-over of each finished item that was never handed over, and Limit
-// bounds how many, with 0 for every one.
+// first hand-over of each finished item that was never handed over. Changed
+// asks for the next hand-over of each item handed over before whose hand-over
+// now sends something else. Exactly one of them is true. Limit bounds how
+// many, with 0 for every one.
 type SendRequest struct {
 	Settled bool `json:"settled"`
+	Changed bool `json:"changed,omitempty"`
 	Limit   int  `json:"limit,omitempty"`
+}
+
+// past is the past items that req asks for.
+func (req SendRequest) past() Past {
+	if req.Changed {
+		return PastChanged
+	}
+	return PastSettled
 }
 
 // SendAnswer is what POST /api/v1/hand-overs answers: how many items it
@@ -41,7 +52,7 @@ type SendAnswer struct {
 }
 
 // Routes are the route that builds a leased hand-over's body and the route
-// that queues the first hand-over of past items.
+// that queues the hand-over of past items.
 func Routes(st *store.Store, log *slog.Logger) server.Routes {
 	if log == nil {
 		log = slog.Default()
@@ -201,20 +212,21 @@ func cutAt(s string, n int) string {
 // holds its one writer longer.
 const QueuePage = 100
 
-// send queues the first hand-over of past finished items, a page to a write,
-// once per Idempotency-Key, so a retry of a lost answer queues no second
-// batch. A retry of a request that stopped partway queues the items left.
+// send queues the hand-over of past items, a page of keys to a write, once
+// per Idempotency-Key, so a retry of a lost answer queues no second batch. A
+// retry of a request that stopped partway queues the items left.
 func send(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Logger) {
 	var req SendRequest
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
-		server.Refuse(w, http.StatusBadRequest, server.CodeInvalidBody, "the body is a JSON object of settled and limit: %v", err)
+		server.Refuse(w, http.StatusBadRequest, server.CodeInvalidBody, "the body is a JSON object of settled, changed and limit: %v", err)
 		return
 	}
 	switch {
-	case !req.Settled:
-		server.Refuse(w, http.StatusBadRequest, server.CodeInvalidBody, "settled is true, which queues the items already settled, and nothing else is queued here")
+	case req.Settled == req.Changed:
+		server.Refuse(w, http.StatusBadRequest, server.CodeInvalidBody,
+			"exactly one of settled and changed is true: settled queues the items never handed over, and changed the items whose hand-over now sends something else")
 		return
 	case req.Limit < 0:
 		server.Refuse(w, http.StatusBadRequest, server.CodeInvalidBody, "limit is 0 for every item, or how many to queue, not %d", req.Limit)
@@ -222,7 +234,11 @@ func send(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Log
 	}
 	ctx := r.Context()
 	caller, key := server.CallerOf(r), server.RequestKey(r)
-	sum := sha256.Sum256([]byte(strconv.FormatBool(req.Settled) + "/" + strconv.Itoa(req.Limit)))
+	fingerprinted := strconv.FormatBool(req.Settled) + "/" + strconv.Itoa(req.Limit)
+	if req.Changed {
+		fingerprinted += "/changed"
+	}
+	sum := sha256.Sum256([]byte(fingerprinted))
 	fingerprint := hex.EncodeToString(sum[:])
 	var prior *store.KeyedRequest
 	priorOf := func(tx *store.Tx) (bool, error) {
@@ -245,7 +261,7 @@ func send(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Log
 		err = st.Update(ctx, func(tx *store.Tx) error {
 			var keys []string
 			var err error
-			keys, after, done, err = Queue(ctx, tx, after, want)
+			keys, after, done, err = Queue(ctx, tx, req.past(), after, want)
 			answer.Keys = append(answer.Keys, keys...)
 			return err
 		})
@@ -269,7 +285,7 @@ func send(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Log
 	}
 	switch {
 	case err != nil:
-		log.ErrorContext(ctx, "queue hand-overs", "error", err, "queued", len(answer.Keys))
+		log.ErrorContext(ctx, "queue hand-overs", "error", err, "past", req.past(), "queued", len(answer.Keys))
 		server.Refuse(w, http.StatusInternalServerError, server.CodeInternal, "the server could not queue the hand-overs")
 	case prior != nil && prior.Fingerprint != fingerprint:
 		server.Refuse(w, http.StatusConflict, server.CodeIdempotencyKeyReused,
@@ -279,7 +295,7 @@ func send(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Log
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(append(prior.Answer, '\n'))
 	default:
-		log.Info("queued hand-overs", "items", answer.Queued, "limit", req.Limit, "requested_by", caller)
+		log.Info("queued hand-overs", "past", req.past(), "items", answer.Queued, "limit", req.Limit, "requested_by", caller)
 		server.JSON(w, http.StatusCreated, answer)
 	}
 }

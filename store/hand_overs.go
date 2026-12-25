@@ -105,6 +105,25 @@ func (t *Tx) NeverHandedOver(ctx context.Context, after string, limit int) ([]st
 	return keys, rows.Err()
 }
 
+// HandedOver reads up to limit keys after after, in key order, of items that
+// a hand-over was queued for.
+func (t *Tx) HandedOver(ctx context.Context, after string, limit int) ([]string, error) {
+	rows, err := t.tx.QueryContext(ctx, `SELECT item_key FROM hand_overs WHERE item_key > ? ORDER BY item_key LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read the items handed over: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
+}
+
 // HandOverRead is what one hand-over of an item reads, in one snapshot: the
 // item's records and the revision it sends, and through EachUnit the units of
 // a parse, a row at a time.

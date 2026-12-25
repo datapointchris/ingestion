@@ -49,12 +49,14 @@ const redditExportsEnv = "INGESTION_REDDIT_EXPORTS_DIR"
 // pipeline is the service's store, landing and routes, a worker's client, and
 // a CLI config that reaches them.
 type pipeline struct {
-	st       *store.Store
-	lander   *landing.Lander
-	api      *httptest.Server
-	provider *authtest.Provider
-	config   string
-	person   *http.Client
+	st *store.Store
+	// storePath is the store's SQLite file.
+	storePath string
+	lander    *landing.Lander
+	api       *httptest.Server
+	provider  *authtest.Provider
+	config    string
+	person    *http.Client
 	// service is the worker's own client, under its service token.
 	service *http.Client
 	worker  *worker.Client
@@ -79,7 +81,8 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 	ctx := t.Context()
 	dir := t.TempDir()
 	ahead := &atomic.Int64{}
-	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"),
+	storePath := filepath.Join(dir, "ingestion.db")
+	st, err := store.Open(ctx, storePath,
 		store.WithClock(func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }), store.WithPhaseMove(critique.AfterPhaseMove),
 		store.WithSettled(handover.Reconcile))
 	if err != nil {
@@ -130,7 +133,7 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 		Scopes: []string{server.ScopeTasksClaim},
 	}).Client(ctx)
 	return &pipeline{
-		st: st, lander: lander, api: api, provider: provider, config: config, service: service, ahead: ahead,
+		st: st, storePath: storePath, lander: lander, api: api, provider: provider, config: config, service: service, ahead: ahead,
 		worker: worker.NewClient(api.URL, service),
 		person: oauth2.NewClient(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: person})),
 	}

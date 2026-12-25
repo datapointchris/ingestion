@@ -26,6 +26,7 @@ import (
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/route"
+	"github.com/datapointchris/ingestion/scan"
 	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/ypl"
 )
@@ -62,6 +63,7 @@ type Head struct {
 	Liked        *bool        `json:"liked,omitempty"`
 	Zone         store.Zone   `json:"zone"`
 	ScanCleared  bool         `json:"scan_cleared"`
+	RulesVersion string       `json:"rules_version,omitempty"`
 	Findings     []Finding    `json:"findings,omitempty"`
 	Original     *Original    `json:"original,omitempty"`
 	Annotations  []Annotation `json:"annotations,omitempty"`
@@ -71,7 +73,8 @@ type Head struct {
 }
 
 // Finding is one of the reading parse's scan findings, with the span that
-// the scan kept for it.
+// the scan kept for it. Suggests is the kind that its rule lists, as
+// scan.Suggests reads it, and empty for a rule whose match flags an attack.
 type Finding struct {
 	Rule     string `json:"rule"`
 	Severity string `json:"severity"`
@@ -79,6 +82,7 @@ type Finding struct {
 	Offset   int    `json:"offset"`
 	Length   int    `json:"length"`
 	Span     string `json:"span,omitempty"`
+	Suggests string `json:"suggests,omitempty"`
 }
 
 // Original is the file that the item came from. Home is where it lives in a
@@ -187,7 +191,9 @@ func HeadOf(r store.ItemRecords, placedOn PlacedOn) (Head, *store.Output) {
 	}
 	parse := store.ReadingParse(r.Outputs)
 	if parse != nil {
-		h.Findings = findingsOf(store.ReadingScan(r.Outputs))
+		if read := store.ReadingScan(r.Outputs); read != nil {
+			h.RulesVersion, h.Findings = store.ScanRules(read.ProducerVersion), findingsOf(read)
+		}
 	}
 	return h, parse
 }
@@ -262,17 +268,15 @@ func originalOf(r store.ItemRecords) *Original {
 	return o
 }
 
-// findingsOf is each finding of scan, with the span it kept, and nil where
-// no scan read the reading parse.
-func findingsOf(scan *store.Output) []Finding {
-	if scan == nil {
-		return nil
-	}
-	findings := make([]Finding, len(scan.Findings))
-	for i, f := range scan.Findings {
+// findingsOf is each finding of read, a scan, with the span it kept and the
+// kind that its rule suggests.
+func findingsOf(read *store.Output) []Finding {
+	findings := make([]Finding, len(read.Findings))
+	for i, f := range read.Findings {
 		findings[i] = Finding{Rule: f.Rule, Severity: f.Severity, Unit: f.Unit, Offset: f.Offset, Length: f.Length}
-		if i < len(scan.Spans) {
-			findings[i].Span = scan.Spans[i].Span
+		findings[i].Suggests, _ = scan.Suggests(f.Rule)
+		if i < len(read.Spans) {
+			findings[i].Span = read.Spans[i].Span
 		}
 	}
 	return findings
