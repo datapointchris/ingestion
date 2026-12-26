@@ -10,7 +10,7 @@ require (
 	github.com/datapointchris/earnedtrust v0.1.0
 	github.com/datapointchris/goapiauth v0.3.0
 	github.com/datapointchris/goclikit v0.7.0
-	github.com/datapointchris/goclilogin v0.9.2
+	github.com/datapointchris/goclilogin v0.12.1
 	github.com/datapointchris/gofleetresources v0.5.0
 	github.com/datapointchris/goselfupdate v0.11.6
 	github.com/datapointchris/gotermboard v0.80.0
