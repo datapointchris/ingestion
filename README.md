@@ -233,7 +233,8 @@ client_id = "slate-svc-ingestion"
   sightings' fields without `ingestion.items.read`. One that places items from it for a person
   needs `ingestion.review.place`. One that marks an item `low-quality` or `read` for a person
   needs `ingestion.marks.write`, and one that promotes a gate family `ingestion.trust.promote`.
-  One that asks for the read of a video's top comments needs `ingestion.comments.read`.
+  One that asks for the read of a video's top comments needs `ingestion.comments.request`,
+  because the ask queues a model task.
   One that holds a connector needs `ingestion.connectors.hold`. A release spends the model
   stages on every item that the connector's first fill held. So releasing takes
   `ingestion.connectors.release`, and no other scope grants it.
@@ -1739,7 +1740,7 @@ Archiving such an item writes the read mark. A read mark disagrees with the gate
 ### `c` reads what a video's top comments say, once, when a person asks
 
 `c` on a video's card posts to `POST /api/v1/items/{key}/comments`, under
-`ingestion.comments.read`, and the answer holds to `schemas/item-comments.schema.json`. The first
+`ingestion.comments.request`, and the answer holds to `schemas/item-comments.schema.json`. The first
 request queues one task of capability `comments`. Each later request answers how that read
 stands, so nothing reads comments in a batch. The review list carries how each item's read
 stands, and null where no source of the build reads its comments:

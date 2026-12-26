@@ -20,7 +20,7 @@ const (
 	PromoteGateFamilyScope   = "ingestion.trust.promote"
 	PushItemScope            = "ingestion.items.push"
 	PutRoutingRuleScope      = "ingestion.routing-rules.write"
-	ReadItemCommentsScope    = "ingestion.comments.read"
+	ReadItemCommentsScope    = "ingestion.comments.request"
 	ReleaseConnectorScope    = "ingestion.connectors.release"
 	ReplayStageScope         = "ingestion.items.replay"
 	ReportTaskScope          = "ingestion.tasks.claim"
