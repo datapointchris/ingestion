@@ -38,7 +38,7 @@ const Format = "reddit-export"
 const Zone = store.Outside
 
 func init() {
-	connectors.RegisterDropHandler(Format, Zone, landDrop)
+	connectors.RegisterDropHandler(Format, Zone, Accepts, landDrop)
 	landing.RegisterSourceTime(MediaTypeSave, saveCreated)
 	// A subreddit's only identifier is its name, which an outsider chose, so a save's channel
 	// has no ChannelID.
@@ -65,6 +65,11 @@ const (
 	KindTop    = "reddit-top"
 	KindThread = "reddit-thread"
 )
+
+// Accepts says what file Format takes and what writes it. The drop command's
+// help lists it, and Parse's refusal of a file that is not one names it.
+const Accepts = "the JSON object that the Reddit export bookmarklet writes, of kind " +
+	KindSaved + ", " + KindTop + " or " + KindThread
 
 // The media types of an export and of one save split from it.
 const (
@@ -173,7 +178,7 @@ type saved struct {
 func Parse(raw []byte) (Export, error) {
 	var e Export
 	if err := json.Unmarshal(raw, &e); err != nil {
-		return e, fmt.Errorf("not a Reddit export: %w", err)
+		return e, fmt.Errorf("not a Reddit export: expected %s: %w", Accepts, err)
 	}
 	switch e.Kind {
 	case KindSaved, KindTop, KindThread:
