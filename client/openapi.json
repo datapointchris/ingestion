@@ -6402,7 +6402,7 @@
         },
         "summary": "Ask for the read of an item's top comments, and how it stands",
         "x-ingestion-repeat": "byContent",
-        "x-ingestion-scope": "ingestion.comments.read"
+        "x-ingestion-scope": "ingestion.comments.request"
       }
     },
     "/api/v1/items/{key}/critique": {

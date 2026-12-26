@@ -23,6 +23,7 @@ import (
 	"github.com/datapointchris/gofleetresources"
 	"github.com/spf13/cobra"
 
+	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/modelread"
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/server"
@@ -100,6 +101,8 @@ var itemsDropCmd = &cobra.Command{
 		"under its bytes' key, or goes through the handler registered for the\n" +
 		"connector's format, which can land each item the file holds as its child.\n" +
 		"Each item takes the connector's default tags and zone.\n" +
+		"\n" +
+		dropFormatsHelp() +
 		"\n" +
 		"The drop is keyed by the connector, the file's name, its media type and its\n" +
 		"bytes, so dropping the same file again answers what the first drop landed,\n" +
@@ -808,6 +811,19 @@ func byteSize(n int64) string {
 // every item the file holds, at about 0.4 s a Reddit save, so an export of a
 // few hundred saves outlasts the deadline every other command keeps.
 const dropDeadline = 10 * time.Minute
+
+// dropFormatsHelp is the drop command's paragraph on formats: each one that
+// this build registers, and the file it accepts.
+func dropFormatsHelp() string {
+	var b strings.Builder
+	b.WriteString("A connector's declaration names its format, as its format key. The formats\n" +
+		"that this build registers, and the file each one accepts:\n")
+	for _, f := range connectors.DropFormats() {
+		b.WriteString("  " + f.Name + "\n")
+		b.WriteString(wrapHelp("      ", "      ", strings.Fields(f.Accepts)) + "\n")
+	}
+	return b.String()
+}
 
 func runItemsDrop(cmd *cobra.Command, args []string) error {
 	connector, _ := cmd.Flags().GetString("connector")

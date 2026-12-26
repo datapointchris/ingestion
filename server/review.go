@@ -30,9 +30,10 @@ const (
 	ScopeReviewPlace = "ingestion.review.place"
 )
 
-// ScopeCommentsRead admits a caller to ask for the read of what an item's top
-// comments say, which costs one model call per item.
-const ScopeCommentsRead = "ingestion.comments.read"
+// ScopeCommentsRequest admits a caller to ask for the read of what an item's
+// top comments say. The ask queues a model task, which costs one model call per
+// item, so the scope names the request rather than a read.
+const ScopeCommentsRequest = "ingestion.comments.request"
 
 // CodeCommentsNotRead refuses a read of the comments of an item whose media
 // type no source that this build carries reads comments of.

@@ -13,6 +13,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/datapointchris/goclikit"
 	"github.com/datapointchris/goclilogin"
+	"github.com/datapointchris/ingestion/server"
 	"github.com/spf13/cobra"
 	"golang.org/x/oauth2"
 )
@@ -29,9 +30,6 @@ const keyringService = "ingestion-cli"
 // config file names, as a worker runs. It is read from the environment alone,
 // so it is never written to the file and no command prints it.
 const clientSecretEnv = "INGESTION_CLIENT_SECRET"
-
-// workerScope is what the worker's service client asks for.
-const workerScope = "ingestion.tasks.claim"
 
 // deliverSecretEnv is the variable that holds the secret of the service
 // client that the [deliver.<name>] table names, such as
@@ -302,8 +300,9 @@ func tokenSource(ctx context.Context, d goclilogin.Deployment) (oauth2.TokenSour
 		return goclilogin.CommandTokenSource(ctx, d.TokenCommand.Argv())
 	}
 	if secret := os.Getenv(clientSecretEnv); secret != "" {
+		// Every route that the worker calls carries the task scope in the route table.
 		return goclilogin.ClientCredentialsTokenSource(ctx,
-			goclilogin.ServiceClient{Issuer: d.Issuer.Value, ClientID: d.ClientID.Value, Scopes: []string{workerScope}}, secret)
+			goclilogin.ServiceClient{Issuer: d.Issuer.Value, ClientID: d.ClientID.Value, Scopes: []string{server.ScopeTasksClaim}}, secret)
 	}
 	login := loginConfig(d)
 	source, err := goclilogin.TokenSource(ctx, login, goclilogin.NewTokenStore(login))

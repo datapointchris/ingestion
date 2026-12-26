@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/store"
@@ -23,10 +25,12 @@ type Drop struct {
 // own item first. It marks with Refused an error that the file itself causes.
 type DropHandler func(ctx context.Context, l *landing.Lander, d Drop) ([]landing.Landed, error)
 
-// dropFormat is a registered drop handler and the zone of every item it lands.
+// dropFormat is a registered drop handler, the zone of every item it lands,
+// and what file it accepts.
 type dropFormat struct {
-	zone store.Zone
-	land DropHandler
+	zone    store.Zone
+	land    DropHandler
+	accepts string
 }
 
 // dropFormats holds each registered drop format by its name.
@@ -34,15 +38,33 @@ var dropFormats = map[string]dropFormat{}
 
 // RegisterDropHandler registers h under format, which a drop connector names
 // as its format. Every item that h lands takes zone. Where a connector names
-// format, it declares zone, or the set is refused. A package whose files split into items
-// of their own, such as an export holding many saves, registers its handler
-// from its own init. Registering a format twice panics, as a duplicate is a
-// build error.
-func RegisterDropHandler(format string, zone store.Zone, h DropHandler) {
+// format, it declares zone, or the set is refused. accepts says what file the
+// format takes and what writes it, for a person choosing what to drop. A
+// package whose files split into items of their own, such as an export holding
+// many saves, registers its handler from its own init. Registering a format
+// twice panics, as a duplicate is a build error.
+func RegisterDropHandler(format string, zone store.Zone, accepts string, h DropHandler) {
 	if _, taken := dropFormats[format]; taken {
 		panic("connectors: drop format " + format + " is registered twice")
 	}
-	dropFormats[format] = dropFormat{zone: zone, land: h}
+	dropFormats[format] = dropFormat{zone: zone, land: h, accepts: accepts}
+}
+
+// DropFormat is one registered drop format: its name, which a drop connector's
+// declaration names as its format, and what file it accepts.
+type DropFormat struct {
+	Name    string
+	Accepts string
+}
+
+// DropFormats answers each drop format that this build registers, by name.
+func DropFormats() []DropFormat {
+	formats := make([]DropFormat, 0, len(dropFormats))
+	for name, f := range dropFormats {
+		formats = append(formats, DropFormat{Name: name, Accepts: f.accepts})
+	}
+	slices.SortFunc(formats, func(a, b DropFormat) int { return strings.Compare(a.Name, b.Name) })
+	return formats
 }
 
 // Refused marks err as the refusal of a dropped file for what it holds, so

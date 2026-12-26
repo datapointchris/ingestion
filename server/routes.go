@@ -220,7 +220,7 @@ var (
 		Types: typesOf[MarkAnswer]("markItem", "Mark an item low-quality or read").taking(reflect.TypeFor[MarkRequest]()),
 	}
 	RouteItemComments = Route{
-		Pattern: "POST /api/v1/items/{key}/comments", Scope: ScopeCommentsRead, Repeat: RepeatByContent,
+		Pattern: "POST /api/v1/items/{key}/comments", Scope: ScopeCommentsRequest, Repeat: RepeatByContent,
 		Types: typesOf[ItemCommentsAnswer]("readItemComments", "Ask for the read of an item's top comments, and how it stands"),
 	}
 	RouteItemCritique = Route{

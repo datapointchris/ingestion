@@ -56,6 +56,8 @@ var gatesRoutingRulesPutCmd = &cobra.Command{
 		"any of --connector, --tag, and --field with each --value it holds for, and each\n" +
 		"one named must hold on one of the item's sightings. --review-share is the share\n" +
 		"of matched items that wait in review as rule-would-hide instead, from 0 to 1.\n" +
+		"Give --review-share, exactly one of --block or --keep, and at least one of\n" +
+		"--connector, --tag or --field.\n" +
 		"\n" +
 		"The write runs the side gate again over each scanned item that waits on it,\n" +
 		"and over each item that the rule's earlier version dropped or sent to review,\n" +
