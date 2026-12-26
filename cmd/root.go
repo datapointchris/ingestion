@@ -68,6 +68,13 @@ var rootCmd = &cobra.Command{
 	SilenceUsage: true,
 }
 
+// The root is a namespace: a word that names no command is a usage error,
+// whether it comes bare, with --help or after `help`. AsNamespace keeps runBare,
+// which answers a bare line and the browser's start itself.
+func init() {
+	goclikit.AsNamespace(rootCmd)
+}
+
 // runBare opens `ingestion tui` for a person at a terminal, prints the help for a program or an
 // agent with none, and refuses a word that names no command, as cobra would. A browser starts
 // its native messaging host with the extension's origin as the one argument, so an origin
