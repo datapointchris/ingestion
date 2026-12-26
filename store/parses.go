@@ -114,10 +114,29 @@ func (t *Tx) putUnits(ctx context.Context, key, extractor, version string, units
 	if held > 0 {
 		return nil
 	}
+	if len(units) == 0 {
+		return nil
+	}
+	// One statement prepared for every unit, because a parse can hold tens of
+	// thousands of units, and Tx.put builds and prepares its INSERT per row.
+	// DO NOTHING keeps parse_units an appended table, as tables.go declares it.
+	insert, err := t.tx.PrepareContext(ctx, `INSERT INTO parse_units (item_key, extractor, extractor_version, n, label, text, created_ts)
+		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (item_key, extractor, extractor_version, n) DO NOTHING`)
+	if err != nil {
+		return fmt.Errorf("write parse_units: %w", err)
+	}
+	defer func() { _ = insert.Close() }()
+	created := t.stamp()
 	for _, u := range units {
-		row := ParseUnit{ItemKey: key, Extractor: extractor, ExtractorVersion: version, N: u.N, Label: u.Label, Text: u.Text, CreatedTS: t.stamp()}
-		if err := t.put(ctx, table("parse_units"), row); err != nil {
-			return err
+		var label any
+		if u.Label != nil {
+			label = *u.Label
+		}
+		if _, err := insert.ExecContext(ctx, key, extractor, version, u.N, label, u.Text, created); err != nil {
+			if strings.Contains(err.Error(), "FOREIGN KEY") {
+				return fmt.Errorf("write parse_units: %w", ErrNoItem)
+			}
+			return fmt.Errorf("write parse_units: %w", err)
 		}
 	}
 	return nil
