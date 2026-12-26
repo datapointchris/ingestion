@@ -35,10 +35,29 @@ var rootCmd = &cobra.Command{
 		"one place it belongs. Bare ingestion opens `ingestion tui`, and prints this\n" +
 		"help with no terminal.\n" +
 		"\n" +
+		"Start by pointing this machine at a service with `ingestion auth login <url>`,\n" +
+		"or run one here with `ingestion serve`. Apply the connectors that feed it with\n" +
+		"`ingestion connectors apply <dir>`. Then read what waits on you with\n" +
+		"`ingestion review list`, or place it in `ingestion tui`.\n" +
+		"\n" +
 		"Every command answers --help.",
-	Example: "  ingestion\n" +
+	Example: "  # point this machine at the service and log in\n" +
+		"  ingestion auth login https://ingestion.example.com\n" +
+		"\n" +
+		"  # apply a directory of connector declarations as the set in force\n" +
+		"  ingestion connectors apply ./declarations\n" +
+		"\n" +
+		"  # land a downloaded export through a drop connector\n" +
+		"  ingestion items drop ~/Downloads/reddit-saved.json --connector reddit-exports\n" +
+		"\n" +
+		"  # list the items that wait on a person's placement\n" +
+		"  ingestion review list\n" +
+		"\n" +
+		"  # open the review and history tabs, as bare ingestion does at a terminal\n" +
+		"  ingestion tui\n" +
+		"\n" +
+		"  # print this build's version, and update it\n" +
 		"  ingestion --version\n" +
-		"  ingestion version\n" +
 		"  ingestion update",
 	Args: cobra.ArbitraryArgs,
 	RunE: runBare,
