@@ -131,9 +131,51 @@ jobs:
   # deploy/ goes out beside it as manifests:<version>, with the image pinned by
   # digest. A cluster following the manifests by semver deploys the release
   # with no other step.
-  image:
+  image-commit:
+    name: Name the image's commit and its date
     needs: [release]
     if: needs.release.outputs.version != ''
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: read
+    outputs:
+      short: ${{ steps.commit.outputs.short }}
+      date: ${{ steps.commit.outputs.date }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same commit and date goreleaser stamps into the release's binaries.
+      - name: Name the commit and its date
+        id: commit
+        run: |
+          echo "short=${GITHUB_SHA::7}" >>"$GITHUB_OUTPUT"
+          echo "date=$(git log -1 --format=%cI HEAD)" >>"$GITHUB_OUTPUT"
+
+  image-build:
+    name: Build and push the image
+    needs: [release, image-commit]
+    uses: datapointchris/reusable-workflows/.github/workflows/image-build.yml@v1
+    permissions:
+      contents: read
+      packages: write
+    with:
+      image: ghcr.io/${{ github.repository_owner }}/ingestion
+      tags: |
+        type=raw,value=${{ needs.release.outputs.version }}
+        type=raw,value=latest
+      build-args: |
+        VERSION=${{ needs.release.outputs.version }}
+        COMMIT=${{ needs.image-commit.outputs.short }}
+        DATE=${{ needs.image-commit.outputs.date }}
+      push: true
+      runs-on: '"ubuntu-26.04"'
+
+  image:
+    name: Publish the manifests
+    needs: [release, image-build]
     runs-on: ubuntu-26.04
     # A named bash runs with pipefail.
     defaults:
@@ -151,44 +193,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The same commit and date goreleaser stamps into the release's binaries.
-      - name: Name the commit and its date
-        id: commit
-        run: |
-          echo "short=${GITHUB_SHA::7}" >>"$GITHUB_OUTPUT"
-          echo "date=$(git log -1 --format=%cI HEAD)" >>"$GITHUB_OUTPUT"
-
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          cache-binary: false # a job that publishes restores no cache
-
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        id: build
-        with:
-          context: .
-          build-args: |
-            VERSION=${{ env.VERSION }}
-            COMMIT=${{ steps.commit.outputs.short }}
-            DATE=${{ steps.commit.outputs.date }}
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ env.VERSION }}
-            ${{ env.IMAGE }}:latest
-
       - name: Name the image by its digest
         id: image
         env:
-          BUILT: ${{ steps.build.outputs.digest }}
+          BUILT: ${{ needs.image-build.outputs.digest }}
         run: |
           [[ $BUILT == sha256:* ]] || { echo "the build named no digest: '$BUILT'" >&2; exit 1; }
           echo "ref=$IMAGE@$BUILT" >>"$GITHUB_OUTPUT"
           echo "Image \`$IMAGE:$VERSION\` as \`$IMAGE@$BUILT\`" >>"$GITHUB_STEP_SUMMARY"
+
+      # flux and cosign push with Docker's config. The token reaches docker on
+      # stdin, never on its command line.
+      - name: Log in to ghcr.io
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
 
       - name: Install flux, kustomize and cosign
         run: |
