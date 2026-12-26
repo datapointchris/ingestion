@@ -2186,6 +2186,12 @@ Queued the hand-over of 10 items.
   - `--changed` queues each item handed over before whose hand-over now sends something else with
     no write since, at its next revision. A release that sends a new field leaves every past item
     so, because no write touched it.
+- **A hand-over that the content library refuses for a field it does not read waits for the
+  library's release that reads it.** The library and this service release apart, so a new field
+  can reach the library before the release that reads it. The task tries again with the worker's
+  backoff, at most an hour apart, and is not failed. Its error holds the library's message, which
+  names the field, then each side's version as that side reports it, or `unread`:
+  `versions: ingestion 0.63.0, content library v0.40.0`.
 - **`--limit` queues at most that many**, in key order. A run again queues only the items left, so
   ten first and then the rest is two runs.
 - **Each finding of the scan names what it suggests.** A finding whose rule lists something that

@@ -557,5 +557,5 @@ func openHandOver(ctx context.Context, table serviceClient, issuer string, serve
 		log.Error("[hand-over] cannot open, so the worker claims no "+store.StageHandOver+" task", "error", err)
 		return nil
 	}
-	return handover.NewSender(serve, client, table.API)
+	return handover.NewSender(serve, client, table.API, buildVersion())
 }

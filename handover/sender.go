@@ -26,13 +26,16 @@ const Scope = "content-library.items.hand-over"
 const (
 	libraryRevisionSuperseded = "revision_superseded"
 	libraryOriginalNotHeld    = "original_not_held"
+	libraryUnknownField       = "unknown_field"
 )
 
 // The bounds on each call to the content library, past its own deadlines of
-// five minutes on an original and one on an item.
+// five minutes on an original and one on an item. The read of its version
+// after a refusal only adds a line to an outcome already decided.
 const (
-	originalTimeout = 6 * time.Minute
-	itemTimeout     = 2 * time.Minute
+	originalTimeout    = 6 * time.Minute
+	itemTimeout        = 2 * time.Minute
+	versionReadTimeout = 10 * time.Second
 )
 
 // Sender is the worker's handler of hand-over tasks. It reads each body
@@ -42,12 +45,15 @@ type Sender struct {
 	serve   *worker.Client
 	library *http.Client
 	api     string
+	version string
 }
 
 // NewSender sends through library, which carries the content library's
 // token, to the library at api, reading each body and original from serve.
-func NewSender(serve *worker.Client, library *http.Client, api string) *Sender {
-	return &Sender{serve: serve, library: library, api: strings.TrimRight(api, "/")}
+// version is this build's release, which a refusal of a field the library
+// does not read names beside the library's.
+func NewSender(serve *worker.Client, library *http.Client, api, version string) *Sender {
+	return &Sender{serve: serve, library: library, api: strings.TrimRight(api, "/"), version: version}
 }
 
 func (s *Sender) Capability() string { return store.StageHandOver }
@@ -57,8 +63,11 @@ func (s *Sender) SlotLimit() int { return 1 }
 
 // Run sends the task's item. An item that is not placed, archived or dropped,
 // and one the library holds at a later revision, end it done. A refusal that names what
-// was wrong with the body fails it. Every other failure tries again with the
-// worker's backoff, and a library that asked for a wait spends no attempt.
+// was wrong with the body fails it. A refusal of a field that the running
+// library does not read tries again, because the library and this service
+// release apart, and the library's release that reads the field takes it.
+// Every other failure tries again with the worker's backoff, and a library
+// that asked for a wait spends no attempt.
 func (s *Sender) Run(ctx context.Context, task worker.Task) worker.Result {
 	if task.ItemKey == nil {
 		return failed("a hand-over task names the item it sends")
@@ -142,6 +151,8 @@ func (s *Sender) answer(task worker.Task, what string, req *http.Request) (worke
 			wait = time.Duration(seconds) * time.Second
 		}
 		return worker.Result{Outcome: server.OutcomeRetry, Error: &why, RetryAfter: wait, Wait: true}, false
+	case resp.StatusCode == http.StatusUnprocessableEntity && refusal.Code == libraryUnknownField:
+		return retry(task, why+"\n"+s.versions(req.Context())), false
 	case resp.StatusCode >= 500, resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden,
 		refusal.Code == libraryOriginalNotHeld:
 		return retry(task, why), false
@@ -149,18 +160,62 @@ func (s *Sender) answer(task worker.Task, what string, req *http.Request) (worke
 	return failed(why), false
 }
 
-// libraryRefusal is the content library's refusal: its code, and each thing
-// it found wrong with the body. Neither quotes the item's text.
+// versions names this build's release and the library's, each as that side
+// reports it, and the library's as unread where its GET /version did not
+// answer. It draws nothing from the two, because a library pinned or rolled
+// back on purpose makes any such conclusion wrong.
+func (s *Sender) versions(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), versionReadTimeout)
+	defer cancel()
+	library := "unread"
+	if reported, err := s.libraryVersion(ctx); err == nil && reported != "" {
+		library = reported
+	}
+	return fmt.Sprintf("versions: ingestion %s, content library %s", s.version, library)
+}
+
+// libraryVersion is the release that the library's open GET /version answers.
+func (s *Sender) libraryVersion(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.api+"/version", nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := s.library.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GET /version answered %d", resp.StatusCode)
+	}
+	var reported struct {
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&reported); err != nil {
+		return "", err
+	}
+	return reported.Version, nil
+}
+
+// libraryRefusal is the content library's refusal: its code, its message for
+// a person, and each thing it found wrong with the body. None quotes the
+// item's text, so the message names a refused field and no value.
 type libraryRefusal struct {
 	Code    string   `json:"code"`
+	Message string   `json:"message"`
 	Invalid []string `json:"invalid"`
 }
 
 func (r libraryRefusal) String() string {
-	if len(r.Invalid) == 0 {
+	parts := []string{r.Code}
+	if r.Message != "" && r.Message != r.Code {
+		parts = append(parts, r.Message)
+	}
+	parts = append(parts, r.Invalid...)
+	if len(parts) == 1 {
 		return r.Code
 	}
-	return r.Code + ": " + strings.Join(r.Invalid, "; ")
+	return r.Code + ": " + strings.Join(parts[1:], "; ")
 }
 
 func readRefusal(resp *http.Response) libraryRefusal {
