@@ -214,9 +214,11 @@ jobs:
           release/install-tools "$RUNNER_TEMP/bin" flux kustomize cosign
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
 
-      # --reproducible makes a re-run send the same bytes for the same digest.
-      # The source and revision travel in the artifact, and Flux reports them
-      # beside what it applied.
+      # Pushed as manifests:unsigned-<version>, a tag that is no semver
+      # version. A deployment following a version range therefore cannot see
+      # the artifact before its signature exists. --reproducible makes a re-run
+      # send the same bytes for the same digest. The source and revision travel
+      # in the artifact, and Flux reports them beside what it applied.
       - name: Push the manifests
         id: manifests
         env:
@@ -224,12 +226,12 @@ jobs:
         run: |
           work=$RUNNER_TEMP/manifests
           release/pin-manifests --image "$IMAGE_REF" --version "$VERSION" --out "$work"
-          pushed=$(flux push artifact "oci://$MANIFESTS:$VERSION" --path="$work" \
+          pushed=$(flux push artifact "oci://$MANIFESTS:unsigned-$VERSION" --path="$work" \
             --source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --revision="$VERSION@sha1:$GITHUB_SHA" \
             --reproducible --output=json | jq -r .digest)
           [[ $pushed == sha256:* ]] || { echo "flux push named no digest: '$pushed'" >&2; exit 1; }
           echo "ref=$MANIFESTS@$pushed" >>"$GITHUB_OUTPUT"
-          echo "Manifests \`$MANIFESTS:$VERSION\` as \`$MANIFESTS@$pushed\`" >>"$GITHUB_STEP_SUMMARY"
+          echo "Manifests \`$MANIFESTS:unsigned-$VERSION\` as \`$MANIFESTS@$pushed\`" >>"$GITHUB_STEP_SUMMARY"
 
       # Keyless, so the signing certificate names this workflow on this ref and
       # no key exists to keep. A deployment verifies the artifact against that
@@ -245,3 +247,11 @@ jobs:
           cosign verify --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             "$IMAGE_REF" "$MANIFESTS_REF" >/dev/null
+
+      # A signature belongs to the digest, so the version tag added here points
+      # at an artifact that already verifies. A deployment following the range
+      # sees the version only once it can apply it.
+      - name: Tag the signed manifests with the version
+        run: |
+          flux tag artifact "oci://$MANIFESTS:unsigned-$VERSION" --tag="$VERSION"
+          echo "Manifests tagged \`$MANIFESTS:$VERSION\`" >>"$GITHUB_STEP_SUMMARY"
