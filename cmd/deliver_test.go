@@ -23,7 +23,7 @@ func (p *pipeline) learningDeliverer(t *testing.T, learning *standInLearning) wo
 	t.Helper()
 	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
 	cfg := fileConfig{Deliver: map[string]deliverTable{deliver.LearningResources: {serviceClient: serviceClient{API: learning.URL, ClientID: learningClient}}}}
-	handlers := workerHandlers(p.worker, openDeliverers(t.Context(), cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, quiet)
+	handlers := workerHandlers(p.worker, extract.Builtin(), openDeliverers(t.Context(), cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, quiet)
 	i := slices.IndexFunc(handlers, func(h worker.Handler) bool {
 		return h.Capability() == store.DeliverCapability(deliver.LearningResources)
 	})

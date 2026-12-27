@@ -1,0 +1,10 @@
+# The Python libraries that a Mac desk's venv installs for audio-whisper-mlx.
+# release/python-requirements-mlx.txt pins each library with its hashes, written by:
+#   MACOSX_DEPLOYMENT_TARGET=15.0 uv pip compile release/python-requirements-mlx.in --generate-hashes \
+#     --python-version 3.13 --python-platform aarch64-apple-darwin --no-header -o release/python-requirements-mlx.txt
+# MLX publishes wheels for macOS 15 and later alone, so the target is 15.0.
+
+# audio-whisper-mlx's mlx-whisper, which runs Whisper on MLX and the Mac's GPU.
+# Its model files come from release/download-whisper-model-mlx rather than the
+# network.
+mlx-whisper

@@ -72,8 +72,10 @@ var tasksRetryCmd = &cobra.Command{
 	Short: "Queue a failed task again",
 	Long: "Queues a failed task again, with its attempts and backoff cleared, and prints\n" +
 		"it. A model stage's task whose run failed then dispatches a new run, under a\n" +
-		"key that names the failed one. A task that is queued or leased is printed as\n" +
-		"it stands, so its run is never sent twice. A task that ended done is refused,\n" +
+		"key that names the failed one. A queued task that a worker declined keeps its\n" +
+		"place and has its declines cleared, so that client's worker may lease it\n" +
+		"again. A task that is otherwise queued, or leased, is printed as it stands, so\n" +
+		"its run is never sent twice. A task that ended done is refused,\n" +
 		"and `items replay` runs its stage again. A failed prompt-proposal task is\n" +
 		"refused once a later proposal reads its misses. tasks list --state failed\n" +
 		"lists the failed tasks, and items show prints why each failed.",
@@ -178,6 +180,9 @@ func writeTasks(w io.Writer, answer server.TasksAnswer) {
 		}
 		if t.HeldBy != nil {
 			state += " (held by " + *t.HeldBy + ")"
+		}
+		if len(t.DeclinedBy) > 0 {
+			state += " (declined by " + strings.Join(t.DeclinedBy, ", ") + ")"
 		}
 		_, _ = printStripped(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
 			t.ID, taskSubject(t), t.Stage, t.Capability, state, t.Attempts, lease, localTime(t.UpdatedTS))

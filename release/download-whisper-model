@@ -42,12 +42,18 @@ dropbox-dash/faster-whisper-large-v3-turbo 0a363e9161cbc7ed1431c9597a8ceaf0c4f78
 dropbox-dash/faster-whisper-large-v3-turbo 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf model.bin e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da
 '
 
+# Each file downloads beside its target and replaces it only once its SHA-256
+# matches, so a cut or wrong download leaves the file that was there.
+partial=
+trap 'rm -f "$partial"' EXIT
 while read -r repository commit path sha256; do
   [ -n "$repository" ] || continue
   target=$directory/large-v3-turbo/$path
   mkdir -p "$(dirname "$target")"
-  curl -fsSL --retry 3 -o "$target" "https://huggingface.co/$repository/resolve/$commit/$path"
-  printf '%s  %s\n' "$sha256" "$target" | sha256sum -c --quiet - \
+  partial=$target.part
+  curl -fsSL --retry 3 -o "$partial" "https://huggingface.co/$repository/resolve/$commit/$path"
+  printf '%s  %s\n' "$sha256" "$partial" | sha256sum -c --quiet - \
     || die "$repository's $path at $commit does not match its pinned SHA-256"
+  mv -f "$partial" "$target"
   echo "downloaded $repository $path"
 done <<<"$pins"

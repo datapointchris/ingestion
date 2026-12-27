@@ -1,0 +1,264 @@
+#!/usr/bin/env -S python3 -I
+"""Transcribe the audio read on stdin with mlx-whisper on Apple Silicon, and write what it heard as JSON lines.
+
+It writes what audio-whisper writes. The first line is the audio's info:
+
+    {"language": "en", "language_probability": 0.98, "duration_ms": 312000, "voiced_ms": 290000}
+
+language is what the model heard, and null where it heard no speech. Each
+later line is one segment of speech, in order:
+
+    {"start_ms": 0, "duration_ms": 4200, "text": "..."}
+
+A desk's worker runs it in place of the image's audio-whisper, under the
+command that its [worker.whisper] table names, such as a venv's python3 from
+release/python-requirements-mlx.txt running this file. mlx-whisper runs the
+model on the Mac's GPU through MLX, and there is no other engine here.
+
+The audio arrives in any container that ffmpeg reads. It is written to a file
+in the run's directory first, because a container such as MP4 may keep its
+index at its end, which a pipe cannot seek back to. ffmpeg decodes it to 16 kHz
+mono, and the model reads it CHUNK_SECONDS at a time, so memory stays flat
+however long the audio runs. A word that spans a chunk's end may split.
+
+The model is the MLX conversion of large-v3-turbo, at float16, read from the
+directory that --model names, which release/download-whisper-model-mlx fills
+at a pinned commit, and never from the network. mlx-whisper has no
+voice-activity filter, so voiced_ms is the time that its segments with text
+span. The language is detected over each chunk's first 30 seconds until a
+chunk holds speech, and every later chunk is read in it. Audio that ffmpeg
+cannot decode exits 1 naming why, and never quotes the audio.
+
+With --describe it reads no audio. It loads the model and runs it over a
+second of silence, so an engine that cannot run on this Mac fails here, and
+then prints one JSON line of what shapes a transcript, which the worker reads
+once at start to version each parse:
+
+    {"revision": 1, "engine": "mlx-whisper", "library_version": "0.4.3",
+     "model": "whisper-large-v3-turbo", "pins": [...], "pins_digest": "0123456789ab",
+     "ffmpeg_version": "8.0.1"}
+
+pins are each library in the engine's closure as name==version, each model
+file with its SHA-256, and ffmpeg's version, and pins_digest is the first 12
+hex digits of their SHA-256, one a line.
+"""
+
+import os
+
+# Set before huggingface_hub is imported, so no model is fetched at run time.
+os.environ["HF_HUB_OFFLINE"] = "1"
+
+import argparse
+import hashlib
+import importlib.metadata as metadata
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+# Where Homebrew installs ffmpeg on Apple Silicon. The worker runs this program
+# with a PATH that holds no Homebrew directory, so ffmpeg is named by its path.
+FFMPEG = "/opt/homebrew/bin/ffmpeg"
+SAMPLE_RATE = 16000
+# Ten minutes of 16 kHz float32 audio is 38 MB, beside the model's 1.6 GB.
+CHUNK_SECONDS = 600
+# Raised by a change to this program's own settings.
+REVISION = 1
+ENGINE = "mlx-whisper"
+# The libraries that this program imports, whose closure --describe pins.
+LIBRARIES = ["mlx-whisper", "numpy"]
+
+
+def fail(reason):
+    print(f"audio-whisper-mlx: {reason}", file=sys.stderr)
+    sys.exit(1)
+
+
+def last_line(path):
+    """The last line of the file at path, read from its last 4 KiB, or "" where it holds none."""
+    with open(path, "rb") as f:
+        f.seek(max(0, os.path.getsize(path) - 4096))
+        lines = f.read().decode("utf-8", "replace").strip().splitlines()
+    return lines[-1] if lines else ""
+
+
+def chunks(path, ffmpeg, log):
+    """Yield the audio at path as float32 16 kHz mono, CHUNK_SECONDS at a time.
+
+    ffmpeg's stderr goes to the file at log rather than a pipe, because damaged
+    audio can make ffmpeg log more than a pipe holds before its stdout ends.
+    """
+    import numpy as np
+
+    with open(log, "wb") as errors:
+        decoder = subprocess.Popen(
+            [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path,
+             "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "-"],
+            stdout=subprocess.PIPE, stderr=errors,
+        )
+    size = CHUNK_SECONDS * SAMPLE_RATE * 2
+    try:
+        while True:
+            raw = decoder.stdout.read(size)
+            if not raw:
+                break
+            yield np.frombuffer(raw[: len(raw) - len(raw) % 2], dtype=np.int16).astype(np.float32) / 32768.0
+    finally:
+        decoder.stdout.close()
+        if decoder.wait() != 0:
+            fail("ffmpeg could not decode the audio: " + (last_line(log) or f"it exited {decoder.returncode}"))
+
+
+def canonical(name):
+    """A library's name as its distribution is looked up, such as mlx-whisper."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def library_pins(roots):
+    """name==version of each library in roots' closure as the venv holds it, sorted.
+
+    A requirement behind an extra is not followed, and one that is not
+    installed, such as another platform's, is left out.
+    """
+    found, queue = {}, list(roots)
+    while queue:
+        name = canonical(queue.pop())
+        if name in found:
+            continue
+        try:
+            dist = metadata.distribution(name)
+        except metadata.PackageNotFoundError:
+            if name in map(canonical, roots):
+                fail(f"--describe found no {name} installed")
+            continue
+        found[name] = dist.version
+        for requirement in dist.requires or []:
+            spec, _, marker = requirement.partition(";")
+            if "extra" not in marker:
+                queue.append(re.match(r"[A-Za-z0-9._-]+", spec.strip()).group(0))
+    return [f"{name}=={version}" for name, version in sorted(found.items())]
+
+
+def model_pins(model):
+    """Each file in the model's directory with its SHA-256, by name, skipping hidden files."""
+    pins = []
+    for name in sorted(os.listdir(model)):
+        path = os.path.join(model, name)
+        if name.startswith(".") or not os.path.isfile(path):
+            continue
+        digest = hashlib.sha256()
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                digest.update(block)
+        pins.append(f"{name} {digest.hexdigest()}")
+    if not pins:
+        fail(f"--describe found no model file in {model}")
+    return pins
+
+
+def ffmpeg_version(ffmpeg):
+    """The version that ffmpeg -version's first line names, such as 8.0.1."""
+    try:
+        first = subprocess.run([ffmpeg, "-version"], capture_output=True, check=True, text=True).stdout.split("\n", 1)[0]
+    except (OSError, subprocess.CalledProcessError) as e:
+        fail(f"--describe could not run {ffmpeg} -version: {e}")
+    words = first.split()
+    if len(words) < 3 or words[:2] != ["ffmpeg", "version"]:
+        fail(f"{ffmpeg} -version names no version on its first line")
+    return words[2]
+
+
+def describe(model, ffmpeg):
+    """One JSON line of what shapes a transcript, as the module's docstring shows it."""
+    ffmpeg_at = ffmpeg_version(ffmpeg)
+    pins = library_pins(LIBRARIES) + model_pins(model) + ["ffmpeg " + ffmpeg_at]
+    return {
+        "revision": REVISION, "engine": ENGINE, "library_version": metadata.version(ENGINE),
+        "model": os.path.basename(os.path.normpath(model)), "pins": pins,
+        "pins_digest": hashlib.sha256("\n".join(pins).encode()).hexdigest()[:12], "ffmpeg_version": ffmpeg_at,
+    }
+
+
+def load(model):
+    """The model in its directory, loaded through the holder that transcribe reads."""
+    import mlx.core as mx
+    from mlx_whisper.transcribe import ModelHolder
+
+    # transcribe loads the model through the same holder, at the same path
+    # and dtype, so the weights load once.
+    return ModelHolder.get_model(model, mx.float16)
+
+
+def detect(model, audio):
+    """The language most likely spoken in audio's first 30 seconds, and its probability."""
+    import mlx.core as mx
+    from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
+
+    mel = log_mel_spectrogram(audio[:N_SAMPLES], n_mels=model.dims.n_mels, padding=N_SAMPLES)
+    _, probs = model.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))
+    heard = max(probs, key=probs.get)
+    return heard, float(probs[heard])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--model", required=True,
+                        help="the MLX model's directory, which release/download-whisper-model-mlx fills")
+    parser.add_argument("--ffmpeg", default=FFMPEG, help="the ffmpeg binary (default %(default)s)")
+    parser.add_argument("--describe", action="store_true",
+                        help="print what shapes a transcript as one JSON line, once the model has run over a second of silence")
+    args = parser.parse_args()
+    if not os.path.isfile(os.path.join(args.model, "config.json")):
+        fail(f"--model {args.model} holds no config.json, so it is no MLX model's directory")
+    if args.describe:
+        import numpy as np
+
+        description = describe(args.model, args.ffmpeg)
+        detect(load(args.model), np.zeros(SAMPLE_RATE, dtype=np.float32))
+        json.dump(description, sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    from mlx_whisper import transcribe
+
+    workdir = os.environ.get("TMPDIR") or tempfile.gettempdir()
+    path = os.path.join(workdir, "audio")
+    with open(path, "wb") as f:
+        shutil.copyfileobj(sys.stdin.buffer, f, 1 << 20)
+    if os.path.getsize(path) == 0:
+        fail("stdin held no audio")
+
+    model = load(args.model)
+    language, probability, decoded, voiced_ms = None, 0.0, 0, 0
+    segments = []
+    for audio in chunks(path, args.ffmpeg, os.path.join(workdir, "ffmpeg.log")):
+        offset_ms = decoded * 1000 // SAMPLE_RATE
+        decoded += len(audio)
+        heard, heard_probability = (language, probability) if language else detect(model, audio)
+        found = transcribe(audio, path_or_hf_repo=args.model, language=heard, verbose=None)["segments"]
+        spoke = False
+        for s in found:
+            text = " ".join(s["text"].split())
+            if text:
+                start = offset_ms + round(s["start"] * 1000)
+                duration = max(0, offset_ms + round(s["end"] * 1000) - start)
+                segments.append({"start_ms": start, "duration_ms": duration, "text": text})
+                voiced_ms += duration
+                spoke = True
+        if language is None and spoke:
+            language, probability = heard, heard_probability
+    os.remove(path)
+
+    out = sys.stdout
+    json.dump({"language": language, "language_probability": round(probability, 4),
+               "duration_ms": decoded * 1000 // SAMPLE_RATE, "voiced_ms": voiced_ms}, out)
+    out.write("\n")
+    for s in segments:
+        json.dump(s, out, ensure_ascii=False)
+        out.write("\n")
+
+
+if __name__ == "__main__":
+    main()

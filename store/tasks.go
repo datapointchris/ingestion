@@ -85,8 +85,11 @@ type Task struct {
 	WaitingSinceTS *string `json:"waiting_since_ts"`
 	NotBeforeTS    *string `json:"not_before_ts"`
 	Error          *string `json:"error"`
-	CreatedTS      string  `json:"created_ts"`
-	UpdatedTS      string  `json:"updated_ts"`
+	// DeclinedBy names each caller whose worker handed the task back after
+	// its run failed, which no claim of that caller leases again.
+	DeclinedBy []string `json:"declined_by"`
+	CreatedTS  string   `json:"created_ts"`
+	UpdatedTS  string   `json:"updated_ts"`
 }
 
 // Lapsed says whether t is leased and its lease ran out by now, which returns
@@ -248,6 +251,7 @@ func (t *Tx) Enqueue(ctx context.Context, task Task) (Task, error) {
 	task.ID = randomHex(16)
 	task.State, task.Attempts = TaskQueued, 0
 	task.HeldBy, task.LeaseHolder, task.LeaseToken, task.LeaseExpiresTS, task.Error = nil, nil, nil, nil, nil
+	task.DeclinedBy = []string{}
 	if task.ItemKey != nil && slices.Contains(modelStages, task.Stage) {
 		holder, err := t.firstFillHold(ctx, *task.ItemKey)
 		if err != nil {
@@ -438,6 +442,15 @@ type Claim struct {
 	// most, and a grouped one takes its group's bound in place of its own.
 	SlotGroups map[string]SlotGroup
 	Lease      time.Duration
+	// Caller is who signed the claim, as server.CallerOf names it. The claim
+	// leases no task that Caller's worker declined.
+	Caller string
+	// After holds the claim back from each task of a capability it names
+	// until the task has waited that long since it was created, so another
+	// worker, such as a desk's, claims it first. A lapse or a retry keeps
+	// the task's created_ts, so a task whose desk lease lapsed is taken at
+	// once where it waited that long already.
+	After map[string]time.Duration
 	// Admit, where it is not nil, runs before the claim leases each task, and
 	// answers whether the task runs now. The zero Admitted leases it.
 	Admit func(ctx context.Context, tx *Tx, task Task) (Admitted, error)
@@ -536,9 +549,10 @@ type Leased struct {
 // capability it holds, the oldest first: each queued task past its backoff
 // that no connector holds, and each leased task whose lease lapsed. It leases
 // no more of a capability than c.MaxByCapability names, and no more of a slot
-// group's capabilities together than c.SlotGroups names. Every claim runs
-// through the one writer, so two workers asking at once never lease one task
-// twice.
+// group's capabilities together than c.SlotGroups names. It leases no task
+// that c.Caller declined, nor one younger than c.After names for its
+// capability. Every claim runs through the one writer, so two workers asking
+// at once never lease one task twice.
 func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 	var claimed []Leased
 	err := s.Update(ctx, func(tx *Tx) error {
@@ -562,6 +576,15 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 			args = append(args, capability)
 		}
 		args = append(args, now, now)
+		held := ""
+		for _, capability := range slices.Sorted(maps.Keys(c.After)) {
+			held += " AND NOT (capability = ? AND created_ts > ?)"
+			args = append(args, capability, Stamp(tx.at.Add(-c.After[capability])))
+		}
+		if c.Caller != "" {
+			held += " AND NOT EXISTS (SELECT 1 FROM json_each(tasks.declined_by) WHERE value = ?)"
+			args = append(args, c.Caller)
+		}
 		// Each claimable task's place among its partition's, the oldest
 		// first, which the partition's own bound caps: its slot group's, or
 		// its capability's.
@@ -580,7 +603,7 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 					FROM tasks
 					WHERE capability IN (?`+strings.Repeat(", ?", len(c.Worker.Capabilities)-1)+`)
 					AND ((state = 'queued' AND held_by IS NULL AND (not_before_ts IS NULL OR not_before_ts <= ?))
-						OR (state = 'leased' AND lease_expires_ts <= ?))))
+						OR (state = 'leased' AND lease_expires_ts <= ?))`+held+`))
 			WHERE place <= `+bound+`
 			ORDER BY created_ts, task_rowid LIMIT ?`, args...)
 		if err != nil {
@@ -731,6 +754,10 @@ type Outcome struct {
 	// Wait marks a task queued again because its far end asked it to wait, or
 	// its worker stopped, so the claim spends none of its attempts.
 	Wait bool
+	// DeclinedBy names the caller whose worker hands the task back after its
+	// run failed, which queues it again. The claim spends none of its
+	// attempts, and no claim of that caller leases the task again.
+	DeclinedBy string
 }
 
 // Report ends the lease that token holds on task id, with outcome. write runs
@@ -746,6 +773,9 @@ func (s *Store) Report(ctx context.Context, id string, token int64, outcome Outc
 	case TaskDone, TaskFailed, TaskQueued:
 	default:
 		return Task{}, fmt.Errorf("a task ends done, failed or queued again, not %q", outcome.State)
+	}
+	if outcome.DeclinedBy != "" && outcome.State != TaskQueued {
+		return Task{}, fmt.Errorf("a declined task is queued again, not %q", outcome.State)
 	}
 	var task Task
 	err := s.Update(ctx, func(tx *Tx) error {
@@ -778,6 +808,13 @@ func (s *Store) Report(ctx context.Context, id string, token int64, outcome Outc
 			if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET attempts = max(attempts - 1, 0),
 				waiting_since_ts = coalesce(waiting_since_ts, ?) WHERE id = ?`, tx.stamp(), id); err != nil {
 				return fmt.Errorf("end task %s waiting: %w", id, err)
+			}
+		}
+		if outcome.State == TaskQueued && outcome.DeclinedBy != "" {
+			if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET attempts = max(attempts - 1, 0),
+				declined_by = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(declined_by) UNION SELECT ?))
+				WHERE id = ?`, outcome.DeclinedBy, id); err != nil {
+				return fmt.Errorf("end task %s declined: %w", id, err)
 			}
 		}
 		task, err = tx.task(ctx, id)
@@ -826,12 +863,14 @@ func (t *Tx) KeepRun(ctx context.Context, task Task, o Output, units []Unit) err
 	return ErrRunWithoutSubject
 }
 
-// RetryTask queues the failed task id again, with its attempts and backoff
-// cleared, and held where a held connector holds it, and answers it. A task
-// that is queued or leased is answered as it
-// is, so a retry sent twice queues it once. It answers ErrNoTask where there
-// is no such task, ErrTaskDone where it ended done, and ErrTaskSuperseded
-// where it drafts a proposal that a later one replaced.
+// RetryTask queues the failed task id again, with its attempts, its backoff
+// and its declines cleared, and held where a held connector holds it, and
+// answers it. It keeps the task's created_ts, which a claim's After reads. A
+// queued task keeps its place and has its declines cleared, so every client's
+// worker may lease it again. A leased task is answered as it is, so a retry
+// sent twice queues it once. It answers ErrNoTask where there is no such
+// task, ErrTaskDone where it ended done, and ErrTaskSuperseded where it drafts
+// a proposal that a later one replaced.
 func (s *Store) RetryTask(ctx context.Context, id string) (Task, error) {
 	var task Task
 	err := s.Update(ctx, func(tx *Tx) error {
@@ -851,7 +890,15 @@ func (tx *Tx) RetryTask(ctx context.Context, id string) (Task, error) {
 	switch task.State {
 	case TaskDone:
 		return Task{}, fmt.Errorf("task %s: %w", id, ErrTaskDone)
-	case TaskQueued, TaskLeased:
+	case TaskQueued:
+		if len(task.DeclinedBy) == 0 {
+			return task, nil
+		}
+		if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET declined_by = '[]', updated_ts = ? WHERE id = ?`, tx.stamp(), id); err != nil {
+			return Task{}, fmt.Errorf("clear task %s's declines: %w", id, err)
+		}
+		return tx.task(ctx, id)
+	case TaskLeased:
 		return task, nil
 	}
 	if task.ProposalID != nil {
@@ -868,7 +915,7 @@ func (tx *Tx) RetryTask(ctx context.Context, id string) (Task, error) {
 		return Task{}, err
 	}
 	if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET state = 'queued', held_by = ?, attempts = 0, lapses = 0, waiting_since_ts = NULL, error = NULL,
-		not_before_ts = NULL, updated_ts = ? WHERE id = ?`, holder, tx.stamp(), id); err != nil {
+		not_before_ts = NULL, declined_by = '[]', updated_ts = ? WHERE id = ?`, holder, tx.stamp(), id); err != nil {
 		return Task{}, fmt.Errorf("queue task %s again: %w", id, err)
 	}
 	return tx.task(ctx, id)

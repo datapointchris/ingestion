@@ -165,6 +165,7 @@ type ClaimAnswer struct {
 // ClaimRequest ClaimRequest is a worker asking for up to Max tasks whose capability it holds, each leased for LeaseSeconds.
 type ClaimRequest struct {
 	Capabilities    *[]string             `json:"capabilities"`
+	ClaimAfter      *map[string]int       `json:"claim_after,omitempty"`
 	LeaseSeconds    int                   `json:"lease_seconds"`
 	Max             int                   `json:"max"`
 	MaxByCapability *map[string]int       `json:"max_by_capability,omitempty"`
@@ -1297,7 +1298,8 @@ type ReportRequest struct {
 	Kinds   *[]ReportKindTemplate `json:"kinds,omitempty"`
 	Metrics *[]ReportMetrics      `json:"metrics,omitempty"`
 
-	// Outcome Outcome is OutcomeDone, OutcomeFailed or OutcomeRetry.
+	// Outcome Outcome is OutcomeDone, OutcomeFailed, OutcomeRetry or OutcomeDeclined.
+	// A declined task reports no outputs, delivery, metrics or kinds.
 	Outcome string          `json:"outcome"`
 	Outputs *[]ReportOutput `json:"outputs,omitempty"`
 
@@ -1657,18 +1659,22 @@ type TaskView struct {
 
 	// Connector Connector names a poll's connector, and the connector whose sighting a
 	// delete removes from its source.
-	Connector      *string `json:"connector"`
-	CreatedTS      string  `json:"created_ts"`
-	Destination    *string `json:"destination"`
-	HasError       bool    `json:"has_error"`
-	HeldBy         *string `json:"held_by"`
-	ID             string  `json:"id"`
-	ItemKey        *string `json:"item_key"`
-	Lapsed         bool    `json:"lapsed"`
-	LeaseExpiresTS *string `json:"lease_expires_ts"`
-	LeaseHolder    *string `json:"lease_holder"`
-	Model          *string `json:"model"`
-	NotBeforeTS    *string `json:"not_before_ts"`
+	Connector *string `json:"connector"`
+	CreatedTS string  `json:"created_ts"`
+
+	// DeclinedBy DeclinedBy names each caller whose worker handed the task back after
+	// its run failed, which no claim of that caller leases again.
+	DeclinedBy     *[]string `json:"declined_by"`
+	Destination    *string   `json:"destination"`
+	HasError       bool      `json:"has_error"`
+	HeldBy         *string   `json:"held_by"`
+	ID             string    `json:"id"`
+	ItemKey        *string   `json:"item_key"`
+	Lapsed         bool      `json:"lapsed"`
+	LeaseExpiresTS *string   `json:"lease_expires_ts"`
+	LeaseHolder    *string   `json:"lease_holder"`
+	Model          *string   `json:"model"`
+	NotBeforeTS    *string   `json:"not_before_ts"`
 
 	// ProposalID ProposalID names the prompt proposal that a prompt-proposal task drafts.
 	ProposalID *string `json:"proposal_id"`

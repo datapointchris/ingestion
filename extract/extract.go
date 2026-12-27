@@ -279,8 +279,18 @@ func NewRegistry(extractors ...Extractor) (*Registry, error) {
 
 // Builtin is the registry of every extractor that ingestion holds, and every
 // one that a source registered.
-func Builtin() *Registry {
-	r, err := NewRegistry(append(slices.Clone(builtin), registered...)...)
+func Builtin() *Registry { return BuiltinTranscribedBy(ImageTranscriber) }
+
+// BuiltinTranscribedBy is Builtin with a memo's audio transcribed by t, as a
+// desk's worker runs its own transcriber.
+func BuiltinTranscribedBy(t Transcriber) *Registry {
+	extractors := append(slices.Clone(builtin), registered...)
+	for i, e := range extractors {
+		if e.Name == AudioWhisper.Name {
+			extractors[i] = AudioWhisperBy(t)
+		}
+	}
+	r, err := NewRegistry(extractors...)
 	if err != nil {
 		panic("extract: " + err.Error())
 	}

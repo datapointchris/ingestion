@@ -363,6 +363,12 @@
             },
             "type": "object"
           },
+          "claim_after": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
           "lease_seconds": {
             "type": "integer"
           }
@@ -3936,7 +3942,7 @@
           },
           "outcome": {
             "type": "string",
-            "description": "Outcome is OutcomeDone, OutcomeFailed or OutcomeRetry."
+            "description": "Outcome is OutcomeDone, OutcomeFailed, OutcomeRetry or OutcomeDeclined.\nA declined task reports no outputs, delivery, metrics or kinds."
           },
           "error": {
             "type": "string"
@@ -5549,6 +5555,20 @@
               }
             ]
           },
+          "declined_by": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "DeclinedBy names each caller whose worker handed the task back after\nits run failed, which no claim of that caller leases again."
+          },
           "created_ts": {
             "type": "string"
           },
@@ -5577,6 +5597,7 @@
           "has_error",
           "not_before_ts",
           "waiting_since_ts",
+          "declined_by",
           "created_ts",
           "updated_ts"
         ],

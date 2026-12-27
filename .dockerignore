@@ -1,7 +1,9 @@
 # The build reads the Go module, the release scripts that install yr and
 # ffmpeg, check out the scan's rules and download Docling's and Whisper's
 # models, and the extractor programs' pinned Python libraries. What it never reads stays out of the context.
+# audio-whisper-mlx runs on a Mac desk alone, so the image carries none.
 .git
+extract/programs/audio-whisper-mlx
 .github
 .task
 deploy

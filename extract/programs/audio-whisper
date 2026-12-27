@@ -20,6 +20,20 @@ The model is large-v3-turbo at int8 on THREADS CPU threads, with beam 1 and
 the voice-activity filter. It is read from MODEL, which the image fills at a
 pinned revision, and never from the network. Audio that ffmpeg cannot decode
 exits 1 naming why, and never quotes the audio.
+
+With --describe it reads no audio. It loads the model and runs it over a
+second of silence, so an engine that cannot run fails here, and then prints
+one JSON line of what shapes a transcript, which a desk's worker reads once at
+start to version each parse:
+
+    {"revision": 1, "engine": "faster-whisper", "library_version": "1.2.1",
+     "model": "large-v3-turbo", "pins": [...], "pins_digest": "0123456789ab",
+     "ffmpeg_version": "8.0.1"}
+
+pins are each library in the engine's closure as name==version, each model
+file with its SHA-256, and ffmpeg's version, and pins_digest is the first 12
+hex digits of their SHA-256, one a line. The image's own parses keep the
+version extract.WhisperVersion fixes when the image is built.
 """
 
 import os
@@ -28,14 +42,14 @@ import os
 os.environ["HF_HUB_OFFLINE"] = "1"
 
 import argparse
+import hashlib
+import importlib.metadata as metadata
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
-
-import numpy as np
-from faster_whisper import WhisperModel
 
 MODEL = "/usr/local/share/ingestion/whisper-models/large-v3-turbo"
 FFMPEG = "/usr/local/bin/ffmpeg"
@@ -43,6 +57,13 @@ SAMPLE_RATE = 16000
 # Ten minutes of 16 kHz float32 audio is 38 MB, beside the model's 1.6 GB.
 CHUNK_SECONDS = 600
 THREADS = 4
+# Raised by a change to this program's own settings. extract's pins test holds
+# it to extract.WhisperVersion's leading number.
+REVISION = 1
+ENGINE = "faster-whisper"
+# The libraries that this program imports, whose closure --describe pins.
+# extract's pins test holds them to extract.whisperLibraries.
+LIBRARIES = ["faster-whisper", "numpy"]
 
 
 def fail(reason):
@@ -70,6 +91,8 @@ def chunks(path, ffmpeg, log):
              "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "-"],
             stdout=subprocess.PIPE, stderr=errors,
         )
+    import numpy as np
+
     size = CHUNK_SECONDS * SAMPLE_RATE * 2
     try:
         while True:
@@ -83,12 +106,97 @@ def chunks(path, ffmpeg, log):
             fail("ffmpeg could not decode the audio: " + (last_line(log) or f"it exited {decoder.returncode}"))
 
 
+def canonical(name):
+    """A library's name as its distribution is looked up, such as faster-whisper."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def library_pins(roots):
+    """name==version of each library in roots' closure as the venv holds it, sorted.
+
+    A requirement behind an extra is not followed, and one that is not
+    installed, such as another platform's, is left out.
+    """
+    found, queue = {}, list(roots)
+    while queue:
+        name = canonical(queue.pop())
+        if name in found:
+            continue
+        try:
+            dist = metadata.distribution(name)
+        except metadata.PackageNotFoundError:
+            if name in map(canonical, roots):
+                fail(f"--describe found no {name} installed")
+            continue
+        found[name] = dist.version
+        for requirement in dist.requires or []:
+            spec, _, marker = requirement.partition(";")
+            if "extra" not in marker:
+                queue.append(re.match(r"[A-Za-z0-9._-]+", spec.strip()).group(0))
+    return [f"{name}=={version}" for name, version in sorted(found.items())]
+
+
+def model_pins(model):
+    """Each file in the model's directory with its SHA-256, by name, skipping hidden files."""
+    pins = []
+    for name in sorted(os.listdir(model)):
+        path = os.path.join(model, name)
+        if name.startswith(".") or not os.path.isfile(path):
+            continue
+        digest = hashlib.sha256()
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                digest.update(block)
+        pins.append(f"{name} {digest.hexdigest()}")
+    if not pins:
+        fail(f"--describe found no model file in {model}")
+    return pins
+
+
+def ffmpeg_version(ffmpeg):
+    """The version that ffmpeg -version's first line names, such as 8.0.1."""
+    try:
+        first = subprocess.run([ffmpeg, "-version"], capture_output=True, check=True, text=True).stdout.split("\n", 1)[0]
+    except (OSError, subprocess.CalledProcessError) as e:
+        fail(f"--describe could not run {ffmpeg} -version: {e}")
+    words = first.split()
+    if len(words) < 3 or words[:2] != ["ffmpeg", "version"]:
+        fail(f"{ffmpeg} -version names no version on its first line")
+    return words[2]
+
+
+def describe(model, ffmpeg):
+    """One JSON line of what shapes a transcript, as the module's docstring shows it."""
+    ffmpeg_at = ffmpeg_version(ffmpeg)
+    pins = library_pins(LIBRARIES) + model_pins(model) + ["ffmpeg " + ffmpeg_at]
+    return {
+        "revision": REVISION, "engine": ENGINE, "library_version": metadata.version(ENGINE),
+        "model": os.path.basename(os.path.normpath(model)), "pins": pins,
+        "pins_digest": hashlib.sha256("\n".join(pins).encode()).hexdigest()[:12], "ffmpeg_version": ffmpeg_at,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", default=MODEL, help="the model's directory (default %(default)s)")
     parser.add_argument("--ffmpeg", default=FFMPEG, help="the ffmpeg binary (default %(default)s)")
     parser.add_argument("--threads", type=int, default=THREADS, help="CPU threads (default %(default)s)")
+    parser.add_argument("--describe", action="store_true", help="print what shapes a transcript as one JSON line, once the model has run over a second of silence")
     args = parser.parse_args()
+    from faster_whisper import WhisperModel
+
+    def load():
+        return WhisperModel(args.model, device="cpu", compute_type="int8", cpu_threads=args.threads, local_files_only=True)
+
+    if args.describe:
+        import numpy as np
+
+        description = describe(args.model, args.ffmpeg)
+        heard, _ = load().transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), language="en", beam_size=1, vad_filter=False)
+        list(heard)
+        json.dump(description, sys.stdout)
+        sys.stdout.write("\n")
+        return
 
     workdir = os.environ.get("TMPDIR") or tempfile.gettempdir()
     path = os.path.join(workdir, "audio")
@@ -97,7 +205,7 @@ def main():
     if os.path.getsize(path) == 0:
         fail("stdin held no audio")
 
-    model = WhisperModel(args.model, device="cpu", compute_type="int8", cpu_threads=args.threads, local_files_only=True)
+    model = load()
     language, probability, decoded, voiced = None, 0.0, 0, 0.0
     segments = []
     for audio in chunks(path, args.ffmpeg, os.path.join(workdir, "ffmpeg.log")):

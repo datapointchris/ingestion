@@ -462,7 +462,7 @@ func (p *pipeline) modelHandler(t *testing.T, models modelConfig, capability str
 // readers.
 func (p *pipeline) modelHandlerOver(t *testing.T, models modelConfig, contexts lens.Readers, capability string) worker.Handler {
 	t.Helper()
-	handlers := workerHandlers(p.worker, nil, openedSources{}, openModelPort(t.Context(), models, p.provider.URL, quiet), nil, contexts, quiet)
+	handlers := workerHandlers(p.worker, extract.Builtin(), nil, openedSources{}, openModelPort(t.Context(), models, p.provider.URL, quiet), nil, contexts, quiet)
 	if _, dispatchesKinds := store.KindStageOf(capability); dispatchesKinds {
 		p.refreshKinds(t, handlers)
 	}

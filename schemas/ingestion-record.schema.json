@@ -410,9 +410,10 @@
         "lapses": {"description": "How many leases in a row lapsed with no report accepted. Any accepted report sets it to 0, and the claim that finds a third fails the task. Absent from a record shipped before the store kept it.", "type": "integer", "minimum": 0},
         "waiting_since_ts": {"description": "When a report first said the task waits on its far end or on a stopping worker, and null where none has. A retry of a failed task clears it. Absent from a record shipped before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "not_before_ts": {"description": "The backoff's end.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
-        "created_ts": {"$ref": "#/$defs/timestamp"},
+        "declined_by": {"description": "Each caller, as the client and person that its token names, whose worker handed the task back after its run failed, such as a desk's worker whose transcriber crashed. No claim by one of them leases the task again. A person's retry of the task empties it. Absent from a record shipped before the store kept it.", "type": "array", "items": {"type": "string"}},
+        "created_ts": {"description": "When the task was queued. A lapse and a retry keep it, and a claim's claim_after counts from it.", "$ref": "#/$defs/timestamp"},
         "updated_ts": {"$ref": "#/$defs/timestamp"},
-        "error": {"description": "Why the task last failed.", "type": ["string", "null"]}
+        "error": {"description": "Why the task last failed, or why the worker that declined it handed it back.", "type": ["string", "null"]}
       }
     },
     "workers": {

@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,11 +46,26 @@ var whisperLibraries = []string{"faster-whisper", "numpy"}
 // change to the program's own settings raises the leading number.
 const WhisperVersion = "1+faster-whisper-" + FasterWhisperVersion + "-" + WhisperModel + "-" + WhisperPins
 
+// Transcriber is a program that writes what audio-whisper writes, as a
+// worker runs it: its command, the version that each parse it writes
+// names, and the model it runs.
+type Transcriber struct {
+	// Command is the program and its arguments, the program's absolute path
+	// first.
+	Command []string
+	Version string
+	Model   string
+}
+
+// ImageTranscriber is audio-whisper as the worker image installs it, whose
+// version names the pins that the image was built from.
+var ImageTranscriber = Transcriber{Command: []string{WhisperProgram}, Version: WhisperVersion, Model: WhisperModel}
+
 // AudioWhisper is the primary extractor of a memo's audio, in each container
 // that the push route lands a memo as. It runs audio-whisper over the item's
 // bytes in SlotGroupHeavy, so a memo, a video's audio and a book's Docling
 // parse never run at once on one worker.
-var AudioWhisper = AudioWhisperAt(WhisperProgram)
+var AudioWhisper = AudioWhisperBy(ImageTranscriber)
 
 // AudioWhisperTimeout bounds one parse by AudioWhisper. The longest memo that
 // the push route takes is the recording that server.MaxMemoBytes holds. A run
@@ -55,21 +73,98 @@ var AudioWhisper = AudioWhisperAt(WhisperProgram)
 // < <the audio>`, so the bound leaves room past it.
 const AudioWhisperTimeout = 12 * time.Hour
 
-// AudioWhisperAt is AudioWhisper, run by the audio-whisper program at
-// program. Each segment that holds speech becomes one unit, labeled by its
-// span as SpanLabel writes it, and the parse keeps an AudioAnswer.
-func AudioWhisperAt(program string) Extractor {
+// AudioWhisperBy is AudioWhisper, run by t, so a desk's worker transcribes a
+// memo with its own program under its own version. Each segment that holds
+// speech becomes one unit, labeled by its span as SpanLabel writes it, and
+// the parse keeps an AudioAnswer.
+func AudioWhisperBy(t Transcriber) Extractor {
+	var program string
+	if len(t.Command) > 0 {
+		program = t.Command[0]
+	}
 	return Extractor{
-		Name: "audio-whisper", Version: WhisperVersion, MediaType: store.MemoMediaTypes[0], AlsoReads: store.MemoMediaTypes[1:],
+		Name: "audio-whisper", Version: t.Version, MediaType: store.MemoMediaTypes[0], AlsoReads: store.MemoMediaTypes[1:],
 		Program: program, SlotGroup: SlotGroupHeavy, Timeout: AudioWhisperTimeout, LabelMeaning: LabelIsSpan,
 		Extract: func(ctx context.Context, body io.Reader) (Read, error) {
-			transcript, err := Transcribe(ctx, program, body)
+			transcript, err := Transcribe(ctx, t.Command, body)
 			if err != nil {
 				return Read{}, err
 			}
-			return memoRead(transcript)
+			return memoRead(t.Model, transcript)
 		},
 	}
+}
+
+// TranscriberDescription is the one JSON line that a transcriber program
+// prints for --describe: what shapes its transcripts, as a desk's worker
+// reads it once at start.
+type TranscriberDescription struct {
+	// Revision is the program's own, which a change to its settings raises.
+	Revision int `json:"revision"`
+	// Engine is the library that transcribes, such as mlx-whisper, at
+	// LibraryVersion.
+	Engine         string `json:"engine"`
+	LibraryVersion string `json:"library_version"`
+	// Model is the name of the model's directory.
+	Model string `json:"model"`
+	// Pins are each library in the engine's closure as name==version, each
+	// model file with its SHA-256, and ffmpeg's version, which PinsDigest
+	// digests.
+	Pins          []string `json:"pins"`
+	PinsDigest    string   `json:"pins_digest"`
+	FFmpegVersion string   `json:"ffmpeg_version"`
+}
+
+// Version is the version of each parse that d's program writes: its
+// revision, engine, library version, model, pins digest and ffmpeg version,
+// such as 1+mlx-whisper-0.4.3-whisper-large-v3-turbo-0123456789ab-ffmpeg-8.0.1.
+func (d TranscriberDescription) Version() string {
+	return fmt.Sprintf("%d+%s-%s-%s-%s-ffmpeg-%s", d.Revision, d.Engine, d.LibraryVersion, d.Model, d.PinsDigest, d.FFmpegVersion)
+}
+
+// versionPart is what each part of a described version may hold.
+var versionPart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+
+// describeTimeout bounds a --describe run, which reads each model file
+// whole to digest it, then loads the model and runs it over a second of
+// silence.
+const describeTimeout = 10 * time.Minute
+
+// DescribedTranscriber runs command with --describe once, through
+// isolatedprocess, and answers the transcriber that runs command under the
+// version that its description builds. It refuses a description that names
+// no revision, or a part that a version cannot hold.
+func DescribedTranscriber(ctx context.Context, command []string) (Transcriber, TranscriberDescription, error) {
+	var d TranscriberDescription
+	if len(command) == 0 || !filepath.IsAbs(command[0]) {
+		return Transcriber{}, d, fmt.Errorf("a transcriber's command names its program by an absolute path first, not %q", command)
+	}
+	ctx, cancel := context.WithTimeout(ctx, describeTimeout)
+	defer cancel()
+	var line []byte
+	_, err := isolatedprocess.Run(ctx, isolatedprocess.Command{
+		Path: command[0], Args: append(slices.Clone(command[1:]), "--describe"),
+		Stdout: func(r io.Reader) (err error) { line, err = io.ReadAll(io.LimitReader(r, lineMax)); return err },
+	})
+	if err != nil {
+		return Transcriber{}, d, fmt.Errorf("%s --describe: %w", command[0], err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(line))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&d); err != nil {
+		return Transcriber{}, d, fmt.Errorf("%s --describe wrote no description: %w", command[0], err)
+	}
+	if d.Revision < 1 {
+		return Transcriber{}, d, fmt.Errorf("%s --describe names revision %d, and a revision is 1 or more", command[0], d.Revision)
+	}
+	for name, part := range map[string]string{
+		"engine": d.Engine, "library_version": d.LibraryVersion, "model": d.Model, "pins_digest": d.PinsDigest, "ffmpeg_version": d.FFmpegVersion,
+	} {
+		if !versionPart.MatchString(part) {
+			return Transcriber{}, d, fmt.Errorf("%s --describe names %s %q, which a parse's version cannot hold", command[0], name, part)
+		}
+	}
+	return Transcriber{Command: slices.Clone(command), Version: d.Version(), Model: d.Model}, d, nil
 }
 
 // AudioAnswer is what an AudioWhisper parse keeps as its answer: the model,
@@ -82,10 +177,10 @@ type AudioAnswer struct {
 	StartsMs []int64 `json:"starts_ms"`
 }
 
-// memoRead is a memo's parse of transcript: one unit for each segment that
-// holds speech, its whitespace folded, in order.
-func memoRead(transcript Transcript) (Read, error) {
-	answer := AudioAnswer{Model: WhisperModel, TranscriptInfo: transcript.Info, Segments: len(transcript.Segments), StartsMs: []int64{}}
+// memoRead is a memo's parse of transcript by model: one unit for each
+// segment that holds speech, its whitespace folded, in order.
+func memoRead(model string, transcript Transcript) (Read, error) {
+	answer := AudioAnswer{Model: model, TranscriptInfo: transcript.Info, Segments: len(transcript.Segments), StartsMs: []int64{}}
 	var units []Unit
 	for _, s := range transcript.Segments {
 		text := strings.Join(strings.Fields(s.Text), " ")
@@ -144,18 +239,21 @@ type Transcript struct {
 	Segments []Segment
 }
 
-// Transcribe runs the program at program, as audio-whisper, over audio. The
+// Transcribe runs command, as audio-whisper, over audio. The
 // program reads the audio on stdin in any container that ffmpeg reads. It
 // writes its TranscriptInfo as its first line on stdout, then one Segment a
 // line in order. It runs through isolatedprocess, so it holds none of the
 // worker's credentials. A run that exits non-zero answers an error with the
 // end of its stderr, and one that exits zero with no info line answers an
 // error of its own.
-func Transcribe(ctx context.Context, program string, audio io.Reader) (Transcript, error) {
+func Transcribe(ctx context.Context, command []string, audio io.Reader) (Transcript, error) {
 	var t Transcript
 	var seenInfo bool
+	if len(command) == 0 {
+		return t, errors.New("a transcriber names no command")
+	}
 	_, err := isolatedprocess.Run(ctx, isolatedprocess.Command{
-		Path: program, Stdin: audio,
+		Path: command[0], Args: command[1:], Stdin: audio,
 		Stdout: func(r io.Reader) (err error) { t, seenInfo, err = readTranscript(r); return err },
 	})
 	if err == nil && !seenInfo {

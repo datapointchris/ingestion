@@ -54,8 +54,8 @@ const (
 	defaultPoll  = 5 * time.Second
 )
 
-// workerHandlers lists the stage handlers for a worker to run. Each
-// extractor's runs always. The structure's runs where pdf-structure is
+// workerHandlers lists the stage handlers for a worker to run. Each of
+// extractors' runs where its program is installed. The structure's runs where pdf-structure is
 // installed, and the scan's where scanner is set. Each model stage's runs
 // where port is open, and the comments stage's only where opened also reads a
 // source's comments. Each of deliverers runs by its name, with its write of a
@@ -63,10 +63,10 @@ const (
 // openSources answers, runs too. The model stages that quote a lens's context
 // read it through contexts. A stage whose work runs in a worker adds its
 // handler here.
-func workerHandlers(client *worker.Client, deliverers map[string]deliver.Deliverer, opened openedSources,
+func workerHandlers(client *worker.Client, extractors *extract.Registry, deliverers map[string]deliver.Deliverer, opened openedSources,
 	port modelport.Port, scanner *scan.Scanner, contexts lens.Readers, log *slog.Logger,
 ) []worker.Handler {
-	handlers := extract.Builtin().Handlers(client, publicweb.NewReader(publicweb.Client()), log)
+	handlers := extractors.Handlers(client, publicweb.NewReader(publicweb.Client()), log)
 	if structure := sections.NewHandler(sections.Program, client, log); structure != nil {
 		handlers = append(handlers, structure)
 	}
@@ -358,11 +358,44 @@ var workerRunCmd = &cobra.Command{
 		"\n" +
 		"It authenticates with the token the file's token_command prints, or else as\n" +
 		"the service client the file's client_id names, with that client's secret in\n" +
-		"INGESTION_CLIENT_SECRET. It calls the file's api, and reads its [worker] table:\n" +
+		"INGESTION_CLIENT_SECRET or the file that client_secret_file names. It calls\n" +
+		"the file's api, and reads its [worker] table:\n" +
 		"\n" +
-		"  slots  how many tasks run at once (default " + strconv.Itoa(defaultSlots) + ")\n" +
-		"  lease  how long each lease runs before a heartbeat extends it (default " + shortDuration(defaultLease) + ")\n" +
-		"  poll   how often an idle worker claims again (default " + shortDuration(defaultPoll) + ")\n" +
+		"  slots               how many tasks run at once (default " + strconv.Itoa(defaultSlots) + ")\n" +
+		"  lease               how long each lease runs before a heartbeat extends it\n" +
+		"                      (default " + shortDuration(defaultLease) + ")\n" +
+		"  poll                how often an idle worker claims again (default " + shortDuration(defaultPoll) + ")\n" +
+		"  capabilities        the capabilities it leases, such as\n" +
+		"                      [\"" + extract.Capability(extract.AudioWhisper) + "\"] on a desk. Left out, it leases\n" +
+		"                      each that a handler here holds. A worker that lists them\n" +
+		"                      hands each task whose run failed back, so another\n" +
+		"                      client's worker runs it, and no claim by its own client\n" +
+		"                      leases that task again, until a person runs tasks retry\n" +
+		"                      on it. It refuses a name that no handler here holds\n" +
+		"  client_secret_file  a file that holds the client's secret, read where\n" +
+		"                      INGESTION_CLIENT_SECRET is unset. It refuses a file\n" +
+		"                      that its group or others may open\n" +
+		"\n" +
+		"Its [worker.claim_after] table holds each claim back from a task of each\n" +
+		"capability it names until the task has waited that long since it was\n" +
+		"queued, so a worker that names no wait, such as a desk's, claims it first. A\n" +
+		"task that a desk declined, or whose desk lease lapsed, still counts from\n" +
+		"when it was queued:\n" +
+		"\n" +
+		"  [worker.claim_after]\n" +
+		"  \"" + extract.Capability(extract.AudioWhisper) + "\" = \"15m\"\n" +
+		"\n" +
+		"Its [worker.whisper] table runs a memo's transcription with a program that\n" +
+		"writes what audio-whisper writes, in place of the image's audio-whisper, such\n" +
+		"as audio-whisper-mlx on a Mac. Its command names the program's absolute path\n" +
+		"first. The worker runs the command with --describe once at start, and each\n" +
+		"parse's version names the engine, its library, the model, a digest of every\n" +
+		"pin and ffmpeg's version that the program describes:\n" +
+		"\n" +
+		"  [worker.whisper]\n" +
+		"  command = [\"/opt/ingestion/venv-mlx/bin/python3\", \"-I\",\n" +
+		"    \"/opt/ingestion/extract/programs/audio-whisper-mlx\",\n" +
+		"    \"--model\", \"/opt/ingestion/whisper-models/whisper-large-v3-turbo\"]\n" +
 		"\n" +
 		"Its [worker.slot_limits] table caps how many tasks of a capability, or of a\n" +
 		"slot group's capabilities together, run at once, within slots, so a long task\n" +
@@ -494,7 +527,12 @@ func workerNotConfigured(path string, d goclilogin.Deployment) error {
 func runWorker(cmd *cobra.Command, _ []string) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	path := configPath(cmd)
+	return workerRun(ctx, configPath(cmd), slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+}
+
+// workerRun runs a worker from the config file at path until ctx ends,
+// logging to log.
+func workerRun(ctx context.Context, path string, log *slog.Logger) error {
 	cfg, err := readConfig(path)
 	if err != nil {
 		return err
@@ -506,10 +544,19 @@ func runWorker(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if os.Getenv(clientSecretEnv) == "" && !d.HandsTokens() {
-		return fmt.Errorf("worker run authenticates as a service client, so set %s to the secret of client %s", clientSecretEnv, d.ClientID.Value)
+	secret, err := workerClientSecret(cfg.Worker.ClientSecretFile)
+	if err != nil {
+		return err
 	}
-	source, err := tokenSource(ctx, d)
+	if secret == "" && !d.HandsTokens() {
+		return fmt.Errorf("worker run authenticates as a service client, so set %s, or the file that [worker] client_secret_file names, to the secret of client %s",
+			clientSecretEnv, d.ClientID.Value)
+	}
+	source, err := tokenSourceWith(ctx, d, secret)
+	if err != nil {
+		return err
+	}
+	transcriber, err := openTranscriber(ctx, cfg.Worker.Whisper.Command, log)
 	if err != nil {
 		return err
 	}
@@ -519,7 +566,13 @@ func runWorker(cmd *cobra.Command, _ []string) error {
 	run := worker.Config{
 		ID: host + "-" + hex.EncodeToString(suffix), Version: buildVersion(),
 		Slots: cfg.Worker.Slots, SlotLimits: cfg.Worker.SlotLimits, Lease: cfg.Worker.Lease.Duration, Poll: cfg.Worker.Poll.Duration,
-		Log: slog.New(slog.NewJSONHandler(os.Stderr, nil)),
+		HandsBackFailures: cfg.Worker.Capabilities != nil, Log: log,
+	}
+	for capability, wait := range cfg.Worker.ClaimAfter {
+		if run.ClaimAfter == nil {
+			run.ClaimAfter = map[string]time.Duration{}
+		}
+		run.ClaimAfter[capability] = wait.Duration
 	}
 	if run.Slots <= 0 {
 		run.Slots = defaultSlots
@@ -538,11 +591,63 @@ func runWorker(cmd *cobra.Command, _ []string) error {
 	contexts := openLensReaders(ctx, cfg, d.Issuer.Value, run.Log)
 	client := worker.NewClient(d.API.Value, oauth2.NewClient(ctx, source))
 	opened := openSources(ctx, cfg, d.Issuer.Value, client, run.Log)
-	handlers := workerHandlers(client, deliverers, opened, port, scan.Installed(run.Log), contexts, run.Log)
+	handlers := workerHandlers(client, extract.BuiltinTranscribedBy(transcriber), deliverers, opened, port, scan.Installed(run.Log), contexts, run.Log)
 	if sender := openHandOver(ctx, cfg.HandOver, d.Issuer.Value, client, run.Log); sender != nil {
 		handlers = append(handlers, sender)
 	}
+	if handlers, err = leasedHandlers(handlers, cfg.Worker.Capabilities); err != nil {
+		return err
+	}
 	return worker.Run(ctx, client, run, handlers...)
+}
+
+// leasedHandlers is each of handlers whose capability listed names, in
+// listed's order, or handlers whole where listed is nil, as a [worker] table
+// with no capabilities leases every capability. It refuses a name that no
+// handler holds, naming the ones that do, so a desk whose program is missing
+// refuses to start rather than leasing nothing.
+func leasedHandlers(handlers []worker.Handler, listed []string) ([]worker.Handler, error) {
+	if listed == nil {
+		return handlers, nil
+	}
+	if len(listed) == 0 {
+		return nil, errors.New("[worker] capabilities lists none, so the worker would lease nothing: leave it out to lease every capability that a handler here holds")
+	}
+	byCapability := map[string]worker.Handler{}
+	for _, h := range handlers {
+		byCapability[h.Capability()] = h
+	}
+	var out []worker.Handler
+	seen := map[string]bool{}
+	for _, name := range listed {
+		h, ok := byCapability[name]
+		switch {
+		case seen[name]:
+			return nil, fmt.Errorf("[worker] capabilities names %s twice", name)
+		case !ok:
+			return nil, fmt.Errorf("[worker] capabilities names %s, which no handler here holds. The handlers here hold %s",
+				name, strings.Join(slices.Sorted(maps.Keys(byCapability)), ", "))
+		}
+		seen[name] = true
+		out = append(out, h)
+	}
+	return out, nil
+}
+
+// openTranscriber is the image's audio-whisper where command is empty, and
+// otherwise the transcriber that command runs, under the version that its
+// --describe builds. It refuses a program that cannot describe itself, so a
+// desk's parses never name a version that its transcripts do not hold.
+func openTranscriber(ctx context.Context, command []string, log *slog.Logger) (extract.Transcriber, error) {
+	if len(command) == 0 {
+		return extract.ImageTranscriber, nil
+	}
+	t, d, err := extract.DescribedTranscriber(ctx, command)
+	if err != nil {
+		return t, fmt.Errorf("[worker.whisper] command: %w", err)
+	}
+	log.Info("the memo's transcriber described itself", "command", command, "version", t.Version, "pins", d.Pins)
+	return t, nil
 }
 
 // openHandOver is the sender of hand-overs to the content library that table

@@ -84,6 +84,25 @@ type fileConfig struct {
 		SlotLimits map[string]int `toml:"slot_limits"`
 		Lease      duration       `toml:"lease"`
 		Poll       duration       `toml:"poll"`
+		// Capabilities lists every capability that the worker leases, such as
+		// a desk's parse:audio-whisper. Left out, the worker leases every
+		// capability that a handler here holds. A worker that lists them hands
+		// each task whose run failed back rather than failing it.
+		Capabilities []string `toml:"capabilities"`
+		// ClaimAfter holds each claim back from a task of each capability it
+		// names until the task has waited that long since it was queued, so
+		// a desk's worker claims it first.
+		ClaimAfter map[string]duration `toml:"claim_after"`
+		// ClientSecretFile names the file that holds the secret of the
+		// client that client_id names, read where clientSecretEnv is unset.
+		ClientSecretFile string `toml:"client_secret_file"`
+		// Whisper names the transcriber that a memo's parse runs in place of
+		// the image's audio-whisper.
+		Whisper struct {
+			// Command is the program and its arguments, its absolute path
+			// first, such as a venv's python3 running audio-whisper-mlx.
+			Command []string `toml:"command"`
+		} `toml:"whisper"`
 	} `toml:"worker"`
 	// Deliver holds a table for each deliverer that a worker opens, under the
 	// name the deliverer registers. worker run reads each, and serve reads
@@ -296,10 +315,16 @@ func loginConfig(d goclilogin.Deployment) goclilogin.Config {
 // client-credentials grant where INGESTION_CLIENT_SECRET is set, and the token
 // this machine logged in for otherwise.
 func tokenSource(ctx context.Context, d goclilogin.Deployment) (oauth2.TokenSource, error) {
+	return tokenSourceWith(ctx, d, os.Getenv(clientSecretEnv))
+}
+
+// tokenSourceWith is tokenSource with secret as the client's secret, as a
+// worker reads it from INGESTION_CLIENT_SECRET or its client_secret_file.
+func tokenSourceWith(ctx context.Context, d goclilogin.Deployment, secret string) (oauth2.TokenSource, error) {
 	if d.HandsTokens() {
 		return goclilogin.CommandTokenSource(ctx, d.TokenCommand.Argv())
 	}
-	if secret := os.Getenv(clientSecretEnv); secret != "" {
+	if secret != "" {
 		// Every route that the worker calls carries the task scope in the route table.
 		return goclilogin.ClientCredentialsTokenSource(ctx,
 			goclilogin.ServiceClient{Issuer: d.Issuer.Value, ClientID: d.ClientID.Value, Scopes: []string{server.ScopeTasksClaim}}, secret)
@@ -310,4 +335,35 @@ func tokenSource(ctx context.Context, d goclilogin.Deployment) (oauth2.TokenSour
 		return nil, errNeedsLogin
 	}
 	return source, err
+}
+
+// workerClientSecret is the worker's client secret: INGESTION_CLIENT_SECRET
+// where it is set, else the contents of the file at path, its surrounding
+// whitespace trimmed, and "" where path is empty. A desk's user service sets
+// no variable of its own, so its secret reaches it only as a file. It refuses
+// a file that its group or others may open, as ssh refuses such a key, and
+// one that holds no secret.
+func workerClientSecret(path string) (string, error) {
+	if secret := os.Getenv(clientSecretEnv); secret != "" || path == "" {
+		return secret, nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("[worker] client_secret_file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("[worker] client_secret_file %s is not a regular file", path)
+	}
+	if perm := info.Mode().Perm(); perm&0o077 != 0 {
+		return "", fmt.Errorf("[worker] client_secret_file %s has mode %04o, which its group or others may open, so chmod 600 it", path, perm)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("[worker] client_secret_file: %w", err)
+	}
+	secret := strings.TrimSpace(string(raw))
+	if secret == "" {
+		return "", fmt.Errorf("[worker] client_secret_file %s holds no secret", path)
+	}
+	return secret, nil
 }

@@ -376,7 +376,7 @@ func TestABookPlacedAtLearningIsCreatedThereUnderItsKeyAtItsPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
-	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, quiet)
+	handlers := workerHandlers(p.worker, extract.Builtin(), openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, quiet)
 	i := slices.IndexFunc(handlers, func(h worker.Handler) bool {
 		return h.Capability() == store.DeliverCapability(deliver.LearningResources)
 	})
@@ -538,7 +538,7 @@ func TestEachChapterEntersLearningPartOfItsBookOnceTheBookIsThere(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
-	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, quiet)
+	handlers := workerHandlers(p.worker, extract.Builtin(), openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, quiet)
 	learningResources := handlers[slices.IndexFunc(handlers, func(h worker.Handler) bool {
 		return h.Capability() == store.DeliverCapability(deliver.LearningResources)
 	})]
@@ -699,7 +699,7 @@ func TestEachChapterAtLearningTakesAModelsDescriptionUnlessAPersonWroteOne(t *te
 		}
 	})
 	models := dispatch.models(t)
-	handlers := workerHandlers(p.worker, openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{},
+	handlers := workerHandlers(p.worker, extract.Builtin(), openDeliverers(ctx, cfg, p.provider.URL, quiet), openedSources{},
 		openModelPort(ctx, models, p.provider.URL, quiet), nil, nil, quiet)
 	p.refreshKinds(t, handlers)
 	handler := func(capability string) worker.Handler {

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +38,15 @@ func TestTheExtractorVersionsNameTheirLibrariesAndModelPins(t *testing.T) {
 		if got := hex.EncodeToString(sum[:])[:12]; got != c.pinned {
 			t.Errorf("%s is %s, and its %d pins digest to %s", c.name, c.pinned, len(pins), got)
 		}
+	}
+	program := read(t, "programs/audio-whisper")
+	revision := regexp.MustCompile(`(?m)^REVISION = (\d+)$`).FindStringSubmatch(program)
+	if leading, _, _ := strings.Cut(WhisperVersion, "+"); len(revision) != 2 || revision[1] != leading {
+		t.Errorf("audio-whisper's REVISION line reads %q, and WhisperVersion leads with %s", revision, leading)
+	}
+	libraries := regexp.MustCompile(`(?m)^LIBRARIES = \[(.*)\]$`).FindStringSubmatch(program)
+	if len(libraries) != 2 || libraries[1] != `"`+strings.Join(whisperLibraries, `", "`)+`"` {
+		t.Errorf("audio-whisper's LIBRARIES line reads %q, and whisperLibraries is %q", libraries, whisperLibraries)
 	}
 	all := strings.Join(lock.pins, "\n")
 	for _, want := range []string{"docling-slim==" + DoclingVersion, "pymupdf==" + PyMuPDFVersion, "faster-whisper==" + FasterWhisperVersion, "trafilatura==" + TrafilaturaVersion} {

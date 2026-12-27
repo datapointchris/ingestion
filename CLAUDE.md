@@ -415,12 +415,14 @@ inputs and its version, and gets back the structured answer.
   under a fencing token. It reads and writes bytes through the service's blob routes, so a heavy
   extractor never shares memory with the writer. This is the external task pattern that Camunda
   uses.
-- **An extractor whose library is Python runs as a program in the worker image.** It lives in
-  `extract.ProgramDir`, and `extract.Program` registers it. It reads the item's bytes on stdin
-  and writes one `{"label", "text"}` line per unit on stdout. It runs through `isolatedprocess`
-  alone, as `yr` does, whose environment carries none of the worker's secrets, because the
-  program reads outsider bytes. The worker marks itself undumpable for the same reason, so the
-  program cannot read the worker's environment through `/proc`.
+- **An extractor whose library is Python runs as a program through `isolatedprocess`.** The
+  image installs each one in `extract.ProgramDir`, and `extract.Program` registers it. A desk
+  runs its transcriber from the release archive instead. A program reads the item's bytes on
+  stdin and writes one `{"label", "text"}` line per unit on stdout. A transcriber writes its
+  transcript's info line, then one segment a line, which `extract.Transcribe` reads. Each runs
+  through `isolatedprocess` alone, as `yr` does, whose environment carries none of the worker's
+  secrets, because the program reads outsider bytes. The worker marks itself undumpable for the
+  same reason, so the program cannot read the worker's environment through `/proc`.
 - **A video's extractors read through ypl, because a video's item holds no bytes.** A source
   registers such an extractor in its `sources.Registration`, and the worker opens it on the
   source's client. The Whisper extractor streams ypl's audio into `audio-whisper`, which runs
@@ -452,6 +454,19 @@ inputs and its version, and gets back the structured answer.
   store takes that claim back off `attempts` and stamps `waiting_since_ts`. The next claim answers
   `waited_seconds`, so a handler can cap a far end's total wait, as `extract.ReadWaitCeiling`
   does.
+- **A worker's `[worker.claim_after]` holds a capability's tasks back, so a worker that names
+  none, such as a desk's, leases them first.** The table names how long a task of a capability
+  waits from its `created_ts` before that worker leases it. A desk runs `ingestion worker run`
+  from the release archive, under a client of its own, with `[worker] capabilities` listing
+  what it leases. It registers only those handlers. Its `[worker.whisper] command` runs a
+  transcriber outside the image, such as `audio-whisper-mlx` on a Mac's GPU. The worker reads
+  that program's `--describe` once at start and versions each parse by the engine, its library,
+  the model, a digest of every pin and ffmpeg's version, so a desk's transcript writes beside
+  the image's. A worker that lists `capabilities` declines a task whose run failed, rather than
+  failing it. The decline gives the claim's attempt back, as a wait does, and records the caller
+  in the task's `declined_by`. No later claim by that client leases the task, so another
+  client's worker takes it once that worker's own wait has passed. `ingestion tasks retry` on a
+  declined task empties `declined_by` and leaves the task queued in its place.
 - **The scan runs `yr` from the worker image over a parse's units, joined as the parse's text
   joins them.** It scans the text as written and again as ATR's engine normalizes it: NFKC, no
   zero-width or bidirectional controls, homoglyphs folded to Latin. Each view lowers the case of
@@ -519,7 +534,9 @@ the native messaging host.
 A push to `main` runs `release.yml`. It validates through `validate.yml`, then go-semantic-release
 tags a version from the conventional-commit types, and goreleaser builds linux and darwin archives
 for it. `allow-initial-development-versions` holds the major at 0. Drop that input once the API is
-settled enough to promise compatibility.
+settled enough to promise compatibility. Each archive carries `extract/programs/`, each
+`release/python-requirements*.txt` and each `release/download-whisper-model*` beside the binary,
+at their repo paths, so a desk builds its transcriber's venv and model from the release it runs.
 
 A push that cut a version also builds the image `ghcr.io/datapointchris/ingestion:<version>`. It
 then pushes `deploy/` as the OCI artifact `ghcr.io/datapointchris/ingestion/manifests:<version>`,
