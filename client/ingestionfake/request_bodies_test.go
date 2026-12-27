@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	ingestionclient "github.com/datapointchris/ingestion/client"
 	"github.com/datapointchris/ingestion/client/ingestionfake"
@@ -36,5 +37,38 @@ func TestTheFakeRefusesABodyThatIngestionRefuses(t *testing.T) {
 	}
 	if mark.StatusCode() != http.StatusUnprocessableEntity || mark.JSONDefault == nil || mark.JSONDefault.Field == nil || *mark.JSONDefault.Field != "later" {
 		t.Errorf("a mark naming an unread field answered %d %s, want 422 naming the field", mark.StatusCode(), mark.Body)
+	}
+}
+
+// pushAnswers answers a push with its body's connector, so a test sees that the body reached it.
+type pushAnswers struct {
+	ingestionclient.StrictServerInterface
+}
+
+func (pushAnswers) PushItem(_ context.Context, r ingestionclient.PushItemRequestObject) (ingestionclient.PushItemResponseObject, error) {
+	return ingestionclient.PushItem201JSONResponse{SchemaVersion: 1, Items: &[]ingestionclient.PushedItem{{Key: "reddit/t3_aq7ggd", Zone: r.JSONBody.Connector}}}, nil
+}
+
+// A capture app's test pushes a Reddit thread as the generated client builds it, with the fields
+// that Reddit's listing and the bookmarklet carry beside the ones that ingestion reads. The body
+// holds to the document and reaches the test's answer, as the service lands it whole.
+func TestTheFakeTakesAPushedRedditThread(t *testing.T) {
+	client, err := ingestionclient.NewClientWithResponses(ingestionfake.Serve(t, pushAnswers{}).URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := map[string]any{"kind": "t3", "data": map[string]any{"name": "t3_aq7ggd", "title": "A thread", "created_utc": 1562872000.0}}
+	page := map[string]any{"kind": "Listing", "data": map[string]any{"after": nil, "before": nil, "dist": 1, "modhash": "", "children": []any{post}}}
+	thread := ingestionclient.RedditExport{
+		Kind: ingestionclient.RedditExportKindRedditThread, Complete: true, ExportedAt: time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC),
+		Fullname: new("t3_aq7ggd"), Listing: []any{page}, AdditionalProperties: map[string]any{"exporter": "capture-app", "machine": "phone"},
+	}
+	params := &ingestionclient.PushItemParams{IdempotencyKey: "thread-1"}
+	pushed, err := client.PushItemWithResponse(context.Background(), params, ingestionclient.PushRequest{Connector: "phone", Label: new("link"), RedditExport: &thread})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pushed.StatusCode() != http.StatusCreated || pushed.JSON201 == nil || (*pushed.JSON201.Items)[0].Zone != "phone" {
+		t.Errorf("the thread's push answered %d %s, want 201 from the test's answer", pushed.StatusCode(), pushed.Body)
 	}
 }

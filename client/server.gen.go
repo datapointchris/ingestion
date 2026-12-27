@@ -52,7 +52,7 @@ type ServerInterface interface {
 	// ListItems A page of items, newest first
 	// (GET /api/v1/items)
 	ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams)
-	// PushItem Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItem Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 	// (POST /api/v1/items)
 	PushItem(w http.ResponseWriter, r *http.Request, params PushItemParams)
 	// ShowItem One item with every record of it, or the item as a resource
@@ -2667,7 +2667,7 @@ type StrictServerInterface interface {
 	// ListItems A page of items, newest first
 	// (GET /api/v1/items)
 	ListItems(ctx context.Context, request ListItemsRequestObject) (ListItemsResponseObject, error)
-	// PushItem Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItem Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 	// (POST /api/v1/items)
 	PushItem(ctx context.Context, request PushItemRequestObject) (PushItemResponseObject, error)
 	// ShowItem One item with every record of it, or the item as a resource

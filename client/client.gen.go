@@ -161,14 +161,14 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/items (the `ListItems` operationId).
 	ListItems(ctx context.Context, params *ListItemsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PushItemWithBody Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItemWithBody Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /api/v1/items (the `PushItem` operationId).
 	PushItemWithBody(ctx context.Context, params *PushItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PushItem Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItem Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -569,7 +569,7 @@ func (c *Client) ListItems(ctx context.Context, params *ListItemsParams, reqEdit
 	return c.Client.Do(req)
 }
 
-// PushItemWithBody Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+// PushItemWithBody Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 //
 // Takes any type of body and a specified content type.
 //
@@ -586,7 +586,7 @@ func (c *Client) PushItemWithBody(ctx context.Context, params *PushItemParams, c
 	return c.Client.Do(req)
 }
 
-// PushItem Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+// PushItem Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 //
 // Takes a body of the `application/json` content type.
 //
@@ -2719,14 +2719,14 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/items (the `ListItems` operationId).
 	ListItemsWithResponse(ctx context.Context, params *ListItemsParams, reqEditors ...RequestEditorFn) (*ListItemsResponse, error)
 
-	// PushItemWithBodyWithResponse Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItemWithBodyWithResponse Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v1/items (the `PushItem` operationId).
 	PushItemWithBodyWithResponse(ctx context.Context, params *PushItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PushItemResponse, error)
 
-	// PushItemWithResponse Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItemWithResponse Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4844,7 +4844,7 @@ func (c *ClientWithResponses) ListItemsWithResponse(ctx context.Context, params 
 	return ParseListItemsResponse(rsp)
 }
 
-// PushItemWithBodyWithResponse Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+// PushItemWithBodyWithResponse Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -4857,7 +4857,7 @@ func (c *ClientWithResponses) PushItemWithBodyWithResponse(ctx context.Context, 
 	return ParsePushItemResponse(rsp)
 }
 
-// PushItemWithResponse Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
+// PushItemWithResponse Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

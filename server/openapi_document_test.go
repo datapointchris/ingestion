@@ -19,6 +19,7 @@ import (
 	"github.com/invopop/jsonschema"
 
 	"github.com/datapointchris/ingestion/gatetrust"
+	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/schemas"
 )
 
@@ -51,9 +52,14 @@ func TestOpenAPIDocumentIsCurrent(t *testing.T) {
 	}
 }
 
-// qualifiedNames gives a schema name to each type whose Go name another reflected type shares.
-// Reflecting two types under one name fails until one of them is listed here.
-var qualifiedNames = map[reflect.Type]string{}
+// qualifiedNames gives a schema name to each type whose Go name another reflected type shares, or
+// that says too little outside its package, as redditexport.Pushed does. Reflecting two types
+// under one name fails until one of them is listed here.
+var qualifiedNames = map[reflect.Type]string{reflect.TypeFor[redditexport.Pushed](): "RedditExport"}
+
+// openSchemas names each schema that takes fields beside its own, where a request carries the
+// value whole and keeps it as sent, as a Reddit export lands as its bookmarklet wrote it.
+var openSchemas = []string{"RedditExport"}
 
 // publishedBodyChecks names the published schema that a handler checks a request body against,
 // by the schema name of the body's type. The document lays that schema's constraints over the
@@ -63,7 +69,10 @@ var publishedBodyChecks = map[string]string{"RoutingRuleRequest": acceptedRuleSc
 
 // bodyValues names the values that a handler takes in one property of a body, by the schema name
 // of the body's type, where the handler checks the property against a Go list.
-var bodyValues = map[string]map[string][]string{"MarkRequest": {"mark": gatetrust.Marks}}
+var bodyValues = map[string]map[string][]string{
+	"MarkRequest":  {"mark": gatetrust.Marks},
+	"RedditExport": {"kind": redditexport.Kinds},
+}
 
 // clientValueProperties names each property, by the schema name of its body's type, that a body
 // may omit and the generated client still holds as a value rather than a pointer. Each was once
@@ -396,6 +405,9 @@ func openAPIDocument() ([]byte, error) {
 	// A refusal may carry fields beside Refusal's own, such as the set a declarations refusal
 	// names, so its schema leaves them open.
 	components.schemas["Refusal"].AdditionalProperties = nil
+	for _, name := range openSchemas {
+		components.schemas[name].AdditionalProperties = jsonschema.TrueSchema
+	}
 	components.carryHandlerChecks()
 	components.keepClientValues()
 	components.markNullable()
