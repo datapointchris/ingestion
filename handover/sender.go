@@ -27,6 +27,7 @@ const (
 	libraryRevisionSuperseded = "revision_superseded"
 	libraryOriginalNotHeld    = "original_not_held"
 	libraryUnknownField       = "unknown_field"
+	libraryInvalidKey         = "invalid_key"
 )
 
 // The bounds on each call to the content library, past its own deadlines of
@@ -38,13 +39,14 @@ const (
 	versionReadTimeout = 10 * time.Second
 )
 
-// unknownFieldClaims bounds the wait for a library release that reads a
-// field it refused. On the worker's backoff, ten claims span about three
-// hours, twice what a library release and its deploy take. Past them, the
-// task fails with the field and both versions in its error, because a library
-// pinned or rolled back on purpose never takes the field. Every claim of the
-// task counts, whatever ended it.
-const unknownFieldClaims = 10
+// releaseSkewClaims bounds the wait for a library release that reads a field
+// or a key kind it refused. ingestion checks each key with its own itemkey
+// before it lands, so a library that refuses one runs an older itemkey. On the
+// worker's backoff, ten claims span about three hours, twice what a library
+// release and its deploy take. Past them, the task fails with the refusal and
+// both versions in its error, because a library pinned or rolled back on
+// purpose never takes it. Every claim of the task counts, whatever ended it.
+const releaseSkewClaims = 10
 
 // Sender is the worker's handler of hand-over tasks. It reads each body
 // through serve, sends the item's original where it has no home, then sends
@@ -71,10 +73,10 @@ func (s *Sender) SlotLimit() int { return 1 }
 
 // Run sends the task's item. An item that is not placed, archived or dropped,
 // and one the library holds at a later revision, end it done. A refusal that names what
-// was wrong with the body fails it. A refusal of a field that the running
-// library does not read tries again for up to unknownFieldClaims claims,
-// because the library and this service release apart, and the library's
-// release that reads the field takes it. Every other failure tries again with the worker's backoff, and a library
+// was wrong with the body fails it. A refusal of a field or a key kind that
+// the running library does not read tries again for up to releaseSkewClaims
+// claims, because the library and this service release apart, and the
+// library's release that reads it takes it. Every other failure tries again with the worker's backoff, and a library
 // that asked for a wait spends no attempt.
 func (s *Sender) Run(ctx context.Context, task worker.Task) worker.Result {
 	if task.ItemKey == nil {
@@ -159,9 +161,10 @@ func (s *Sender) answer(task worker.Task, what string, req *http.Request) (worke
 			wait = time.Duration(seconds) * time.Second
 		}
 		return worker.Result{Outcome: server.OutcomeRetry, Error: &why, RetryAfter: wait, Wait: true}, false
-	case resp.StatusCode == http.StatusUnprocessableEntity && refusal.Code == libraryUnknownField:
+	case resp.StatusCode == http.StatusUnprocessableEntity && refusal.Code == libraryUnknownField,
+		resp.StatusCode == http.StatusBadRequest && refusal.Code == libraryInvalidKey:
 		why += "\n" + s.versions(req.Context())
-		if task.Attempts >= unknownFieldClaims {
+		if task.Attempts >= releaseSkewClaims {
 			return failed(why), false
 		}
 		return retry(task, why), false
