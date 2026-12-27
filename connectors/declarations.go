@@ -231,6 +231,15 @@ func (s Set) SideDefault(side string) (Destination, bool) {
 	return Destination{}, false
 }
 
+// MarkNames is the name of each mark that s declares, in its order.
+func (s Set) MarkNames() []string {
+	names := make([]string, len(s.Marks))
+	for i, m := range s.Marks {
+		names[i] = m.Name
+	}
+	return names
+}
+
 // Tagged is the destination that tag places an item on, as one of its tags or
 // its capture label's name, and false where no destination names it. Validate
 // refuses a tag on two destinations.
@@ -484,6 +493,11 @@ func Validate(s Set, roots []string) []Invalid {
 		marks[m.Name] = true
 		if destination, places := tagged[m.Name]; places {
 			problems = append(problems, fmt.Sprintf("%s is a tag or a label that places an item on %s, and a mark places nothing", m.Name, destination))
+		}
+		for _, c := range s.Connectors {
+			if slices.Contains(c.Tags, m.Name) {
+				problems = append(problems, fmt.Sprintf("connector %s tags each item it sights %s, which would give every one the mark", c.Name, m.Name))
+			}
 		}
 		if other, taken := keys[m.Key]; taken {
 			problems = append(problems, fmt.Sprintf("key %s already picks %s", m.Key, other))

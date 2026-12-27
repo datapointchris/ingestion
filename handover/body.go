@@ -416,9 +416,9 @@ func listsOf(r store.ItemRecords, outcome string, decided *store.Decision, decla
 			lists = append(lists, list)
 		}
 	}
-	marks := marksOf(r)
+	carried := r.Marks(set.MarkNames())
 	for _, mark := range set.Marks {
-		if mark.List != "" && slices.Contains(marks, mark.Name) && !slices.Contains(lists, mark.List) {
+		if mark.List != "" && slices.Contains(carried, mark.Name) && !slices.Contains(lists, mark.List) {
 			lists = append(lists, mark.List)
 		}
 	}
@@ -433,24 +433,4 @@ func placedOn(set connectors.Set, side store.Decision) (connectors.Destination, 
 		return set.Destination(*side.Destination)
 	}
 	return set.SideDefault(side.Verdict)
-}
-
-// marksOf is the words that may name the item's marks: those of the newest
-// decision that names marks, as a person's choice in review writes them, and
-// otherwise each tag that a sighting carries, which holds a push's marks.
-func marksOf(r store.ItemRecords) []string {
-	var newest *store.Decision
-	for i := range r.Decisions {
-		d := &r.Decisions[i]
-		if d.Marks == nil {
-			continue
-		}
-		if newest == nil || d.DecidedTS > newest.DecidedTS || (d.DecidedTS == newest.DecidedTS && d.Sequence > newest.Sequence) {
-			newest = d
-		}
-	}
-	if newest != nil {
-		return newest.Marks
-	}
-	return tagsOf(r.Sightings)
 }

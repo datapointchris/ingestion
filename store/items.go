@@ -691,6 +691,33 @@ func (r ItemRecords) NewestDecision(gate string) (Decision, bool) {
 	return newest, found
 }
 
+// Marks is each of declared, the set's mark names in its order, that the item
+// carries. Where a decision names marks, the newest such decision's marks are
+// the item's, and ties at one stamp fall to the higher sequence. Otherwise the
+// item carries each one that a sighting holds as a tag, as a push lands it.
+func (r ItemRecords) Marks(declared []string) []string {
+	var newest *Decision
+	for i := range r.Decisions {
+		d := &r.Decisions[i]
+		if d.Marks != nil && (newest == nil || d.DecidedTS > newest.DecidedTS || (d.DecidedTS == newest.DecidedTS && d.Sequence > newest.Sequence)) {
+			newest = d
+		}
+	}
+	carries := func(name string) bool {
+		if newest != nil {
+			return slices.Contains(newest.Marks, name)
+		}
+		return slices.ContainsFunc(r.Sightings, func(s Sighting) bool { return slices.Contains(s.Tags, name) })
+	}
+	var marks []string
+	for _, name := range declared {
+		if carries(name) {
+			marks = append(marks, name)
+		}
+	}
+	return marks
+}
+
 // outputCondition is True where any producer's output for stage is done,
 // Unknown where one waits or a model stage's task is queued or leased, False
 // where one failed, and Unknown where the rest deferred, so a parse handed to
