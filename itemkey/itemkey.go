@@ -35,6 +35,11 @@ const (
 	Week    = "week"
 )
 
+// Kinds is every kind of key. The item_key patterns in
+// schemas/ingestion-record.schema.json and schemas/suggestion.schema.json each
+// name the same kinds, and a test holds both to this list.
+var Kinds = []string{Reddit, YouTube, URL, File, Memo, Note, Week}
+
 // ErrNotAKey is input that is neither a key nor a URL.
 var ErrNotAKey = errors.New("not an item key or a URL")
 
@@ -97,7 +102,8 @@ func Check(key string) error {
 			return fmt.Errorf("a week key names a series and an ISO week, such as claude-code-releases-2026-W48, not %q", id)
 		}
 	default:
-		return fmt.Errorf("a key's kind is reddit, youtube, url, file, memo, note or week, not %q", kind)
+		last := len(Kinds) - 1
+		return fmt.Errorf("a key's kind is %s or %s, not %q", strings.Join(Kinds[:last], ", "), Kinds[last], kind)
 	}
 	return nil
 }
