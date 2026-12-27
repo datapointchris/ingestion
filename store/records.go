@@ -153,6 +153,10 @@ const (
 	MediaTypeNoteTopic = "application/x-note-topic"
 )
 
+// TopicMediaTypes are the media types of a capture's topic, each that
+// TopicMediaType answers, which IsTopic reads.
+var TopicMediaTypes = []string{MediaTypeMemoTopic, MediaTypeNoteTopic}
+
 // TopicMediaType is the media type of each topic of the capture i:
 // MediaTypeNoteTopic for a typed note, and MediaTypeMemoTopic for a memo.
 func (i Item) TopicMediaType() string {
@@ -197,7 +201,7 @@ func (i Item) SplitsIntoTopics() bool {
 // IsTopic says whether the item is one topic of a capture of the owner's own
 // words, a part that the topics stage split off and landed under its capture.
 func (i Item) IsTopic() bool {
-	return i.Zone == Owner && i.ParentKey != nil && (i.MediaType == MediaTypeMemoTopic || i.MediaType == MediaTypeNoteTopic)
+	return i.Zone == Owner && i.ParentKey != nil && slices.Contains(TopicMediaTypes, i.MediaType)
 }
 
 // SkipsQualityGate says whether the quality gate never reads the item. The
