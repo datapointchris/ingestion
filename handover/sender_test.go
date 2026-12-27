@@ -29,6 +29,7 @@ func TestARefusedFieldOrKeyWaitsForTheLibraryThatReadsItAndABrokenBodyFails(t *t
 		{"unknown field on a first claim", http.StatusUnprocessableEntity, libraryUnknownField, 1, server.OutcomeRetry, true},
 		{"unknown field on the last claim", http.StatusUnprocessableEntity, libraryUnknownField, releaseSkewClaims, server.OutcomeFailed, true},
 		{"note key on a first claim", http.StatusBadRequest, libraryInvalidKey, 1, server.OutcomeRetry, true},
+		{"note type on a first claim", http.StatusUnprocessableEntity, libraryItemTypeNotFound, 1, server.OutcomeRetry, true},
 		{"invalid item", http.StatusUnprocessableEntity, "invalid_item", 1, server.OutcomeFailed, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -28,6 +28,7 @@ const (
 	libraryOriginalNotHeld    = "original_not_held"
 	libraryUnknownField       = "unknown_field"
 	libraryInvalidKey         = "invalid_key"
+	libraryItemTypeNotFound   = "item_type_not_found"
 )
 
 // The bounds on each call to the content library, past its own deadlines of
@@ -39,9 +40,10 @@ const (
 	versionReadTimeout = 10 * time.Second
 )
 
-// releaseSkewClaims bounds the wait for a library release that reads a field
-// or a key kind it refused. ingestion checks each key with its own itemkey
-// before it lands, so a library that refuses one runs an older itemkey. On the
+// releaseSkewClaims bounds the wait for a library release that reads a field,
+// a key kind or an item type it refused. ingestion checks each key with its
+// own itemkey before it lands, so a library that refuses one runs an older
+// itemkey. A type that the library does not hold waits on its migration. On the
 // worker's backoff, ten claims span about three hours, twice what a library
 // release and its deploy take. Past them, the task fails with the refusal and
 // both versions in its error, because a library pinned or rolled back on
@@ -161,7 +163,7 @@ func (s *Sender) answer(task worker.Task, what string, req *http.Request) (worke
 			wait = time.Duration(seconds) * time.Second
 		}
 		return worker.Result{Outcome: server.OutcomeRetry, Error: &why, RetryAfter: wait, Wait: true}, false
-	case resp.StatusCode == http.StatusUnprocessableEntity && refusal.Code == libraryUnknownField,
+	case resp.StatusCode == http.StatusUnprocessableEntity && (refusal.Code == libraryUnknownField || refusal.Code == libraryItemTypeNotFound),
 		resp.StatusCode == http.StatusBadRequest && refusal.Code == libraryInvalidKey:
 		why += "\n" + s.versions(req.Context())
 		if task.Attempts >= releaseSkewClaims {

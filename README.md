@@ -2279,9 +2279,9 @@ Queued the hand-over of 10 items.
   - `--changed` queues each item handed over before whose hand-over now sends something else with
     no write since, at its next revision. A release that sends a new field leaves every past item
     so, because no write touched it.
-- **A hand-over that the content library refuses for a field it does not read waits for the
-  library's release that reads it.** The library and this service release apart, so a new field
-  can reach the library before the release that reads it. The task tries again with the worker's
+- **A hand-over that the content library refuses for a field, a key or an item type it does not
+  read waits for the library's release that reads it.** The library and this service release
+  apart, so a new field, key kind or type can reach the library before the release that reads it. The task tries again with the worker's
   backoff, at most an hour apart, for ten claims over about three hours. It fails after that,
   because a library pinned or rolled back on purpose never takes the field. Its error holds the
   library's message, which names the field, then each side's version as that side reports it, or
