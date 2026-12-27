@@ -81,6 +81,9 @@ type Capture struct {
 	// EndedAt is when a take's recording ended, and absent while it records
 	// or where its recorder died before saying.
 	EndedAt *time.Time `json:"ended_at,omitempty"`
+	// API is the ingestion server that the capture was held for, so a send
+	// that calls another server passes it. Empty is any server.
+	API string `json:"api,omitempty"`
 }
 
 // Refusal is ingestion's refusal of a capture, which keeps it on the desk and
@@ -112,17 +115,6 @@ type Held struct {
 
 // Store is the desk's held captures, one directory each under Dir.
 type Store struct{ Dir string }
-
-// DefaultStore is the store under $XDG_STATE_HOME/ingestion/captures, or
-// ~/.local/state/ingestion/captures where the variable is unset.
-func DefaultStore() Store {
-	state := os.Getenv("XDG_STATE_HOME")
-	if state == "" {
-		home, _ := os.UserHomeDir()
-		state = filepath.Join(home, ".local", "state")
-	}
-	return Store{Dir: filepath.Join(state, "ingestion", "captures")}
-}
 
 // NewID is a fresh capture id, which is also its Idempotency-Key.
 func NewID() string {
@@ -222,6 +214,15 @@ func (h *Held) refuse(r Refusal) error {
 	return writeJSON(filepath.Join(h.Dir, refusedFile), r)
 }
 
+// unrefuse removes h's refusal, so a send pushes it again.
+func (h *Held) unrefuse() error {
+	h.Refused = nil
+	if err := os.Remove(filepath.Join(h.Dir, refusedFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // failed keeps the attempt that err ended beside h, and says whether it is
 // the capture's first.
 func (h *Held) failed(err error) (first bool, werr error) {
@@ -302,10 +303,14 @@ type HeldCapture struct {
 	RecordedAt *time.Time `json:"recorded_at"`
 	EndedAt    *time.Time `json:"ended_at"`
 	Dir        string     `json:"dir"`
+	// API is the server that the capture was held for, and null where it
+	// goes to any.
+	API *string `json:"api"`
 	// Key is the item that ingestion landed it as, where a send just did.
 	Key *string `json:"key"`
 	// Screen is kept where the capture holds a screenshot not yet shipped,
-	// the ship's outcome once it ran, and null where it holds none.
+	// the ship's outcome once it ran, as fleet named it or not_shipped, and
+	// null where it holds none.
 	Screen      *string  `json:"screen"`
 	Refusal     *Refusal `json:"refusal"`
 	LastAttempt *Attempt `json:"last_attempt"`
@@ -324,6 +329,9 @@ func View(h Held, state string) HeldCapture {
 	}
 	if h.Label != "" {
 		v.Label = &h.Label
+	}
+	if h.API != "" {
+		v.API = &h.API
 	}
 	if !h.RecordedAt.IsZero() {
 		v.RecordedAt = &h.RecordedAt

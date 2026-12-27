@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -45,14 +46,20 @@ func (e *RefusedError) Error() string {
 // screenshot.
 const FleetProgram = "fleet"
 
-// The outcomes of a screenshot's ship. fleet answers the first three, and
-// ShipNotShipped is a desk whose PATH holds no fleet.
+// The outcomes of a screenshot's ship that the desk reads. fleet answers
+// ShipSent with the hash, and names each other outcome itself, such as
+// withheld_secret, which the desk carries through as fleet wrote it.
+// ShipNotShipped is a ship that fleet did not answer: a desk whose PATH holds
+// no fleet, or a ship that failed.
 const (
-	ShipSent              = "sent"
-	ShipWithheldSecret    = "withheld_secret"
-	ShipWithheldUnscanned = "withheld_unscanned"
-	ShipNotShipped        = "not_shipped"
+	ShipSent       = "sent"
+	ShipNotShipped = "not_shipped"
 )
+
+// shipDeadline bounds fleet's ship of a screenshot, which runs its scan and
+// its send under three minutes of its own, so a hung fleet never holds the
+// send lock.
+const shipDeadline = 4 * time.Minute
 
 // ShipAnswer is what `fleet inbox capture-screens ship --json` answers for a
 // screenshot: sent, under its hash, or withheld with the reason.
@@ -92,14 +99,18 @@ type Sender struct {
 	Store    Store
 	Recorder Recorder
 	Pusher   Pusher
+	// API is the server that Pusher calls. SendAll passes a capture held for
+	// another server.
+	API string
 	// Notify posts a notification that outlives the window, and is
 	// PostNotification where it is nil.
 	Notify func(ctx context.Context, title, body string) error
 }
 
 // SendAll sends each held capture that ingestion has not refused, oldest
-// first, and passes a take that still records. One send runs at a time on
-// the desk, so a send started while another runs waits for it.
+// first. It passes a take that still records, and a capture held for another
+// server than the one it calls. One send runs at a time on the desk, so a
+// send started while another runs waits for it.
 func (s Sender) SendAll(ctx context.Context) ([]Sent, error) {
 	unlock, err := s.sendLock()
 	if err != nil {
@@ -112,26 +123,110 @@ func (s Sender) SendAll(ctx context.Context) ([]Sent, error) {
 	}
 	var out []Sent
 	for _, h := range held {
-		switch {
-		case h.Refused != nil:
-			out = append(out, Sent{Held: h, Outcome: OutcomeRefused})
-		case !s.Recorder.Ended(h):
-			out = append(out, Sent{Held: h, Outcome: OutcomeRecording})
-		default:
-			out = append(out, s.send(ctx, h))
-		}
+		out = append(out, s.sendHeld(ctx, h, false))
 	}
 	return out, nil
 }
 
-// SendOne sends h, as SendAll sends each capture.
-func (s Sender) SendOne(ctx context.Context, h Held) (Sent, error) {
+// ErrNotHeld is a capture that the desk holds no more, or never held.
+var ErrNotHeld = errors.New("the desk holds no such capture")
+
+// Send sends each capture held under ids as SendAll sends each, read again
+// under the send lock, so a send that landed one meanwhile is not repeated.
+// It answers ErrNotHeld, and sends nothing, where an id names no capture on
+// the desk.
+func (s Sender) Send(ctx context.Context, ids ...string) ([]Sent, error) {
+	return s.sendIDs(ctx, ids, false)
+}
+
+// Resend sends each capture held under ids that a person named, as Send does.
+// A refused one is sent again, and one held for another server goes to the
+// server that s calls.
+func (s Sender) Resend(ctx context.Context, ids ...string) ([]Sent, error) {
+	return s.sendIDs(ctx, ids, true)
+}
+
+func (s Sender) sendIDs(ctx context.Context, ids []string, named bool) ([]Sent, error) {
 	unlock, err := s.sendLock()
 	if err != nil {
-		return Sent{}, err
+		return nil, err
 	}
 	defer unlock()
-	return s.send(ctx, h), nil
+	var held []Held
+	for _, id := range ids {
+		h, err := s.Store.Get(id)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %s", ErrNotHeld, id)
+		}
+		if err != nil {
+			return nil, err
+		}
+		held = append(held, h)
+	}
+	var out []Sent
+	for _, h := range held {
+		if named {
+			if err := h.unrefuse(); err != nil {
+				out = append(out, Sent{Held: h, Outcome: OutcomeRefused, Err: err})
+				continue
+			}
+		}
+		out = append(out, s.sendHeld(ctx, h, named))
+	}
+	return out, nil
+}
+
+// Drop removes each capture held under ids from the desk, refused or held,
+// and answers what it removed. It refuses a take that still records, and
+// removes nothing, where an id names no capture on the desk.
+func (s Sender) Drop(ids ...string) ([]Held, error) {
+	unlock, err := s.sendLock()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	var held []Held
+	for _, id := range ids {
+		h, err := s.Store.Get(id)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %s", ErrNotHeld, id)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !s.Recorder.Ended(h) {
+			return nil, fmt.Errorf("take %s still records, so `ingestion captures stop` ends it before a drop", id)
+		}
+		held = append(held, h)
+	}
+	for i, h := range held {
+		if err := os.RemoveAll(h.Dir); err != nil {
+			return held[:i], err
+		}
+		if h.Kind == KindTake {
+			s.Recorder.settle(Sent{Held: h})
+		}
+	}
+	return held, nil
+}
+
+// sendHeld sends h, and passes one that ingestion refused before, a take that
+// still records, and, unless a person named it, one held for another server.
+// A take's send settles the recorder's state file.
+func (s Sender) sendHeld(ctx context.Context, h Held, named bool) Sent {
+	switch {
+	case h.Refused != nil:
+		return Sent{Held: h, Outcome: OutcomeRefused}
+	case !named && h.API != "" && s.API != "" && h.API != s.API:
+		return Sent{Held: h, Outcome: OutcomeHeld}
+	case !s.Recorder.Ended(h):
+		return Sent{Held: h, Outcome: OutcomeRecording}
+	}
+	sent := s.send(ctx, h)
+	if h.Kind == KindTake {
+		s.Recorder.settle(sent)
+	}
+	return sent
 }
 
 // send joins a take that has ended, ships a fleet capture's screenshot, then
@@ -153,11 +248,8 @@ func (s Sender) send(ctx context.Context, h Held) Sent {
 		}
 	}
 	if h.Screen && h.Ship == nil {
-		answer, err := shipScreen(ctx, h.path(screenFile), BlobOwner(h.ID))
-		if err == nil {
-			err = writeJSON(h.path(shipFile), answer)
-		}
-		if err != nil {
+		answer := shipScreen(ctx, h.path(screenFile), BlobOwner(h.ID))
+		if err := writeJSON(h.path(shipFile), answer); err != nil {
 			return s.keep(ctx, h, err)
 		}
 		h.Ship = &answer
@@ -276,36 +368,34 @@ func sendContext(h Held) json.RawMessage {
 
 // shipScreen runs fleet's ship of the screenshot at file under owner. fleet
 // scans the screenshot's text first, and withholds one that holds a secret's
-// shape or that it could not scan. A desk whose PATH holds no fleet ships
-// nothing, and its capture names why.
-func shipScreen(ctx context.Context, file, owner string) (ShipAnswer, error) {
+// shape or that it could not scan. Only a screenshot is lost where the ship
+// fails, so a failed ship answers ShipNotShipped with its reason, and the
+// capture is pushed with the reason in its unread list.
+func shipScreen(ctx context.Context, file, owner string) ShipAnswer {
 	path, err := exec.LookPath(FleetProgram)
 	if err != nil {
-		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet is not on this desk's PATH"}, nil
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet is not on this desk's PATH"}
 	}
+	ctx, cancel := context.WithTimeout(ctx, shipDeadline)
+	defer cancel()
 	ship := localprogram.Command(ctx, path, "inbox", "capture-screens", "ship", "--file", file, "--blob-owner", owner, "--json")
+	ship.WaitDelay = 5 * time.Second
 	out, err := ship.Output()
 	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return ShipAnswer{}, fmt.Errorf("fleet's ship of the screenshot exited %d: %s", exit.ExitCode(), shortText(strings.TrimSpace(string(exit.Stderr))))
-	}
-	if err != nil {
-		return ShipAnswer{}, fmt.Errorf("run fleet's ship of the screenshot: %w", err)
+	switch {
+	case errors.As(err, &exit):
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: fmt.Sprintf("fleet's ship exited %d: %s", exit.ExitCode(), shortText(strings.TrimSpace(string(exit.Stderr))))}
+	case err != nil:
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet's ship did not run: " + shortText(err.Error())}
 	}
 	var answer ShipAnswer
-	if err := json.Unmarshal(out, &answer); err != nil {
-		return ShipAnswer{}, fmt.Errorf("fleet's ship of the screenshot printed no answer: %w", err)
+	if err := json.Unmarshal(out, &answer); err != nil || answer.Outcome == "" {
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet's ship printed no outcome: " + shortText(strings.TrimSpace(string(out)))}
 	}
-	switch answer.Outcome {
-	case ShipSent:
-		if answer.ScreenSHA256 == "" {
-			return ShipAnswer{}, errors.New("fleet's ship answered sent and named no screen_sha256")
-		}
-	case ShipWithheldSecret, ShipWithheldUnscanned:
-	default:
-		return ShipAnswer{}, fmt.Errorf("fleet's ship answered the outcome %q, which this build does not read", answer.Outcome)
+	if answer.Outcome == ShipSent && answer.ScreenSHA256 == "" {
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet's ship answered sent and named no screen_sha256"}
 	}
-	return answer, nil
+	return answer
 }
 
 // PostNotification posts a desktop notification. It is a variable so a test

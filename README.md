@@ -2273,30 +2273,44 @@ sent take <id> as memo/<hash>
   types a note in `$VISUAL` or `$EDITOR`, `l` reads a link, and `r` starts a take. A note that
   is one URL alone is pushed as a link. The moment's directory holds `context.json`, what
   `fleet inbox capture --print-context` printed, and `screen.png`, which only a `fleet` capture
-  keeps. open removes both once the capture is held. Esc, or a note saved empty, exits 130.
+  keeps. open removes both once the capture is held. open exits 130 where the person left the
+  window with nothing captured, such as esc at a menu, an empty note or an empty URL.
 - **Every capture is held on the desk before its push**, in
   `$XDG_STATE_HOME/ingestion/captures/<id>/` under the Idempotency-Key that each push of it
   carries. A push whose answer is lost stays held, and the next capture or `captures held send`
   pushes it again under the same key, so it lands once. The window's send runs detached, so the
-  window closes at save, and its lines go to `send.log` in that directory. A capture that
-  ingestion refuses stays there, refused, and no send pushes it again. A failed push posts a
+  window closes at save, and its lines go to `send.log` in that directory. A failed push posts a
   notification that outlives the window.
+- **A capture that ingestion refuses stays on the desk, refused, until a person names it.** A
+  401, 403, 408, 429 or 5xx leaves it held, as no answer does. So do `connector_not_found` and
+  `connector_mode`, which clear once the declaration set declares the desk's connector. Every
+  other 4xx refuses it, and a bare send passes it. `captures held send <id>` clears the refusal
+  and pushes it again. `captures held drop <id>` removes it.
+- **A capture is held for the server that its window or record called.** That server is
+  `--api`, else the config file's `api`. A bare `held send`, and `stop`, pass a capture held for
+  another server. `held send <id>` pushes it to the server that this send calls.
 - **A fleet capture's screenshot ships before its push**, through `fleet inbox capture-screens
-  ship --file <shot> --blob-owner capture/<id> --json`. The push names `screen_sha256` only where
-  the ship sent the shot. Otherwise the context's `unread` list names the screen with the ship's
-  reason, such as `screen: withheld_unscanned: …`.
+  ship --file <shot> --blob-owner capture/<id> --json`, within four minutes. The push names
+  `screen_sha256` only where the ship sent the shot. Otherwise the context's `unread` list names
+  the screen with fleet's outcome and reason. A ship that failed reads `not_shipped`, such as
+  `screen: not_shipped: fleet's ship exited 2: …`, and the capture still pushes.
 - **One take records at a time on a desk.** `captures record` starts ffmpeg in a session of its
   own, reading AVFoundation's default microphone on macOS and PulseAudio's on Linux, into ADTS
   AAC parts of five minutes, each flushed as it is written. A second record starts nothing.
-  `captures stop` sends ffmpeg one SIGINT, joins the parts byte for byte with the `concat:`
-  protocol, remuxes them into an M4A with no re-encode, and pushes it. The state file is
-  `$XDG_RUNTIME_DIR/ingestion/recording.json`, or `$TMPDIR/ingestion/` where macOS sets no
-  `XDG_RUNTIME_DIR`. `captures status --json` prints `schemas/captures-status.schema.json`. A
-  take whose ffmpeg died reads `stopped`, and `held send` joins the parts on disk.
+  `captures stop` interrupts ffmpeg, so it closes its last part. It terminates, then kills, an
+  ffmpeg that does not end within ten seconds of each signal. The desk is then free for the next
+  take, while stop joins the parts byte for byte with the `concat:` protocol. It remuxes them
+  into an M4A with no re-encode, and pushes it. A record during a stop's interrupt waits for that
+  ffmpeg to end, then starts. The state file is `$XDG_RUNTIME_DIR/ingestion/recording.json`, or
+  `$TMPDIR/ingestion/` where macOS sets no `XDG_RUNTIME_DIR`. `captures status --json` prints
+  `schemas/captures-status.schema.json`. A take whose ffmpeg died reads `stopped`, and `held
+  send` joins the parts on disk. Its send then leaves the state `idle`, naming that send's
+  outcome.
 - **`captures held list --json` and `held send --json` print
   `schemas/captures-held.schema.json`.** `stop` and `held send` exit 4 where ingestion gave no
   answer, and 1 where it refused a capture or a push failed otherwise. Either way the capture
-  stays on the desk.
+  stays on the desk. `held send <id>` also exits 1 where the desk holds no such capture.
+  `held drop` exits 1 where it removed nothing, and refuses a take that still records.
 
 ### `ingestion hand-over fetch-text` fetches the text of links that the reading list holds with none, and fills each missing title
 

@@ -45,7 +45,7 @@ const (
 	StateIdle = "idle"
 	// StateRecording is a take whose ffmpeg holds the recording lock.
 	StateRecording = "recording"
-	// StateStopping is a take that stop ended and is joining and pushing.
+	// StateStopping is a take whose ffmpeg a stop is ending.
 	StateStopping = "stopping"
 	// StateStopped is a take whose ffmpeg or stop ended with no stop to
 	// finish it, so its parts wait in the held store for `held send`.
@@ -77,9 +77,9 @@ type Recorder struct {
 	PartSeconds int
 }
 
-// DefaultRecorder is the desk's recorder over its default store.
-func DefaultRecorder() Recorder {
-	return Recorder{RuntimeDir: RuntimeDir(), Store: DefaultStore(), FFmpeg: "ffmpeg", Device: DeviceInput, PartSeconds: PartSeconds}
+// DefaultRecorder is the desk's recorder, holding its takes in store.
+func DefaultRecorder(store Store) Recorder {
+	return Recorder{RuntimeDir: RuntimeDir(), Store: store, FFmpeg: "ffmpeg", Device: DeviceInput, PartSeconds: PartSeconds}
 }
 
 // RuntimeDir is where the state file lives: $XDG_RUNTIME_DIR/ingestion, or
@@ -109,7 +109,7 @@ type state struct {
 	PID int `json:"pid,omitempty"`
 	// Dir is the take's held directory.
 	Dir string `json:"dir,omitempty"`
-	// Outcome is how the last stop's push ended: sent, held or refused.
+	// Outcome is how the last take's send ended: sent, held or refused.
 	Outcome string `json:"outcome,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
@@ -138,9 +138,9 @@ type Status struct {
 	// SilentSince is when the take's sound last fell below the silence floor
 	// and stayed there, and null while it carries sound.
 	SilentSince *time.Time `json:"silent_since"`
-	// Error is why a stopped take ended, or why the last stop failed.
+	// Error is why a stopped take ended, or why the last take's send failed.
 	Error *string `json:"error"`
-	// Outcome is how the last stop's push ended, on an idle desk.
+	// Outcome is how the last take's send ended, on an idle desk.
 	Outcome *string `json:"outcome"`
 }
 
@@ -154,9 +154,10 @@ type Started struct {
 // Start holds c as a take and starts its ffmpeg detached from this process,
 // in a session of its own, so the take outlives the window that started it.
 // The take's ffmpeg holds the recording lock for as long as it runs. Where a
-// take already holds it, Start starts nothing and answers that take. A take
-// whose ffmpeg ends within its first moments, as one whose device refuses
-// does, is removed, and Start answers the reason.
+// take records, Start starts nothing and answers that take. Where a stop is
+// ending one, Start waits for that ffmpeg to end, then starts. A take whose
+// ffmpeg ends within its first moments, as one whose device refuses does, is
+// removed, and Start answers the reason.
 func (r Recorder) Start(ctx context.Context, c Capture, screen string) (Started, error) {
 	if err := os.MkdirAll(r.RuntimeDir, 0o700); err != nil {
 		return Started{}, err
@@ -167,7 +168,12 @@ func (r Recorder) Start(ctx context.Context, c Capture, screen string) (Started,
 	}
 	if !ok {
 		st, err := r.Status()
-		return Started{Status: st, Running: true}, err
+		if err != nil || st.State != StateStopping {
+			return Started{Status: st, Running: true}, err
+		}
+		if lock, err = r.afterStop(ctx); err != nil {
+			return Started{}, err
+		}
 	}
 	defer func() { _ = lock.Close() }()
 	ffmpeg, err := exec.LookPath(cmp.Or(r.FFmpeg, "ffmpeg"))
@@ -210,6 +216,35 @@ func (r Recorder) Start(ctx context.Context, c Capture, screen string) (Started,
 	st, err := r.Status()
 	return Started{Status: st}, err
 }
+
+// afterStop waits for the stop that is ending a take to release the
+// recording lock with the take ended, and answers the lock held.
+func (r Recorder) afterStop(ctx context.Context) (*os.File, error) {
+	deadline := time.Now().Add(stopWait)
+	for time.Now().Before(deadline) {
+		lock, ok, err := r.lock(syscall.LOCK_EX)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			st, err := r.readState()
+			if err == nil && st.State != StateStopping {
+				return lock, nil
+			}
+			_ = lock.Close()
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return nil, fmt.Errorf("the last take was still stopping after %s, so nothing new started", stopWait)
+}
+
+// stopWait bounds a record's wait for a stop, which gives ffmpeg interruptWait
+// after each of its three signals.
+const stopWait = 3*interruptWait + 5*time.Second
 
 // recordArgs records the device into ADTS AAC parts under partsDir, each
 // flushed packet by packet, and logs where the sound falls silent. The
@@ -293,77 +328,84 @@ func (r Recorder) Status() (Status, error) {
 	return out, nil
 }
 
-// Stopped is a take that stop ended, held and ready for its send.
-type Stopped struct {
-	Held
-	// Unlock releases the recording lock that stop holds while it joins and
-	// pushes, writing the push's outcome into the state file.
-	Unlock func(outcome string, err error)
-}
-
-// Stop ends the take that records: one SIGINT to its ffmpeg, which closes
-// its last part, then a wait for ffmpeg to release the lock. A take whose
-// ffmpeg already died is ended as it stands. Stop then holds the lock and
-// marks the take ended, and the caller sends it, which joins its parts, then
-// calls Unlock. It answers ErrNoTake where no take records or stopped.
-func (r Recorder) Stop(ctx context.Context) (Stopped, error) {
+// Stop ends the take that records, and answers it held for its send. It
+// interrupts the take's ffmpeg, which closes its last part, and terminates,
+// then kills, one that does not end. A take whose ffmpeg already died is ended
+// as it stands. Stop holds the recording lock only while it marks the take
+// ended and the desk idle, so a record started during the take's send starts
+// the next take. It answers ErrNoTake where no take records or stopped.
+func (r Recorder) Stop(ctx context.Context) (Held, error) {
 	st, err := r.readState()
 	if err != nil {
-		return Stopped{}, err
+		return Held{}, err
 	}
 	if st.Take == "" || st.State == StateIdle {
-		return Stopped{}, ErrNoTake
+		return Held{}, ErrNoTake
 	}
-	if r.lockHeld() && st.State == StateRecording && st.PID > 0 {
+	if r.lockHeld() && st.PID > 0 {
 		st.State = StateStopping
 		if err := r.writeState(st); err != nil {
-			return Stopped{}, err
+			return Held{}, err
 		}
 		if err := r.interrupt(ctx, st.PID); err != nil {
-			return Stopped{}, err
+			return Held{}, err
 		}
 	}
 	lock, ok, err := r.lock(syscall.LOCK_EX)
 	if err != nil {
-		return Stopped{}, err
+		return Held{}, err
 	}
 	if !ok {
-		return Stopped{}, fmt.Errorf("take %s is still stopping in another stop, so this one did nothing", st.Take)
+		return Held{}, fmt.Errorf("take %s is still stopping in another stop, so this one did nothing", st.Take)
 	}
-	unlock := func(outcome string, err error) {
-		ended := time.Now().UTC()
-		if st.EndedAt != nil {
-			ended = *st.EndedAt
-		}
-		next := state{State: StateIdle, Take: st.Take, Label: st.Label, Marks: st.Marks, StartedAt: st.StartedAt, EndedAt: &ended, Outcome: outcome}
-		if err != nil {
-			next.Error = err.Error()
-		}
-		_ = r.writeState(next)
-		_ = lock.Close()
-	}
-	st.State = StateStopping
-	if err := r.writeState(st); err != nil {
-		unlock("", err)
-		return Stopped{}, err
-	}
+	defer func() { _ = lock.Close() }()
+	idle := state{State: StateIdle, Take: st.Take, Label: st.Label, Marks: st.Marks, StartedAt: st.StartedAt, EndedAt: st.EndedAt, Dir: st.Dir}
 	h, err := r.Store.Get(st.Take)
+	if errors.Is(err, fs.ErrNotExist) {
+		_ = r.writeState(idle)
+		return Held{}, fmt.Errorf("%w: take %s is held no more, because a send landed it or a drop removed it", ErrNoTake, st.Take)
+	}
 	if err != nil {
-		unlock("", err)
-		return Stopped{}, fmt.Errorf("take %s is not held on this desk: %w", st.Take, err)
+		return Held{}, fmt.Errorf("take %s is not held on this desk: %w", st.Take, err)
 	}
 	if err := h.end(); err != nil {
-		unlock("", err)
-		return Stopped{}, err
+		return Held{}, err
 	}
-	st.EndedAt = h.EndedAt
-	return Stopped{Held: h, Unlock: unlock}, nil
+	idle.EndedAt = h.EndedAt
+	if err := r.writeState(idle); err != nil {
+		return Held{}, err
+	}
+	return h, nil
+}
+
+// settle writes how sent's take ended into the state file, where the file
+// still names the take and no ffmpeg records, so status reads the take's end
+// from that one record. A take that a send landed after its ffmpeg died thus
+// reads idle and sent. An empty outcome is a take that a drop removed.
+func (r Recorder) settle(sent Sent) {
+	if r.RuntimeDir == "" {
+		return
+	}
+	lock, ok, err := r.lock(syscall.LOCK_EX)
+	if err != nil || !ok {
+		return
+	}
+	defer func() { _ = lock.Close() }()
+	st, err := r.readState()
+	if err != nil || st.Take != sent.ID {
+		return
+	}
+	next := state{State: StateIdle, Take: st.Take, Label: st.Label, Marks: st.Marks, StartedAt: st.StartedAt, EndedAt: cmp.Or(st.EndedAt, sent.EndedAt), Outcome: sent.Outcome}
+	if sent.Err != nil {
+		next.Error = sent.Err.Error()
+	}
+	_ = r.writeState(next)
 }
 
 // ErrNoTake is a stop where no take records on this desk.
 var ErrNoTake = errors.New("no take records on this desk")
 
-// interrupt sends ffmpeg at pid one SIGINT, which ends its take cleanly, and
+// interrupt sends ffmpeg at pid a SIGINT, which ends its take cleanly, and
 // waits for the lock to come free. An ffmpeg that has not ended after
 // interruptWait is terminated, then killed.
 func (r Recorder) interrupt(ctx context.Context, pid int) error {

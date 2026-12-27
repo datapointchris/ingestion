@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -35,6 +36,7 @@ func deskCapturePipeline(t *testing.T) (*pipeline, *[]string) {
 	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var mu sync.Mutex
 	var posted []string
 	notify := deskcapture.PostNotification
@@ -81,11 +83,12 @@ func takeStatus(t *testing.T) deskcapture.Status {
 
 // A take records a generated tone in one-second parts while a second record
 // starts nothing. Its stop pushes through a proxy that lands the push in the
-// service and loses the answer, so the take stays held, with a notification
-// that says so. `captures held send` then pushes it again under the same
-// Idempotency-Key: the service answers what it first landed, the desk holds
-// it no more, and one item holds the take. The item's bytes are an M4A as
-// long as the take ran.
+// service and loses the answer, so the take stays held, with a notification.
+// A record during that push starts the next take, because the stop holds the
+// desk only while ffmpeg ends. `captures held send` then pushes the first
+// take again under the same Idempotency-Key: the service answers what it
+// first landed, and one item holds the take. Its bytes are an M4A as long as
+// the take ran.
 func TestCapturesHeldSendLandsARecordedTakeOnceAfterItsPushFailed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("records a take of a few seconds through ffmpeg")
@@ -106,6 +109,7 @@ func TestCapturesHeldSendLandsARecordedTakeOnceAfterItsPushFailed(t *testing.T) 
 		t.Fatal(err)
 	}
 	forward := httputil.NewSingleHostReverseProxy(target)
+	pushing, release := make(chan struct{}), make(chan struct{})
 	lossy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/items" {
 			forward.ServeHTTP(w, r)
@@ -114,18 +118,35 @@ func TestCapturesHeldSendLandsARecordedTakeOnceAfterItsPushFailed(t *testing.T) 
 		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		pushed = append(pushed, body)
+		first := len(pushed) == 1
 		mu.Unlock()
 		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		if !first {
+			forward.ServeHTTP(w, r)
+			return
+		}
+		close(pushing)
+		<-release
 		forward.ServeHTTP(httptest.NewRecorder(), r)
 		http.Error(w, "the answer was lost on its way back", http.StatusInternalServerError)
 	}))
 	t.Cleanup(lossy.Close)
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
 	pointed, err := os.ReadFile(p.config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lossyConfig := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(lossyConfig, []byte(strings.Replace(string(pointed), p.api.URL, lossy.URL, 1)), 0o600); err != nil {
+	config := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "ingestion", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(strings.Replace(string(pointed), p.api.URL, lossy.URL, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -139,42 +160,58 @@ func TestCapturesHeldSendLandsARecordedTakeOnceAfterItsPushFailed(t *testing.T) 
 	again, err := runCLI(t, "captures", "record", "--json")
 	if err != nil || json.Unmarshal([]byte(out), &first) != nil || json.Unmarshal([]byte(again), &second) != nil ||
 		first.Take == nil || second.Take == nil || *second.Take != *first.Take || second.State != deskcapture.StateRecording {
-		t.Errorf("a second record printed %q, %v, want the first take %q recording", again, err, out)
+		t.Fatalf("a second record printed %q, %v, want the first take %q recording", again, err, out)
 	}
 	time.Sleep(2500 * time.Millisecond)
 	if st := takeStatus(t); st.State != deskcapture.StateRecording || st.Parts < 2 || st.Take == nil {
 		t.Fatalf("status reads %s, want the take recording in two parts or more", jsonOf(st))
 	}
 	ran := time.Since(began)
-	if _, err := runCLI(t, "captures", "stop", "--config", lossyConfig); err == nil {
+	stopped := make(chan error, 1)
+	go func() {
+		_, err := runCLI(t, "captures", "stop")
+		stopped <- err
+	}()
+	<-pushing
+	desk := deskcapture.Store{Dir: filepath.Join(os.Getenv("XDG_STATE_HOME"), "ingestion", "captures")}
+	next, err := deskcapture.DefaultRecorder(desk).Start(t.Context(), deskcapture.Capture{}, "")
+	if err != nil || next.Running || next.Take == nil || *next.Take == *first.Take {
+		t.Errorf("a record during the stop's push answered %s, %v, want the next take started", jsonOf(next), err)
+	}
+	close(release)
+	if err := <-stopped; err == nil {
 		t.Fatal("the stop whose answer was lost exited 0, want the take held")
 	}
-	if st := takeStatus(t); st.State != deskcapture.StateIdle || st.Outcome == nil || *st.Outcome != deskcapture.OutcomeHeld {
-		t.Errorf("after the stop, status reads %s, want idle with the take held", jsonOf(st))
-	}
 	list, err := heldAnswer(t, "captures", "held", "list")
-	if err != nil || len(list.Captures) != 1 || list.Captures[0].State != deskcapture.OutcomeHeld || list.Captures[0].LastAttempt == nil ||
-		!strings.Contains(list.Captures[0].LastAttempt.Error, "500") {
-		t.Fatalf("held list answered %s, %v, want the take held after the push that answered 500", jsonOf(list), err)
+	if err != nil || len(list.Captures) != 2 || list.Captures[0].State != deskcapture.OutcomeHeld || list.Captures[0].LastAttempt == nil ||
+		!strings.Contains(list.Captures[0].LastAttempt.Error, "500") || list.Captures[1].State != deskcapture.OutcomeRecording {
+		t.Fatalf("held list answered %s, %v, want the first take held after the push that answered 500, and the next recording", jsonOf(list), err)
 	}
-	if len(*posted) != 1 || !strings.Contains((*posted)[0], "is held on this desk") {
-		t.Errorf("the failed push posted %q, want one notification that the take is held", *posted)
+	if len(*posted) != 1 {
+		t.Errorf("the failed push posted %q, want one notification", *posted)
 	}
 
-	sent, err := heldAnswer(t, "captures", "held", "send", "--config", p.config)
-	if err != nil || len(sent.Captures) != 1 || sent.Captures[0].State != deskcapture.OutcomeSent || sent.Captures[0].Key == nil {
-		t.Fatalf("held send answered %s, %v, want the take sent", jsonOf(sent), err)
+	sent, err := heldAnswer(t, "captures", "held", "send")
+	if err != nil || len(sent.Captures) != 2 || sent.Captures[0].State != deskcapture.OutcomeSent || sent.Captures[0].Key == nil ||
+		sent.Captures[1].State != deskcapture.OutcomeRecording {
+		t.Fatalf("held send answered %s, %v, want the first take sent and the next passed", jsonOf(sent), err)
 	}
 	key := *sent.Captures[0].Key
-	if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key
-		WHERE i.key LIKE 'memo/%' AND i.zone = 'owner' AND i.media_type = ? AND s.connector = ?`, store.MediaTypeAudioMP4, deskcapture.Connector); n != 1 {
-		t.Errorf("%d owner memos landed through %s, want the take's one", n, deskcapture.Connector)
+	if _, err := runCLI(t, "captures", "stop"); err != nil {
+		t.Errorf("the next take's stop failed: %v", err)
 	}
-	if n := p.count(t, `SELECT count(*) FROM items WHERE key = ?`, key); n != 1 || len(pushed) != 1 {
-		t.Errorf("the item %s is held %d times after %d pushes through the proxy, want once after one", key, n, len(pushed))
+	if st := takeStatus(t); st.State != deskcapture.StateIdle || st.Outcome == nil || *st.Outcome != deskcapture.OutcomeSent {
+		t.Errorf("after the next take's stop, status reads %s, want idle with the take sent", jsonOf(st))
+	}
+	if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key
+		WHERE i.key LIKE 'memo/%' AND i.zone = 'owner' AND i.media_type = ? AND s.connector = ?`, store.MediaTypeAudioMP4, deskcapture.Connector); n != 2 {
+		t.Errorf("%d owner memos landed through %s, want the two takes'", n, deskcapture.Connector)
+	}
+	if n := p.count(t, `SELECT count(*) FROM items WHERE key = ?`, key); n != 1 || len(pushed) != 3 {
+		t.Errorf("the item %s is held %d times after %d pushes through the proxy, want once after three", key, n, len(pushed))
 	}
 	if left, err := heldAnswer(t, "captures", "held", "list"); err != nil || len(left.Captures) != 0 {
-		t.Errorf("after the send, held list answered %s, %v, want nothing held", jsonOf(left), err)
+		t.Errorf("after the sends, held list answered %s, %v, want nothing held", jsonOf(left), err)
 	}
 
 	if media, ok := server.SniffMemo(pushed[0]); !ok || media != store.MediaTypeAudioMP4 {
@@ -200,15 +237,17 @@ func TestCapturesHeldSendLandsARecordedTakeOnceAfterItsPushFailed(t *testing.T) 
 }
 
 // A fleet capture's screenshot ships through fleet before the capture's push.
-// Where fleet withholds it, the push names no screen_sha256, and its context
-// names the screen in its unread list with fleet's reason. Where fleet sends
-// it, the push names its hash. A link that ingestion refuses stays on the
-// desk, refused, with a notification that names the refusal, and no later
-// send pushes it again.
+// Where fleet withholds it, or its ship fails, the push names no
+// screen_sha256, and its context names the screen in its unread list with the
+// reason. Where fleet sends it, the push names its hash. A link that ingestion
+// refuses stays on the desk, refused, with a notification that names the
+// refusal, and no send pushes it again until `held send <id>` names it. `held
+// drop` removes it.
 func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T) {
 	p, posted := deskCapturePipeline(t)
 	bin, answers := t.TempDir(), t.TempDir()
-	fleet := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + filepath.Join(answers, "calls") + "\ncat " + filepath.Join(answers, "answer.json") + "\n"
+	fleet := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + filepath.Join(answers, "calls") + "\ncat " + filepath.Join(answers, "answer.json") +
+		"\ncat " + filepath.Join(answers, "stderr") + " >&2\nexit $(cat " + filepath.Join(answers, "exit") + ")\n"
 	if err := os.WriteFile(filepath.Join(bin, deskcapture.FleetProgram), []byte(fleet), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -217,23 +256,29 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 	if err := os.WriteFile(screen, []byte("\x89PNG a screenshot"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	held := deskcapture.DefaultStore()
+	held := deskcapture.Store{Dir: filepath.Join(os.Getenv("XDG_STATE_HOME"), "ingestion", "captures")}
 	const sha = "8d3a6c5b0e4f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70819203"
 
 	for _, row := range []struct {
-		name, answer string
-		sha          *string
-		unread       []string
+		name, answer, stderr, exit string
+		sha                        *string
+		unread                     []string
 	}{
 		{
 			name: "A withheld screenshot is named in unread", answer: `{"outcome": "withheld_unscanned", "reason": "tesseract is not installed on this box"}`,
 			unread: []string{"tmux: no server", "screen: withheld_unscanned: tesseract is not installed on this box"},
 		},
+		{
+			name: "A failed ship costs only the screenshot", stderr: "unknown flag: --file", exit: "2",
+			unread: []string{"tmux: no server", "screen: not_shipped: fleet's ship exited 2: unknown flag: --file"},
+		},
 		{name: "A sent screenshot is named by its hash", answer: `{"outcome": "sent", "screen_sha256": "` + sha + `", "blob_owner": "capture/x"}`, sha: new(sha), unread: []string{"tmux: no server"}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			if err := os.WriteFile(filepath.Join(answers, "answer.json"), []byte(row.answer), 0o600); err != nil {
-				t.Fatal(err)
+			for name, content := range map[string]string{"answer.json": row.answer, "stderr": row.stderr, "exit": cmp.Or(row.exit, "0")} {
+				if err := os.WriteFile(filepath.Join(answers, name), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			h, err := held.Hold(deskcapture.Capture{
 				Kind: deskcapture.KindNote, Label: deskcapture.FleetLabel, Text: "The waybar buttons are unreadable", RecordedAt: time.Now().UTC(),
@@ -290,10 +335,20 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 				send.name, jsonOf(answer), err, server.CodeLinkNotRead)
 		}
 	}
+	if answer, err := heldAnswer(t, "captures", "held", "send", "--config", p.config, refused.ID); err == nil || len(answer.Captures) != 1 ||
+		answer.Captures[0].State != deskcapture.OutcomeRefused || answer.Captures[0].Refusal == nil {
+		t.Errorf("held send naming the refused link answered %s, %v, want it pushed again and refused again", jsonOf(answer), err)
+	}
 	if n := p.count(t, `SELECT count(*) FROM keyed_requests WHERE idempotency_key = ?`, refused.ID); n != 0 {
 		t.Errorf("the refused link left %d keyed requests, want none", n)
 	}
-	if len(*posted) != 1 || !strings.Contains((*posted)[0], "refused the unlabeled link") || !strings.Contains((*posted)[0], server.CodeLinkNotRead) {
-		t.Errorf("the refusal posted %q, want one notification naming the link's refusal", *posted)
+	if len(*posted) != 2 || !strings.Contains((*posted)[1], server.CodeLinkNotRead) {
+		t.Errorf("the refusals posted %q, want one notification for each, naming the link's refusal", *posted)
+	}
+	if _, err := runCLI(t, "captures", "held", "drop", refused.ID); err != nil {
+		t.Errorf("held drop of the refused link failed: %v", err)
+	}
+	if left, err := heldAnswer(t, "captures", "held", "list"); err != nil || len(left.Captures) != 0 {
+		t.Errorf("after the drop, held list answered %s, %v, want nothing held", jsonOf(left), err)
 	}
 }

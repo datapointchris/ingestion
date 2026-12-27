@@ -26,6 +26,11 @@ type Window struct {
 	// Labels reads the label list from ingestion, within its own short
 	// deadline.
 	Labels func(ctx context.Context) (server.CaptureLabelsAnswer, error)
+	// LabelsFile keeps the last label list that ingestion answered, which
+	// the window shows when ingestion does not answer.
+	LabelsFile string
+	// API is the server that the window's captures are held for.
+	API string
 	// StartSend starts a send of every held capture, detached from the
 	// window, so the window closes before ingestion answers.
 	StartSend func() error
@@ -45,7 +50,7 @@ const (
 // for fleet's intent, then types a note, takes a link or starts a take. A
 // note or a link is held on the desk, then sent detached, and a take records
 // detached, so the window may close at once. It answers ErrNothingCaptured
-// where the person closed a menu, or saved an empty note.
+// where the person left the window with nothing captured.
 func (w Window) Open(ctx context.Context, moment Moment) error {
 	began := time.Now().UTC()
 	defer moment.Spend()
@@ -58,7 +63,7 @@ func (w Window) Open(ctx context.Context, moment Moment) error {
 	if err != nil {
 		return err
 	}
-	choice := Choice{Marks: pick.On}
+	choice := Choice{Marks: pick.On, API: w.API}
 	if pick.Option != nil {
 		choice.Label = pick.Option.Value
 		for _, l := range labels.Labels {
@@ -109,16 +114,17 @@ func (w Window) Open(ctx context.Context, moment Moment) error {
 	return w.hold(c, moment)
 }
 
-// Choice is what the window's menus picked: the label, its destination, the
-// marks, and for a fleet capture, fleet's intent and now mark.
+// Choice is what the window's menus picked: the label, its destination and
+// the marks, with the server that the capture is held for.
 type Choice struct {
 	Label, Destination string
 	Marks              []string
+	API                string
 }
 
 // Capture is a capture of kind under c, in moment's context.
 func (c Choice) Capture(kind string, moment Moment) Capture {
-	captured := Capture{Kind: kind, Label: c.Label, Marks: c.Marks, Context: moment.ContextJSON()}
+	captured := Capture{Kind: kind, Label: c.Label, Marks: c.Marks, Context: moment.ContextJSON(), API: c.API}
 	if kind == KindLink {
 		captured.Destination = c.Destination
 	}
@@ -238,6 +244,9 @@ func (w Window) pickIntent(ctx context.Context, moment *Moment) error {
 }
 
 // readIntents reads fleet's intents from `fleet inbox capture intents --json`.
+// A fleet without that verb reads `intents` as a capture's words and files
+// them, so the window reads the verb's help first, which files nothing, and
+// calls the verb only where the help names it.
 func readIntents(ctx context.Context) ([]FleetIntent, error) {
 	path, err := exec.LookPath(FleetProgram)
 	if err != nil {
@@ -245,6 +254,10 @@ func readIntents(ctx context.Context) ([]FleetIntent, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, intentsDeadline)
 	defer cancel()
+	help, err := localprogram.Command(ctx, path, "inbox", "capture", "intents", "--help").CombinedOutput()
+	if first, _, _ := strings.Cut(string(help), "\n"); err != nil || !strings.HasPrefix(first+" ", intentsCommand+" ") {
+		return nil, fmt.Errorf("this desk's fleet has no `%s` verb", intentsCommand)
+	}
 	out, err := localprogram.Command(ctx, path, "inbox", "capture", "intents", "--json").Output()
 	if err != nil {
 		var exit *exec.ExitError
@@ -266,23 +279,21 @@ func readIntents(ctx context.Context) ([]FleetIntent, error) {
 // waits on fleet's daemon for long.
 const intentsDeadline = 3 * time.Second
 
-// labelsFile is the last label list that ingestion answered, which a window
-// shows when ingestion does not answer.
-func (w Window) labelsFile() string {
-	return filepath.Join(filepath.Dir(w.Store.Dir), "capture-labels.json")
-}
+// intentsCommand is the fleet verb that prints its intents, which its help's
+// first line names.
+const intentsCommand = "fleet inbox capture intents"
 
 // readLabels reads the label list and keeps it, or answers the one last kept
 // where ingestion does not answer, with a line saying so.
 func (w Window) readLabels(ctx context.Context) (server.CaptureLabelsAnswer, string) {
 	answer, err := w.Labels(ctx)
 	if err == nil {
-		_ = os.MkdirAll(filepath.Dir(w.labelsFile()), 0o700)
-		_ = writeJSON(w.labelsFile(), answer)
+		_ = os.MkdirAll(filepath.Dir(w.LabelsFile), 0o700)
+		_ = writeJSON(w.LabelsFile, answer)
 		return answer, ""
 	}
 	var kept server.CaptureLabelsAnswer
-	if rerr := readJSON(w.labelsFile(), &kept); rerr != nil {
+	if rerr := readJSON(w.LabelsFile, &kept); rerr != nil {
 		return server.CaptureLabelsAnswer{}, fmt.Sprintf("ingestion did not answer with its labels, and no list was kept before, so the capture takes no label: %v", err)
 	}
 	return kept, fmt.Sprintf("ingestion did not answer with its labels, so these are the ones it last answered: %v", err)

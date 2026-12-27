@@ -47,8 +47,8 @@ type Pick struct {
 	On []string
 }
 
-// ErrNothingCaptured is a window that its person closed with nothing
-// captured: esc on a menu, or an empty note.
+// ErrNothingCaptured is a window that its person left with nothing captured,
+// such as esc or ctrl+c at a menu, an empty note or an empty URL.
 var ErrNothingCaptured = errors.New("nothing was captured")
 
 // RunMenu runs a menu's program on this terminal until a key answers it. It

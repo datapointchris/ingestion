@@ -12,9 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/datapointchris/goclikit"
+	"github.com/datapointchris/goclilogin"
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/deskcapture"
@@ -30,8 +32,11 @@ var capturesCmd = &cobra.Command{
 	Long: "Every capture is held on this desk before its push, under its Idempotency-Key, in\n" +
 		"$XDG_STATE_HOME/ingestion/captures/<id>/. A capture that ingestion does not answer\n" +
 		"stays held, and the next capture or `held send` sends it again under the same key,\n" +
-		"so it lands once. One that ingestion refuses stays on the desk, refused, and is\n" +
-		"never sent again. Each lands through the " + deskcapture.Connector + " connector.\n" +
+		"so it lands once. One that ingestion refuses stays on the desk, refused, and no\n" +
+		"send pushes it again until `held send <id>` names it. `held drop <id>` removes a\n" +
+		"capture. A capture is held for the server that its window or record called,\n" +
+		"and a send that calls another server passes it. Each lands through the\n" +
+		deskcapture.Connector + " connector.\n" +
 		"\n" +
 		"One take records at a time on a desk. It records through ffmpeg, detached from\n" +
 		"the window that started it, in five-minute parts, until `captures stop` joins\n" +
@@ -52,7 +57,7 @@ var capturesCmd = &cobra.Command{
 
 var capturesHeldCmd = &cobra.Command{
 	Use:   "held",
-	Short: "List the captures that this desk holds, or send them again",
+	Short: "List the captures that this desk holds, send them again, or drop them",
 }
 
 var capturesOpenCmd = &cobra.Command{
@@ -77,8 +82,9 @@ var capturesOpenCmd = &cobra.Command{
 		deskcapture.MomentScreenFile + ", the screenshot. open removes both, and the directory once it is\n" +
 		"empty, when the capture is held or abandoned.\n" +
 		"\n" +
-		"It exits 0 once the capture is held or its take started, 130 where esc closed a\n" +
-		"menu or the note was saved empty, and 1 where nothing could be held.",
+		"It exits 0 once the capture is held or its take started, 130 where the person\n" +
+		"left the window with nothing captured, such as esc at a menu, an empty note or\n" +
+		"an empty URL, and 1 where nothing could be held.",
 	Example: "  ingestion captures open --moment \"$XDG_RUNTIME_DIR/ingestion/moment\"",
 	Args:    cobra.NoArgs,
 	RunE:    runCapturesOpen,
@@ -94,7 +100,8 @@ var capturesRecordCmd = &cobra.Command{
 		"what it wrote, and `held send` joins it.\n" +
 		"\n" +
 		"A second record while a take runs starts nothing, and says how long that take\n" +
-		"has run. Each take is held on the desk from its start, with its label, its\n" +
+		"has run. One during a stop waits for the stopped take's ffmpeg to end, then\n" +
+		"starts. Each take is held on the desk from its start, with its label, its\n" +
 		"marks and its moment's context, and a fleet take keeps its moment's screenshot.\n" +
 		"\n" +
 		"It exits 0 once the take records, or one already does, 2 for a label or mark\n" +
@@ -109,8 +116,9 @@ var capturesRecordCmd = &cobra.Command{
 var capturesStopCmd = &cobra.Command{
 	Use:   "stop",
 	Short: "End the take, join its parts into one M4A and push it",
-	Long: "stop sends the take's ffmpeg one SIGINT and waits for it to close its last part.\n" +
-		"It then joins the parts byte for byte, remuxes them into an M4A with no\n" +
+	Long: "stop interrupts the take's ffmpeg, so it closes its last part, and terminates,\n" +
+		"then kills, one that does not end. The desk is then free for the next take,\n" +
+		"while stop joins the parts byte for byte, remuxes them into an M4A with no\n" +
 		"re-encode, and pushes it. A take whose ffmpeg died is joined as it stands.\n" +
 		"\n" +
 		"It exits 0 once ingestion landed the take, 4 where ingestion gave no answer, so\n" +
@@ -126,10 +134,11 @@ var capturesStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Say whether a take records on this desk, for the recording pill",
 	Long: "status reads the state file and whether the take's ffmpeg still holds its lock.\n" +
-		"idle: no take records. recording: the take's ffmpeg runs. stopping: a stop is\n" +
-		"joining and pushing it. stopped: its ffmpeg or its stop died, and `held send`\n" +
-		"joins and sends the parts on disk. A recording take names when its sound fell\n" +
-		"silent and stayed there. --json prints schemas/captures-status.schema.json.",
+		"idle: no take records, and the last take's send names how it ended. recording:\n" +
+		"the take's ffmpeg runs. stopping: a stop is ending its ffmpeg. stopped: its\n" +
+		"ffmpeg or its stop died, and `held send` joins and sends the parts on disk. A\n" +
+		"recording take names when its sound fell silent and stayed there. --json\n" +
+		"prints schemas/captures-status.schema.json.",
 	Example: "  ingestion captures status --json",
 	Args:    cobra.NoArgs,
 	RunE:    runCapturesStatus,
@@ -138,29 +147,51 @@ var capturesStatusCmd = &cobra.Command{
 var capturesHeldListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List the captures that this desk holds, refused ones included",
-	Long: "Each capture is held, recording, or refused, with ingestion's refusal and the\n" +
-		"last send that failed. --json prints schemas/captures-held.schema.json.",
+	Long: "Each capture is held, recording, or refused, with ingestion's refusal, the\n" +
+		"last send that failed, and the server it is held for. --json prints\n" +
+		"schemas/captures-held.schema.json.",
 	Example: "  ingestion captures held list --json",
 	Args:    cobra.NoArgs,
 	RunE:    runCapturesHeldList,
 }
 
 var capturesHeldSendCmd = &cobra.Command{
-	Use:   "send",
-	Short: "Push each held capture again, refused ones excepted",
+	Use:   "send [<id>...]",
+	Short: "Push each held capture again, or the ones named, refused ones included",
 	Long: "send pushes each held capture, oldest first, under the Idempotency-Key it was\n" +
-		"held under, so one that landed before its answer was lost lands once. A take\n" +
-		"that still records is passed, and one whose recorder died is joined first. A\n" +
-		"fleet capture's screenshot ships first, through `fleet inbox capture-screens\n" +
-		"ship`, and its push names the hash only where the ship sent it. One send runs at\n" +
-		"a time on a desk, so a second waits for the first.\n" +
+		"held under, so one that landed before its answer was lost lands once. It passes\n" +
+		"a refused capture, and one held for another server than the one it calls. A\n" +
+		"take that still records is passed, and one whose recorder died is joined first.\n" +
+		"A fleet capture's screenshot ships first, through `fleet inbox capture-screens\n" +
+		"ship`, and its push names the hash only where the ship sent it. A ship that\n" +
+		"fails costs only the screenshot, which the capture's context then names as\n" +
+		"unread. One send runs at a time on a desk, so a second waits for the first.\n" +
+		"\n" +
+		"Each id names one capture to push, as `held list` prints it. A refused one is\n" +
+		"pushed again, and one held for another server goes to the server this send\n" +
+		"calls.\n" +
 		"\n" +
 		"It exits 0 once each landed, 4 where ingestion gave no answer, and 1 where it\n" +
-		"refused one this run or another push failed. --json prints each capture as\n" +
-		"the send left it, under schemas/captures-held.schema.json.",
-	Example: "  ingestion captures held send",
-	Args:    cobra.NoArgs,
-	RunE:    runCapturesHeldSend,
+		"refused one this run, another push failed, or an id names no held capture.\n" +
+		"--json prints each capture as the send left it, under\n" +
+		"schemas/captures-held.schema.json.",
+	Example: "  ingestion captures held send\n" +
+		"  ingestion captures held send 2f6c0e9b41d8a7350c1e4b9f8a6d2e17",
+	Args: cobra.ArbitraryArgs,
+	RunE: runCapturesHeldSend,
+}
+
+var capturesHeldDropCmd = &cobra.Command{
+	Use:   "drop <id>...",
+	Short: "Remove held captures from this desk, refused ones included",
+	Long: "drop removes each named capture's directory, its screenshot and a take's audio\n" +
+		"included, so no send pushes it. It refuses a take that still records, and\n" +
+		"removes nothing where an id names no held capture.\n" +
+		"\n" +
+		"It exits 0 once each is removed, and 1 otherwise.",
+	Example: "  ingestion captures held drop 2f6c0e9b41d8a7350c1e4b9f8a6d2e17",
+	Args:    cobra.MinimumNArgs(1),
+	RunE:    runCapturesHeldDrop,
 }
 
 func init() {
@@ -175,7 +206,7 @@ func init() {
 		c.Flags().String("api", "", "Call this server rather than the config file's api")
 		addConfigFlag(c)
 	}
-	capturesHeldCmd.AddCommand(capturesHeldListCmd, capturesHeldSendCmd)
+	capturesHeldCmd.AddCommand(capturesHeldListCmd, capturesHeldSendCmd, capturesHeldDropCmd)
 	capturesCmd.AddCommand(capturesOpenCmd, capturesRecordCmd, capturesStopCmd, capturesStatusCmd, capturesHeldCmd)
 	rootCmd.AddCommand(capturesCmd)
 }
@@ -196,9 +227,13 @@ func runCapturesOpen(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", goclikit.ErrUsage, err)
 	}
-	held := deskcapture.DefaultStore()
+	held, err := deskStore()
+	if err != nil {
+		return err
+	}
 	window := deskcapture.Window{
-		Store: held, Recorder: deskcapture.DefaultRecorder(), In: cmd.InOrStdin(), Out: cmd.ErrOrStderr(),
+		Store: held, Recorder: deskcapture.DefaultRecorder(held), In: cmd.InOrStdin(), Out: cmd.ErrOrStderr(),
+		LabelsFile: filepath.Join(filepath.Dir(held.Dir), "capture-labels.json"), API: captureAPI(cmd),
 		Labels: func(ctx context.Context) (server.CaptureLabelsAnswer, error) {
 			var answer server.CaptureLabelsAnswer
 			_, _, err := callJSON(ctx, config, api, call{Route: server.RouteCaptureLabels, Target: server.RouteCaptureLabels.Target(), Deadline: labelsDeadline}, &answer)
@@ -207,6 +242,29 @@ func runCapturesOpen(cmd *cobra.Command, _ []string) error {
 		StartSend: func() error { return startDetachedSend(cmd, held) },
 	}
 	return window.Open(cmd.Context(), moment)
+}
+
+// deskStore is the desk's held captures, under the CLI's state directory.
+func deskStore() (deskcapture.Store, error) {
+	dir := goclilogin.StateDir(product)
+	if dir == "" {
+		return deskcapture.Store{}, errors.New("this desk has no state directory to hold captures in, because neither XDG_STATE_HOME nor a home directory is set")
+	}
+	return deskcapture.Store{Dir: filepath.Join(dir, "captures")}, nil
+}
+
+// captureAPI is the server that this command's captures are held for and
+// sent to: --api where it is set, else the config file's api, read with no
+// call to the server. It is empty where neither reads.
+func captureAPI(cmd *cobra.Command) string {
+	if api, _ := cmd.Flags().GetString("api"); api != "" {
+		return strings.TrimRight(api, "/")
+	}
+	d, err := loadDeployment(cmd.Context(), configPath(cmd), "")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimRight(d.API.Value, "/")
 }
 
 // startDetachedSend starts `captures held send` from this binary, in a
@@ -255,9 +313,13 @@ func runCapturesRecord(cmd *cobra.Command, _ []string) error {
 	if label != deskcapture.FleetLabel {
 		moment.DropScreen()
 	}
+	held, err := deskStore()
+	if err != nil {
+		return err
+	}
 	slices.Sort(marks)
-	capture := deskcapture.Capture{Label: label, Marks: slices.Compact(marks), Context: moment.ContextJSON()}
-	started, err := deskcapture.DefaultRecorder().Start(cmd.Context(), capture, moment.Screen)
+	capture := deskcapture.Capture{Label: label, Marks: slices.Compact(marks), Context: moment.ContextJSON(), API: captureAPI(cmd)}
+	started, err := deskcapture.DefaultRecorder(held).Start(cmd.Context(), capture, moment.Screen)
 	if err != nil {
 		_ = deskcapture.PostNotification(cmd.Context(), "ingestion recorded nothing", err.Error())
 		return err
@@ -287,30 +349,37 @@ func checkTags(label string, marks []string) error {
 func runCapturesStop(cmd *cobra.Command, _ []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
 	ctx := cmd.Context()
-	recorder := deskcapture.DefaultRecorder()
-	stopped, err := recorder.Stop(ctx)
+	held, err := deskStore()
 	if err != nil {
 		return err
 	}
-	sent, err := captureSender(cmd, recorder).SendOne(ctx, stopped.Held)
+	recorder := deskcapture.DefaultRecorder(held)
+	h, err := recorder.Stop(ctx)
 	if err != nil {
-		stopped.Unlock("", err)
 		return err
 	}
-	stopped.Unlock(sent.Outcome, sent.Err)
+	sent, err := captureSender(cmd, recorder).Send(ctx, h.ID)
+	if errors.Is(err, deskcapture.ErrNotHeld) {
+		sent, err = []deskcapture.Sent{{Held: h, Outcome: deskcapture.OutcomeSent}}, nil
+	}
+	if err != nil {
+		return err
+	}
 	if asJSON {
-		if err := printJSON(cmd.OutOrStdout(), deskcapture.HeldAnswer{
-			SchemaVersion: deskcapture.HeldVersion, Captures: []deskcapture.HeldCapture{deskcapture.ViewSent(sent)},
-		}); err != nil {
+		if err := printSent(cmd.OutOrStdout(), sent); err != nil {
 			return err
 		}
 	}
-	return sentLines(cmd.ErrOrStderr(), []deskcapture.Sent{sent})
+	return sentLines(cmd.ErrOrStderr(), sent)
 }
 
 func runCapturesStatus(cmd *cobra.Command, _ []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
-	st, err := deskcapture.DefaultRecorder().Status()
+	held, err := deskStore()
+	if err != nil {
+		return err
+	}
+	st, err := deskcapture.DefaultRecorder(held).Status()
 	if err != nil {
 		return err
 	}
@@ -323,9 +392,9 @@ func runCapturesStatus(cmd *cobra.Command, _ []string) error {
 
 // statusLine is st as one sentence.
 func statusLine(st deskcapture.Status) string {
-	elapsed := ""
+	ran := "a moment"
 	if st.ElapsedSeconds != nil {
-		elapsed = " for " + (time.Duration(*st.ElapsedSeconds) * time.Second).String()
+		ran = (time.Duration(*st.ElapsedSeconds) * time.Second).String()
 	}
 	label := "no label"
 	if st.Label != nil {
@@ -333,23 +402,23 @@ func statusLine(st deskcapture.Status) string {
 	}
 	switch st.State {
 	case deskcapture.StateRecording:
-		line := fmt.Sprintf("recording%s under %s, in %d parts", elapsed, label, st.Parts)
+		line := fmt.Sprintf("recording for %s under %s, in %d parts", ran, label, st.Parts)
 		if st.SilentSince != nil {
 			line += fmt.Sprintf(", silent since %s", st.SilentSince.Local().Format("15:04:05"))
 		}
 		return line
 	case deskcapture.StateStopping:
-		return fmt.Sprintf("stopping the take of %s under %s: joining and pushing it", elapsed, label)
+		return fmt.Sprintf("stopping the take that ran %s under %s", ran, label)
 	case deskcapture.StateStopped:
 		why := "its recorder ended with no stop"
 		if st.Error != nil {
 			why = *st.Error
 		}
-		return fmt.Sprintf("stopped after%s: %s. `ingestion captures held send` joins its %d parts and sends them", elapsed, why, st.Parts)
+		return fmt.Sprintf("stopped after %s: %s. `ingestion captures held send` joins its %d parts and sends them", ran, why, st.Parts)
 	}
 	switch {
 	case st.Outcome != nil:
-		return fmt.Sprintf("idle. The last take ran%s and stop left it %s", elapsed, *st.Outcome)
+		return fmt.Sprintf("idle. The last take ran %s, and its send left it %s", ran, *st.Outcome)
 	case st.Error != nil:
 		return "idle. The last take ended in an error: " + *st.Error
 	}
@@ -358,8 +427,12 @@ func statusLine(st deskcapture.Status) string {
 
 func runCapturesHeldList(cmd *cobra.Command, _ []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
-	recorder := deskcapture.DefaultRecorder()
-	held, err := recorder.Store.List()
+	store, err := deskStore()
+	if err != nil {
+		return err
+	}
+	recorder := deskcapture.DefaultRecorder(store)
+	held, err := store.List()
 	if err != nil {
 		return err
 	}
@@ -401,23 +474,49 @@ func runCapturesHeldList(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-func runCapturesHeldSend(cmd *cobra.Command, _ []string) error {
+func runCapturesHeldSend(cmd *cobra.Command, ids []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
-	recorder := deskcapture.DefaultRecorder()
-	sent, err := captureSender(cmd, recorder).SendAll(cmd.Context())
+	store, err := deskStore()
+	if err != nil {
+		return err
+	}
+	sender := captureSender(cmd, deskcapture.DefaultRecorder(store))
+	var sent []deskcapture.Sent
+	if len(ids) > 0 {
+		sent, err = sender.Resend(cmd.Context(), ids...)
+	} else {
+		sent, err = sender.SendAll(cmd.Context())
+	}
 	if err != nil {
 		return err
 	}
 	if asJSON {
-		answer := deskcapture.HeldAnswer{SchemaVersion: deskcapture.HeldVersion, Captures: []deskcapture.HeldCapture{}}
-		for _, s := range sent {
-			answer.Captures = append(answer.Captures, deskcapture.ViewSent(s))
-		}
-		if err := printJSON(cmd.OutOrStdout(), answer); err != nil {
+		if err := printSent(cmd.OutOrStdout(), sent); err != nil {
 			return err
 		}
 	}
 	return sentLines(cmd.ErrOrStderr(), sent)
+}
+
+func runCapturesHeldDrop(cmd *cobra.Command, ids []string) error {
+	store, err := deskStore()
+	if err != nil {
+		return err
+	}
+	dropped, err := captureSender(cmd, deskcapture.DefaultRecorder(store)).Drop(ids...)
+	for _, h := range dropped {
+		_, _ = printStripped(cmd.ErrOrStderr(), "dropped %s %s\n", h.Kind, h.ID)
+	}
+	return err
+}
+
+// printSent prints each send's end to w as schemas/captures-held.schema.json.
+func printSent(w io.Writer, sent []deskcapture.Sent) error {
+	answer := deskcapture.HeldAnswer{SchemaVersion: deskcapture.HeldVersion, Captures: []deskcapture.HeldCapture{}}
+	for _, s := range sent {
+		answer.Captures = append(answer.Captures, deskcapture.ViewSent(s))
+	}
+	return printJSON(w, answer)
 }
 
 // sentLines says how each send ended on w, and answers the error that the
@@ -426,12 +525,16 @@ func sentLines(w io.Writer, sent []deskcapture.Sent) error {
 	var refused, held []error
 	for _, s := range sent {
 		switch {
+		case s.Outcome == deskcapture.OutcomeSent && s.Key == "":
+			_, _ = printStripped(w, "sent %s %s in another send\n", s.Kind, s.ID)
 		case s.Outcome == deskcapture.OutcomeSent:
 			_, _ = printStripped(w, "sent %s %s as %s\n", s.Kind, s.ID, s.Key)
 		case s.Outcome == deskcapture.OutcomeRecording:
 			_, _ = printStripped(w, "passed take %s, which still records\n", s.ID)
+		case s.Outcome == deskcapture.OutcomeHeld && s.Err == nil:
+			_, _ = printStripped(w, "passed %s %s, which is held for %s: `ingestion captures held send %s` sends it to this server\n", s.Kind, s.ID, s.API, s.ID)
 		case s.Err == nil:
-			_, _ = printStripped(w, "passed %s %s, which ingestion refused before\n", s.Kind, s.ID)
+			_, _ = printStripped(w, "passed %s %s, which ingestion refused before: `ingestion captures held send %s` sends it again\n", s.Kind, s.ID, s.ID)
 		case s.Outcome == deskcapture.OutcomeRefused:
 			_, _ = printStripped(w, "refused %s %s: %v\n", s.Kind, s.ID, s.Err)
 			refused = append(refused, fmt.Errorf("%s %s: %w", s.Kind, s.ID, s.Err))
@@ -452,7 +555,7 @@ func sentLines(w io.Writer, sent []deskcapture.Sent) error {
 // captureSender sends held captures through this command's config and api.
 func captureSender(cmd *cobra.Command, recorder deskcapture.Recorder) deskcapture.Sender {
 	api, _ := cmd.Flags().GetString("api")
-	return deskcapture.Sender{Store: recorder.Store, Recorder: recorder, Pusher: capturePusher{config: configPath(cmd), api: api}}
+	return deskcapture.Sender{Store: recorder.Store, Recorder: recorder, Pusher: capturePusher{config: configPath(cmd), api: api}, API: captureAPI(cmd)}
 }
 
 // capturePusher pushes a held capture through the CLI's own client.
@@ -486,11 +589,17 @@ func (p capturePusher) PushMemo(ctx context.Context, key string, query url.Value
 // lacks the push scope, a timeout, and a rate limit.
 var heldOnRefusal = []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusRequestTimeout, http.StatusTooManyRequests}
 
+// heldOnCode are the refusals that name the declarations in force rather than
+// the capture, so the capture stays held and lands once the set declares the
+// desk's connector as a push connector.
+var heldOnCode = []string{server.CodeConnectorNotFound, server.CodeConnectorMode}
+
 // captureRefusal is err as a *deskcapture.RefusedError where ingestion
 // refused the capture itself with a 4xx, and err as it came otherwise.
 func captureRefusal(err error) error {
 	var refused *refusal
-	if errors.As(err, &refused) && refused.Status >= 400 && refused.Status < 500 && !slices.Contains(heldOnRefusal, refused.Status) {
+	if errors.As(err, &refused) && refused.Status >= 400 && refused.Status < 500 &&
+		!slices.Contains(heldOnRefusal, refused.Status) && !slices.Contains(heldOnCode, refused.Code) {
 		return &deskcapture.RefusedError{Status: refused.Status, Code: refused.Code, Message: cmp.Or(refused.Message, refused.Body)}
 	}
 	return err
