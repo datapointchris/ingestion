@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Downloads the model files that audio-whisper-mlx reads, each at a pinned
+# commit of its Hugging Face repository and checked against its pinned SHA-256.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: download-whisper-model-mlx <directory>
+
+Writes each file to <directory>/whisper-large-v3-turbo/<path>, the directory
+that audio-whisper-mlx's --model names, so mlx-whisper loads the model there
+and never reaches the network.
+
+A bump moves the commit and the SHA-256 of each file together. A desk's
+worker digests each model file at start, so a transcript by the new weights
+writes beside the old one.
+EOF
+}
+
+die() {
+  printf 'download-whisper-model-mlx: %s\n' "$*" >&2
+  exit 1
+}
+
+if [ $# -ne 1 ]; then
+  usage >&2
+  exit 2
+fi
+directory=$1
+
+# A Mac has shasum, and GNU coreutils' sha256sum where Homebrew installed it.
+if command -v sha256sum >/dev/null; then
+  check() { sha256sum -c --quiet -; }
+else
+  check() { shasum -a 256 -c --quiet -; }
+fi
+
+# Each line is a repository, its commit, a file's path in it and the file's
+# SHA-256. The repository is MLX's conversion of Whisper large-v3-turbo, and
+# Whisper's weights are MIT licensed.
+pins='
+mlx-community/whisper-large-v3-turbo a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb config.json b34fc29e4e11e0a25e812775dd67f4dd16fc2c8eb43d28ae25ff7d660ecb6379
+mlx-community/whisper-large-v3-turbo a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb weights.safetensors 951ed3fc1203e6a62467abb2144a96ce7eafca8fa77e3704fdb8635ff3e7f8a6
+'
+
+while read -r repository commit path sha256; do
+  [ -n "$repository" ] || continue
+  target=$directory/whisper-large-v3-turbo/$path
+  mkdir -p "$(dirname "$target")"
+  curl -fsSL --retry 3 -o "$target" "https://huggingface.co/$repository/resolve/$commit/$path"
+  printf '%s  %s\n' "$sha256" "$target" | check \
+    || die "$repository's $path at $commit does not match its pinned SHA-256"
+  echo "downloaded $repository $path"
+done <<<"$pins"

@@ -156,7 +156,7 @@ func (w whisperReader) read(ctx context.Context, item extract.Item) (extract.Rea
 		return extract.Read{}, readError(err)
 	}
 	defer func() { _ = audio.Body.Close() }()
-	transcript, err := extract.Transcribe(runCtx, w.program, audio.Body)
+	transcript, err := extract.Transcribe(runCtx, []string{w.program}, audio.Body)
 	broken := audio.Broken()
 	switch {
 	case (err != nil || broken != nil) && ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded):

@@ -138,7 +138,8 @@ func TestAPhonesMemoLandsAsTheOwnersAudioUnderItsHash(t *testing.T) {
 func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
 	memo := m4aMemo("one")
-	whisper, err := extract.NewRegistry(extract.AudioWhisperAt(fakeTranscriber(t, memo,
+	transcriber := extract.ImageTranscriber
+	transcriber.Command = []string{fakeTranscriber(t, memo,
 		extract.TranscriptInfo{Language: "en", LanguageProbability: 0.98, DurationMs: 70000, VoicedMs: 17000},
 		[]extract.Segment{
 			{StartMs: 0, DurationMs: 4000, Text: "first words"},
@@ -146,7 +147,8 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 			{StartMs: 7500, DurationMs: 2000, Text: "  "},
 			{StartMs: 9500, DurationMs: 5000, Text: "third"},
 			{StartMs: 65000, DurationMs: 3000, Text: "fourth"},
-		})))
+		})}
+	whisper, err := extract.NewRegistry(extract.AudioWhisperBy(transcriber))
 	if err != nil {
 		t.Fatal(err)
 	}

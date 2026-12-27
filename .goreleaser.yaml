@@ -20,6 +20,17 @@ builds:
 archives:
   - formats: [tar.gz]
     name_template: "ingestion_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # A desk's worker runs the extractor programs from the archive, in the
+    # venv that their pins install, with the models that the download scripts
+    # fetch. Each keeps its path in the repo. The first three are goreleaser's
+    # default files, which a files list replaces.
+    files:
+      - LICENSE*
+      - README*
+      - CHANGELOG*
+      - extract/programs/*
+      - release/python-requirements*.txt
+      - release/download-whisper-model*
 
 changelog:
   sort: asc
