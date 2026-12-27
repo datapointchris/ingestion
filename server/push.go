@@ -157,8 +157,9 @@ type PushRequest struct {
 	Text string `json:"text,omitempty"`
 	// Label is the capture label that the person picked, as GET
 	// /api/v1/captures/labels names each. It lands as a tag on the item's
-	// sighting, so a label that the set in force declares places the item. An
-	// undeclared label lands too, and its item waits in review.
+	// sighting. A label that the set in force declares places a link. A memo
+	// or a note splits into topics first, and the label places each topic. An
+	// undeclared label lands too, and the link or each topic waits in review.
 	Label string `json:"label,omitempty"`
 	// Marks are the marks that the person added, each of which lands as a
 	// tag on the sighting.
@@ -173,7 +174,7 @@ type PushRequest struct {
 	RecordedAt string `json:"recorded_at,omitempty"`
 	// Destination is where the person places a link, one that the set in
 	// force declares. Empty leaves the item to the gates. A note names none,
-	// because its label places it.
+	// because its label places each of its topics.
 	Destination string `json:"destination,omitempty"`
 	// Login is the person that a service's push acts for, which a push that
 	// names its destination needs, because the placement is that person's. A
@@ -443,13 +444,14 @@ func (h connectorHandlers) pushMemo(w http.ResponseWriter, r *http.Request, body
 // pushNote lands body's text, a note that the person typed, as the owner's
 // markdown under itemkey.FromNote of the caller and the Idempotency-Key, so a
 // retry lands on the first attempt's item. markdown-sections parses it, one
-// unit per heading. The body's label and marks land as tags, and a declared
-// label places the note at the tag rung. The fingerprint names the text, the
-// label and the marks, and leaves recorded_at out, as a memo's does. A note
-// that names a destination answers 400, because its label places it.
+// unit per heading. The body's label and marks land as tags. The topics stage
+// then splits the note, and a declared label places each topic at the tag
+// rung. The fingerprint names the text, the label and the marks, and leaves
+// recorded_at out, as a memo's does. A note that names a destination answers
+// 400, because its label places each of its topics.
 func (h connectorHandlers) pushNote(w http.ResponseWriter, r *http.Request, body PushRequest, captured capture) {
 	if body.Destination != "" {
-		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a note is placed by its label and names no destination, so nothing was stored")
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a note's label places each of its topics, so a note names no destination, and nothing was stored")
 		return
 	}
 	recorded, err := recordedTime(body.RecordedAt)

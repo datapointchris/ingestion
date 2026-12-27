@@ -177,6 +177,10 @@ type LeasedTask struct {
 	// stage dispatches one, as the claim read the item. Every other task
 	// carries none.
 	Kind *LeasedKind `json:"kind,omitempty"`
+	// Labels are a topics task's: each capture label of the set in force as
+	// the claim read it, which the split's guess picks one of. A set that
+	// declares none leaves it empty, and every other task carries none.
+	Labels []CaptureLabelView `json:"labels,omitempty"`
 }
 
 // LeasedKind is the fleet kind that a task dispatches, such as
@@ -672,6 +676,15 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var labels []CaptureLabelView
+	if slices.ContainsFunc(tasks, func(t store.Leased) bool { return t.Stage == store.StageTopics }) {
+		set, err := connectors.AppliedSet(r.Context(), h.store)
+		if err != nil {
+			h.internal(w, r, "read the capture labels in force", err)
+			return
+		}
+		labels = captureLabelViews(set)
+	}
 	for _, t := range tasks {
 		kind, err := leasedKind(r.Context(), h.store, templates, t)
 		if err != nil {
@@ -692,6 +705,9 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 			leased.Description, leased.DescriptionWritten, leased.DestinationID = d.Description, d.DescriptionWritten, d.DestinationID
 		}
 		leased.Chapters = t.Chapters
+		if t.Stage == store.StageTopics {
+			leased.Labels = labels
+		}
 		leased.Lens = t.Lens
 		if t.Read != nil {
 			if note, drafted := route.NoteOf(*t.Read, t.Draft); drafted {

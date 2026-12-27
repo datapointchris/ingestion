@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/datapointchris/terminal-library-fleet/agent-prompts/ingestion-memo-split/answer.schema.json",
   "title": "The topics stage's answer",
-  "description": "Each topic of one voice memo, in the memo's order, as a run of its transcript's segments numbered from 1. The store keeps it whole as the output's answer. serve lands each topic as an item of its own once the topics hold every segment once, in order.",
+  "description": "Each topic of one capture of the owner's own words, a voice memo or a typed note, in the capture's order, as a run of its segments numbered from 1, with a guess at the label it is sorted under and the mood it was said or written in. The store keeps it whole as the output's answer. serve lands each topic as an item of its own once the topics hold every segment once, in order.",
   "type": "object",
   "additionalProperties": false,
   "required": ["topics"],
@@ -14,12 +14,32 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["first_unit", "last_unit", "title", "idea"],
+        "required": ["first_unit", "last_unit", "title", "idea", "guess", "mood"],
         "properties": {
           "first_unit": {"description": "The number of the topic's first segment.", "type": "integer", "minimum": 1},
           "last_unit": {"description": "The number of the topic's last segment.", "type": "integer", "minimum": 1},
           "title": {"description": "A short title for the topic, in the owner's terms.", "type": "string", "minLength": 1, "maxLength": 200},
-          "idea": {"description": "The topic's point in one sentence.", "type": "string", "minLength": 1, "maxLength": 600}
+          "idea": {"description": "The topic's point in one sentence.", "type": "string", "minLength": 1, "maxLength": 600},
+          "guess": {
+            "description": "The label that the owner would sort the topic under, of those the prompt quotes, and how sure the guess is.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "confidence"],
+            "properties": {
+              "label": {"description": "The label's name as the prompt quotes it, and null where the prompt quotes no label.", "type": ["string", "null"], "minLength": 1},
+              "confidence": {"description": "How sure the guess is, from 0, a blind pick, to 1, certain.", "type": "number", "minimum": 0, "maximum": 1}
+            }
+          },
+          "mood": {
+            "description": "How the owner felt while saying or writing the topic.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["valence", "arousal"],
+            "properties": {
+              "valence": {"description": "The feeling, negative below 0 and positive above it.", "type": "number", "minimum": -1, "maximum": 1},
+              "arousal": {"description": "How intense the feeling is, calm at the minimum.", "type": "number", "minimum": 0, "maximum": 1}
+            }
+          }
         }
       }
     }

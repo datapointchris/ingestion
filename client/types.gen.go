@@ -812,10 +812,15 @@ type LeasedTask struct {
 	// Kind Kind is the fleet kind that a model stage's task dispatches, where its
 	// stage dispatches one, as the claim read the item. Every other task
 	// carries none.
-	Kind           *LeasedKind `json:"kind,omitempty"`
-	LandedTS       *string     `json:"landed_ts,omitempty"`
-	LeaseExpiresTS string      `json:"lease_expires_ts"`
-	LeaseToken     int         `json:"lease_token"`
+	Kind *LeasedKind `json:"kind,omitempty"`
+
+	// Labels Labels are a topics task's: each capture label of the set in force as
+	// the claim read it, which the split's guess picks one of. A set that
+	// declares none leaves it empty, and every other task carries none.
+	Labels         *[]CaptureLabelView `json:"labels,omitempty"`
+	LandedTS       *string             `json:"landed_ts,omitempty"`
+	LeaseExpiresTS string              `json:"lease_expires_ts"`
+	LeaseToken     int                 `json:"lease_token"`
 
 	// Lens Lens, Note and NoteDraft are a model read's task's: the lens of the
 	// item's newest read decision, the note that a person wrote on it, and
@@ -1085,13 +1090,14 @@ type PushRequest struct {
 
 	// Destination Destination is where the person places a link, one that the set in
 	// force declares. Empty leaves the item to the gates. A note names none,
-	// because its label places it.
+	// because its label places each of its topics.
 	Destination *string `json:"destination,omitempty"`
 
 	// Label Label is the capture label that the person picked, as GET
 	// /api/v1/captures/labels names each. It lands as a tag on the item's
-	// sighting, so a label that the set in force declares places the item. An
-	// undeclared label lands too, and its item waits in review.
+	// sighting. A label that the set in force declares places a link. A memo
+	// or a note splits into topics first, and the label places each topic. An
+	// undeclared label lands too, and the link or each topic waits in review.
 	Label *string `json:"label,omitempty"`
 
 	// Login Login is the person that a service's push acts for, which a push that

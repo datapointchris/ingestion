@@ -2593,6 +2593,13 @@
           "kind": {
             "$ref": "#/components/schemas/LeasedKind",
             "description": "Kind is the fleet kind that a model stage's task dispatches, where its\nstage dispatches one, as the claim read the item. Every other task\ncarries none."
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLabelView"
+            },
+            "type": "array",
+            "description": "Labels are a topics task's: each capture label of the set in force as\nthe claim read it, which the split's guess picks one of. A set that\ndeclares none leaves it empty, and every other task carries none."
           }
         },
         "additionalProperties": false,
@@ -3393,7 +3400,7 @@
           },
           "label": {
             "type": "string",
-            "description": "Label is the capture label that the person picked, as GET\n/api/v1/captures/labels names each. It lands as a tag on the item's\nsighting, so a label that the set in force declares places the item. An\nundeclared label lands too, and its item waits in review."
+            "description": "Label is the capture label that the person picked, as GET\n/api/v1/captures/labels names each. It lands as a tag on the item's\nsighting. A label that the set in force declares places a link. A memo\nor a note splits into topics first, and the label places each topic. An\nundeclared label lands too, and the link or each topic waits in review."
           },
           "marks": {
             "items": {
@@ -3412,7 +3419,7 @@
           },
           "destination": {
             "type": "string",
-            "description": "Destination is where the person places a link, one that the set in\nforce declares. Empty leaves the item to the gates. A note names none,\nbecause its label places it."
+            "description": "Destination is where the person places a link, one that the set in\nforce declares. Empty leaves the item to the gates. A note names none,\nbecause its label places each of its topics."
           },
           "login": {
             "type": "string",
