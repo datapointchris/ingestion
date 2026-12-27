@@ -62,7 +62,7 @@ func Apply(ctx context.Context, st *store.Store, set Set, commit string, replace
 	if invalid := Validate(set, roots); len(invalid) > 0 {
 		return Applied{}, &InvalidError{Invalid: invalid}
 	}
-	connectors, rules, destinations, err := set.encode()
+	encoded, err := set.encode()
 	if err != nil {
 		return Applied{}, err
 	}
@@ -72,8 +72,8 @@ func Apply(ctx context.Context, st *store.Store, set Set, commit string, replace
 		if err != nil {
 			return err
 		}
-		if ok && current.Commit == commit && sameJSON(current.Connectors, connectors) &&
-			sameJSON(current.RoutingRules, rules) && sameJSON(current.Destinations, destinations) {
+		if ok && current.Commit == commit && sameJSON(current.Connectors, encoded.connectors) && sameJSON(current.RoutingRules, encoded.rules) &&
+			sameJSON(current.Destinations, encoded.destinations) && sameJSON(current.Marks, encoded.marks) {
 			applied.AppliedTS, applied.AppliedBy, applied.Unchanged = current.AppliedTS, current.AppliedBy, true
 			return nil
 		}
@@ -92,7 +92,8 @@ func Apply(ctx context.Context, st *store.Store, set Set, commit string, replace
 		}
 		applied.AppliedTS = store.Stamp(tx.Now())
 		if err := tx.PutDeclarations(ctx, store.Declarations{
-			Commit: commit, AppliedBy: by, Connectors: connectors, RoutingRules: rules, Destinations: destinations,
+			Commit: commit, AppliedBy: by, Connectors: encoded.connectors, RoutingRules: encoded.rules, Destinations: encoded.destinations,
+			Marks: encoded.marks,
 		}); err != nil {
 			return err
 		}

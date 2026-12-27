@@ -1,8 +1,9 @@
 # ingestion
 
 ingestion takes items in from outside sources: exports, feeds, playlists, watched folders, and
-links or memos pushed from a phone. It lands each item once under one key, then parses and scans
-it. It gates the item by quality and by side, and delivers it to the one place it belongs. It is a
+links pushed from a phone or a browser. It takes the person's own captures too: a memo, or a note
+typed at a desk, each under the label that places it. It lands each item once under one key, then
+parses and scans it. It gates the item by quality and by side, and delivers it to the one place it belongs. It is a
 Go service on SQLite with a leasing worker, and the same binary is the CLI that talks to it.
 
 ingestion runs only on the fleet's boxes, so this repo names the fleet's own tools freely. The
@@ -240,11 +241,21 @@ Docling, and the newest done parse otherwise.
   feed's bytes.
 - **The push route tells a memo from a link by the body's opening.** An iPhone Shortcut sends a
   file's bytes under a Content-Type that it does not choose. So the route reads the first bytes.
-  It reads a `{` as a link's JSON. `server.SniffMemo` reads an M4A, MP3 or WAV header as a memo. Any other body
+  It reads a `{` as JSON: a link's `url`, or a typed note's `text`. `server.SniffMemo` reads an
+  M4A, MP3 or WAV header as a memo. Any other body
   answers 415 `media_not_read` before anything is stored. A memo's key, `memo/<hash>`, hashes the
   caller and the `Idempotency-Key`, so a retry lands on the first attempt's item. The route
   streams the recording to the blob volume, and fingerprints the connector and the recording
-  alone. So a re-share replays, however it spells `recorded_at`.
+  alone. So a re-share replays, however it spells `recorded_at`. A note's key, `note/<hash>`,
+  hashes the same pair, and the note lands as the owner's `text/markdown`.
+- **A capture's label rides as a tag, and the declaration set owns the labels.** Every push may
+  carry a label, marks and a context. The label and each mark land as tags on the sighting, so
+  `connectors.Set.Tagged` matches a label against each destination's `capture_label` name, and
+  the tag rung places the capture. An undeclared label lands its tag, and its item waits in
+  review, so a client that read an older label list strands nothing. The fingerprint names the
+  label and the marks. The context lands whole in `sightings.context`. `GET
+  /api/v1/captures/labels` serves each label and mark from the set in force, under the push
+  scope, so a client's menu needs no release.
 - **A push-only destination takes a push's placement or the psyche choice's alone**, such as
   `psyche`, whose program a push hands the item to. No deliverer reaches it, so
   review's destinations leave it out, a placement that names it is refused, and no tag, rule or
@@ -304,7 +315,8 @@ zone tells every reader downstream which text that is.
   owner's own words**: a voice memo or typed text.
 - **The zone names who wrote the content, never who handed it in.** A connector declares its
   content's default zone. The push route sets the zone by what the push carries. It lands a link
-  `outside` and a memo's recording as `owner`, so a push connector declares no zone.
+  `outside`, and a memo's recording or a typed note as `owner`, so a push connector declares no
+  zone.
 - **The strictest zone wins.** An item takes the strictest zone among its sightings. A child takes
   the stricter of its own zone and its parent's. A model's output takes its input's zone.
 - **Trust in a publisher needs every sighting.** A connector declares `trusted_publisher` where

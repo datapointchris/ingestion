@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -138,6 +139,10 @@ type Arrival struct {
 	// worker keeps a page through the blob route before it reports the page's
 	// arrival. Land and LandIn refuse a blob that the store holds no row of.
 	BlobSHA256 string
+	// Context is the moment that a person's capture was made in, a JSON
+	// object that the sighting keeps whole. A later arrival's context
+	// replaces the sighting's, and nil leaves it as it is.
+	Context json.RawMessage
 }
 
 // Landed is what an arrival wrote.
@@ -348,6 +353,12 @@ func (l *Lander) check(a Arrival) error {
 	if err := store.CheckMetrics(a.Metrics); err != nil {
 		return err
 	}
+	if len(a.Context) > 0 {
+		var object map[string]json.RawMessage
+		if err := json.Unmarshal(a.Context, &object); err != nil || object == nil {
+			return errors.New("a capture's context is a JSON object")
+		}
+	}
 	if a.BlobSHA256 != "" {
 		if err := CheckSHA256(a.BlobSHA256); err != nil {
 			return err
@@ -518,6 +529,9 @@ func record(ctx context.Context, tx *store.Tx, a Arrival, key string, w *Written
 	}
 	if a.ExternalKey != "" {
 		next.ExternalKey = a.ExternalKey
+	}
+	if len(a.Context) > 0 {
+		next.Context = a.Context
 	}
 	if a.CursorPosition != "" {
 		position := a.CursorPosition

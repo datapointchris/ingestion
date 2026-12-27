@@ -66,6 +66,76 @@ type BlobAnswer struct {
 	SizeBytes     int    `json:"size_bytes"`
 }
 
+// CaptureLabel CaptureLabel is a destination as a capture client offers it, and GET /api/v1/captures/labels answers each one.
+type CaptureLabel struct {
+	Help string `json:"help"`
+
+	// Key Key is the one letter that picks the label in a client's menu.
+	Key string `json:"key"`
+
+	// List List names the content library's list that a capture placed here goes
+	// on, and is empty for none.
+	List *string `json:"list,omitempty"`
+	Name string  `json:"name"`
+}
+
+// CaptureLabelView CaptureLabelView is one label that a push may carry, and the destination that it places a capture on.
+type CaptureLabelView struct {
+	// Destination Destination is the destination that the label places a capture on. A
+	// link pushed under the label names it as its destination, so the
+	// placement is the person's.
+	Destination string `json:"destination"`
+	Help        string `json:"help"`
+
+	// Key Key is the one letter that picks the label in a client's menu.
+	Key string `json:"key"`
+
+	// List List is the content library's list that a capture placed here goes on,
+	// and absent where it goes on none.
+	List *string `json:"list,omitempty"`
+
+	// Name Name is the word that a push sends as its label.
+	Name string `json:"name"`
+
+	// Side Side is the side that the destination takes, and absent where it takes
+	// neither.
+	Side *string `json:"side,omitempty"`
+}
+
+// CaptureLabelsAnswer CaptureLabelsAnswer is what GET /api/v1/captures/labels answers: schemas/capture-labels.schema.json.
+type CaptureLabelsAnswer struct {
+	// Commit Commit is the commit of the declaration set in force, and null where no
+	// set is applied.
+	Commit *string `json:"commit"`
+
+	// Labels Labels are each destination's capture label, in the order that
+	// destinations.yml declares them.
+	Labels        *[]CaptureLabelView `json:"labels"`
+	Marks         *[]CaptureMarkView  `json:"marks"`
+	SchemaVersion int                 `json:"schema_version"`
+}
+
+// CaptureMark CaptureMark is a word that a person adds to a capture beside its label, such as psyche.
+type CaptureMark struct {
+	Key string `json:"key"`
+
+	// List List names the content library's list that a marked capture also goes
+	// on, and is empty for none.
+	List *string `json:"list,omitempty"`
+	Name string  `json:"name"`
+}
+
+// CaptureMarkView CaptureMarkView is one mark that a push may carry beside its label.
+type CaptureMarkView struct {
+	// Key Key is the one letter that toggles the mark in a client's menu.
+	Key string `json:"key"`
+
+	// List List is the content library's list that a marked capture also goes on,
+	// and absent where it goes on none.
+	List *string `json:"list,omitempty"`
+	Name string  `json:"name"`
+}
+
 // ChapterInBook ChapterInBook is where a book's chapter sits in its destination: the destination's id for its book's record, from the book's settled delivery, and the chapter's pages in the book, from the newest sections that name it.
 type ChapterInBook struct {
 	BookDestinationID string  `json:"book_destination_id"`
@@ -291,6 +361,7 @@ type DeclarationsRequest struct {
 	Commit       string         `json:"commit"`
 	Connectors   *[]Connector   `json:"connectors"`
 	Destinations *[]Destination `json:"destinations"`
+	Marks        *[]CaptureMark `json:"marks,omitempty"`
 
 	// Replaces Replaces is the commit the caller saw in force, and null where it saw
 	// none. An apply that replaces another commit is refused.
@@ -323,6 +394,10 @@ type DeliveryView struct {
 
 // Destination Destination names a place that delivery writes items to, the side it takes, and the tags that place an item there.
 type Destination struct {
+	// CaptureLabel CaptureLabel offers this destination as a capture's label. A push lands
+	// the label as a tag, which places the capture here as one of Tags would.
+	CaptureLabel *CaptureLabel `json:"capture_label,omitempty"`
+
 	// DefaultForSide DefaultForSide makes this the destination of an item placed on its side
 	// with no destination named, as the quality gate's guess places one.
 	DefaultForSide *bool `json:"default_for_side,omitempty"`
@@ -993,28 +1068,54 @@ type PushAnswer struct {
 	SchemaVersion int           `json:"schema_version"`
 }
 
-// PushRequest PushRequest is what POST /api/v1/items reads as a link.
+// PushRequest PushRequest is what POST /api/v1/items reads as JSON: a link, or a note that the person typed.
 type PushRequest struct {
-	// Connector Connector names the push connector that the link arrives through, one
+	// Connector Connector names the push connector that the item arrives through, one
 	// that the set in force declares.
 	Connector string `json:"connector"`
 
-	// Destination Destination is where the person places the item, one that the set in
-	// force declares. Empty leaves the item to the gates.
+	// Context Context is the moment that the capture was made in, a JSON object that
+	// the sighting keeps whole, such as the window and the directory that had
+	// focus.
+	Context *map[string]any `json:"context,omitempty"`
+
+	// Destination Destination is where the person places a link, one that the set in
+	// force declares. Empty leaves the item to the gates. A note names none,
+	// because its label places it.
 	Destination *string `json:"destination,omitempty"`
+
+	// Label Label is the capture label that the person picked, as GET
+	// /api/v1/captures/labels names each. It lands as a tag on the item's
+	// sighting, so a label that the set in force declares places the item. An
+	// undeclared label lands too, and its item waits in review.
+	Label *string `json:"label,omitempty"`
 
 	// Login Login is the person that a service's push acts for, which a push that
 	// names its destination needs, because the placement is that person's. A
 	// person's own token names none, or its own.
 	Login *string `json:"login,omitempty"`
 
+	// Marks Marks are the marks that the person added, each of which lands as a
+	// tag on the sighting.
+	Marks *[]string `json:"marks,omitempty"`
+
+	// RecordedAt RecordedAt is when a note was written, as an RFC 3339 time, and becomes
+	// its item's source time. A link names none, because its page's time is
+	// its source time.
+	RecordedAt *string `json:"recorded_at,omitempty"`
+
+	// Text Text is a note that the person typed, as markdown, which lands as the
+	// owner's under note/<hash>, one parse unit per heading.
+	Text *string `json:"text,omitempty"`
+
 	// Title Title is the item's title as the person holds it, such as the one their
 	// reading list read when they saved the link. It fills an item that holds
 	// no title, and an item that holds one keeps its own.
 	Title *string `json:"title,omitempty"`
 
-	// URL URL is the link, an http or https URL naming a host.
-	URL string `json:"url"`
+	// URL URL is the link, an http or https URL naming a host. A push names a url
+	// or a text, and never both.
+	URL *string `json:"url,omitempty"`
 }
 
 // PushedItem PushedItem is one item a push or a drop landed.
@@ -1710,8 +1811,18 @@ type PushItemParams struct {
 	// time.
 	RecordedAt *string `form:"recorded_at,omitempty" json:"recorded_at,omitempty"`
 
+	// Label Label is the capture label that the person picked, which lands as a tag on the memo's
+	// sighting, as a link's or a note's does.
+	Label *string `form:"label,omitempty" json:"label,omitempty"`
+
+	// Mark Mark is each mark that the person added, given once per mark, each of which lands as a tag.
+	Mark *[]string `form:"mark,omitempty" json:"mark,omitempty"`
+
 	// IdempotencyKey Names the request across a retry, so a retry under the same key answers what the first attempt did.
 	IdempotencyKey string `json:"Idempotency-Key"`
+
+	// CaptureContext A memo's capture context, as base64 of its JSON object, because a memo's body is its recording. A JSON body carries its context in its context field
+	CaptureContext *string `json:"Capture-Context,omitempty"`
 }
 
 // ShowItemParseParams defines parameters for ShowItemParse.

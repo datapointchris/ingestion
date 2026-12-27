@@ -417,6 +417,9 @@ func operation(route Route, components *schemaComponents) map[string]any {
 			"description": "Names the request across a retry, so a retry under the same key answers what the first attempt did.",
 		})
 	}
+	for _, header := range types.headers {
+		parameters = append(parameters, map[string]any{"name": header.Name, "in": "header", "schema": map[string]any{"type": "string"}, "description": header.Description})
+	}
 	if types.query != nil {
 		parameters = append(parameters, queryParametersOf(types.query, components.reflector.CommentMap)...)
 	}

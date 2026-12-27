@@ -162,13 +162,40 @@ type Destination struct {
 	// such as one whose program a person's push hands the item to. Review
 	// offers it nowhere, and no tag, rule or side default names it.
 	PushOnly bool `json:"push_only,omitempty" yaml:"push_only"`
+	// CaptureLabel offers this destination as a capture's label. A push lands
+	// the label as a tag, which places the capture here as one of Tags would.
+	CaptureLabel *CaptureLabel `json:"capture_label,omitempty" yaml:"capture_label"`
 }
 
-// Set is every declaration applied together.
+// CaptureLabel is a destination as a capture client offers it, and
+// GET /api/v1/captures/labels answers each one.
+type CaptureLabel struct {
+	Name string `json:"name" yaml:"name"`
+	// Key is the one letter that picks the label in a client's menu.
+	Key  string `json:"key" yaml:"key"`
+	Help string `json:"help" yaml:"help"`
+	// List names the content library's list that a capture placed here goes
+	// on, and is empty for none.
+	List string `json:"list,omitempty" yaml:"list"`
+}
+
+// CaptureMark is a word that a person adds to a capture beside its label, such as
+// psyche. It lands as one more tag, and places nothing.
+type CaptureMark struct {
+	Name string `json:"name" yaml:"name"`
+	Key  string `json:"key" yaml:"key"`
+	// List names the content library's list that a marked capture also goes
+	// on, and is empty for none.
+	List string `json:"list,omitempty" yaml:"list"`
+}
+
+// Set is every declaration applied together. destinations.yml declares the
+// marks beside its destinations.
 type Set struct {
 	Connectors   []Connector   `json:"connectors"`
 	RoutingRules []RoutingRule `json:"routing_rules"`
 	Destinations []Destination `json:"destinations"`
+	Marks        []CaptureMark `json:"marks,omitempty"`
 }
 
 // Connector is the connector named name in s, and false where s holds none.
@@ -203,11 +230,12 @@ func (s Set) SideDefault(side string) (Destination, bool) {
 	return Destination{}, false
 }
 
-// Tagged is the destination that tag places an item on, and false where no
-// destination names it. Validate refuses a tag on two destinations.
+// Tagged is the destination that tag places an item on, as one of its tags or
+// its capture label's name, and false where no destination names it. Validate
+// refuses a tag on two destinations.
 func (s Set) Tagged(tag string) (Destination, bool) {
 	for _, d := range s.Destinations {
-		if slices.Contains(d.Tags, tag) {
+		if slices.Contains(d.Tags, tag) || d.CaptureLabel != nil && d.CaptureLabel.Name == tag {
 			return d, true
 		}
 	}
@@ -228,7 +256,7 @@ func AppliedSet(ctx context.Context, src AppliedSource) (Set, error) {
 		return Set{}, err
 	}
 	if !ok {
-		return Set{Connectors: []Connector{}, RoutingRules: []RoutingRule{}, Destinations: []Destination{}}, nil
+		return Set{Connectors: []Connector{}, RoutingRules: []RoutingRule{}, Destinations: []Destination{}, Marks: []CaptureMark{}}, nil
 	}
 	return Decode(applied)
 }
@@ -298,7 +326,7 @@ func Read(dir string, roots []string) (Set, error) {
 	if !found {
 		return Set{}, fmt.Errorf("%s: %w", dir, ErrNoDeclarations)
 	}
-	set := Set{Connectors: []Connector{}, RoutingRules: []RoutingRule{}, Destinations: []Destination{}}
+	set := Set{Connectors: []Connector{}, RoutingRules: []RoutingRule{}, Destinations: []Destination{}, Marks: []CaptureMark{}}
 	var invalid []Invalid
 	files, err := filepath.Glob(filepath.Join(dir, ConnectorsDir, "*.y*ml"))
 	if err != nil {
@@ -330,11 +358,17 @@ func Read(dir string, roots []string) (Set, error) {
 	}
 	var destinations struct {
 		Destinations []Destination `yaml:"destinations"`
+		Marks        []CaptureMark `yaml:"marks"`
 	}
 	if err := decodeFile(filepath.Join(dir, DestinationsFile), &destinations); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		invalid = append(invalid, Invalid{Declaration: DestinationsFile, Problems: []string{err.Error()}})
-	} else if destinations.Destinations != nil {
-		set.Destinations = destinations.Destinations
+	} else {
+		if destinations.Destinations != nil {
+			set.Destinations = destinations.Destinations
+		}
+		if destinations.Marks != nil {
+			set.Marks = destinations.Marks
+		}
 	}
 	invalid = append(invalid, Validate(set, roots)...)
 	if len(invalid) > 0 {
@@ -363,10 +397,12 @@ func decodeFile(file string, into any) error {
 // the rules a single declaration holds to. Validate adds only what a schema
 // cannot say: that no two declarations of a kind share a name, that a rule's
 // connector and destination are declared, that no rule, tag or side default
-// names a push-only destination, that a tag places an item on one
-// destination, that one destination at most is a side's default, that a
-// schedule parses, that a drop's format, a destination's deliverer and the
-// deleter of a poll that deletes after landing are registered, that each
+// names a push-only destination, that a tag or a capture label's name places
+// an item on one destination, that no push-only or playlist destination
+// offers a label, that no two labels or marks share a key, that no mark's
+// name places an item, that one destination at most is a side's default,
+// that a schedule parses, that a drop's format, a destination's deliverer and
+// the deleter of a poll that deletes after landing are registered, that each
 // connector holds to the rules its source registers, and that a folder's root
 // is one of roots. nil roots skips that check.
 func Validate(s Set, roots []string) []Invalid {
@@ -392,6 +428,9 @@ func Validate(s Set, roots []string) []Invalid {
 	destinations := map[string]bool{}
 	tagged := map[string]string{}
 	sideDefaults := map[string]string{}
+	// keys holds what each menu key already picks, as label <name> or mark
+	// <name>.
+	keys := map[string]string{}
 	for _, d := range s.Destinations {
 		problems := schemas.Problems(compiled.destination, d.normalized())
 		if destinations[d.Name] {
@@ -413,13 +452,43 @@ func Validate(s Set, roots []string) []Invalid {
 			}
 			sideDefaults[d.Side] = d.Name
 		}
-		for _, tag := range d.Tags {
+		placing := d.Tags
+		if label := d.CaptureLabel; label != nil {
+			switch {
+			case d.PushOnly:
+				problems = append(problems, "capture_label: a label places a capture as a tag does, and a push-only destination takes no tag")
+			case TakesPlaylist(d.Deliverer):
+				problems = append(problems, fmt.Sprintf("capture_label: a label places a capture as a tag does, and deliverer %s adds to the playlist that the watch choice picks", d.Deliverer))
+			}
+			if other, taken := keys[label.Key]; taken {
+				problems = append(problems, fmt.Sprintf("capture_label: key %s already picks %s", label.Key, other))
+			}
+			keys[label.Key] = "label " + label.Name
+			placing = append(slices.Clone(placing), label.Name)
+		}
+		for _, tag := range placing {
 			if other, taken := tagged[tag]; taken && other != d.Name {
 				problems = append(problems, fmt.Sprintf("tag %s already places an item on %s", tag, other))
 			}
 			tagged[tag] = d.Name
 		}
 		add("destination "+d.Name, problems)
+	}
+	marks := map[string]bool{}
+	for _, m := range s.Marks {
+		problems := schemas.Problems(compiled.mark, m)
+		if marks[m.Name] {
+			problems = append(problems, "another mark has this name")
+		}
+		marks[m.Name] = true
+		if destination, places := tagged[m.Name]; places {
+			problems = append(problems, fmt.Sprintf("%s is a tag or a label that places an item on %s, and a mark places nothing", m.Name, destination))
+		}
+		if other, taken := keys[m.Key]; taken {
+			problems = append(problems, fmt.Sprintf("key %s already picks %s", m.Key, other))
+		}
+		keys[m.Key] = "mark " + m.Name
+		add("mark "+m.Name, problems)
 	}
 	rules := map[string]bool{}
 	for _, r := range s.RoutingRules {
@@ -478,7 +547,7 @@ func (c Connector) problems(compiled declarationSchemas, roots []string) []strin
 
 // Decode reads the set back from an applied declarations row.
 func Decode(d store.Declarations) (Set, error) {
-	set := Set{Connectors: []Connector{}, RoutingRules: []RoutingRule{}, Destinations: []Destination{}}
+	set := Set{Connectors: []Connector{}, RoutingRules: []RoutingRule{}, Destinations: []Destination{}, Marks: []CaptureMark{}}
 	for _, raw := range d.Connectors {
 		var c Connector
 		if err := json.Unmarshal(raw, &c); err != nil {
@@ -500,11 +569,24 @@ func Decode(d store.Declarations) (Set, error) {
 		}
 		set.Destinations = append(set.Destinations, dst)
 	}
+	for _, raw := range d.Marks {
+		var m CaptureMark
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return set, fmt.Errorf("read applied mark: %w", err)
+		}
+		set.Marks = append(set.Marks, m)
+	}
 	return set, nil
 }
 
-// encode is s as JSON for the declarations row, one value per declaration.
-func (s Set) encode() (connectors, rules, destinations []json.RawMessage, err error) {
+// encodedSet is a set as the declarations row holds it, one JSON value per
+// declaration.
+type encodedSet struct {
+	connectors, rules, destinations, marks []json.RawMessage
+}
+
+// encode is s as the declarations row holds it.
+func (s Set) encode() (encodedSet, error) {
 	each := func(n int, at func(int) any) ([]json.RawMessage, error) {
 		out := make([]json.RawMessage, 0, n)
 		for i := range n {
@@ -516,14 +598,21 @@ func (s Set) encode() (connectors, rules, destinations []json.RawMessage, err er
 		}
 		return out, nil
 	}
-	if connectors, err = each(len(s.Connectors), func(i int) any { return s.Connectors[i].normalized() }); err != nil {
-		return
+	var out encodedSet
+	var err error
+	if out.connectors, err = each(len(s.Connectors), func(i int) any { return s.Connectors[i].normalized() }); err != nil {
+		return encodedSet{}, err
 	}
-	if rules, err = each(len(s.RoutingRules), func(i int) any { return s.RoutingRules[i] }); err != nil {
-		return
+	if out.rules, err = each(len(s.RoutingRules), func(i int) any { return s.RoutingRules[i] }); err != nil {
+		return encodedSet{}, err
 	}
-	destinations, err = each(len(s.Destinations), func(i int) any { return s.Destinations[i].normalized() })
-	return
+	if out.destinations, err = each(len(s.Destinations), func(i int) any { return s.Destinations[i].normalized() }); err != nil {
+		return encodedSet{}, err
+	}
+	if out.marks, err = each(len(s.Marks), func(i int) any { return s.Marks[i] }); err != nil {
+		return encodedSet{}, err
+	}
+	return out, nil
 }
 
 func (c Connector) normalized() Connector {

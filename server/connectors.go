@@ -244,6 +244,7 @@ func ConnectorRoutes(cfg ConnectorConfig) Routes {
 		r.Handle(RouteConnectorRelease, h.release)
 		r.Handle(RouteConnectorDrops, h.drop)
 		r.Handle(RouteItemsPush, h.push)
+		r.Handle(RouteCaptureLabels, h.captureLabels)
 	}
 }
 

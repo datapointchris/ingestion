@@ -146,9 +146,15 @@ var (
 	}
 	RouteItemsPush = Route{
 		Pattern: "POST /api/v1/items", Scope: ScopeItemsPush, Repeat: RepeatKeyed,
-		Types: typesOf[PushAnswer]("pushItem", "Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON").
+		Types: typesOf[PushAnswer]("pushItem", "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON").
 			taking(reflect.TypeFor[PushRequest]()).takingBytes("A memo's recording, M4A, MP3 or WAV, which the route tells by its opening bytes whatever the Content-Type").
-			reading(reflect.TypeFor[MemoQuery]()).answering(http.StatusCreated),
+			reading(reflect.TypeFor[MemoQuery]()).
+			readingHeader(CaptureContextHeader, "A memo's capture context, as base64 of its JSON object, because a memo's body is its recording. A JSON body carries its context in its context field").
+			answering(http.StatusCreated),
+	}
+	RouteCaptureLabels = Route{
+		Pattern: "GET /api/v1/captures/labels", Scope: ScopeItemsPush, Repeat: RepeatRead,
+		Types: typesOf[CaptureLabelsAnswer]("listCaptureLabels", "Each capture label and mark that the set in force declares, which a push may carry"),
 	}
 	RouteItem = Route{
 		Pattern: "GET /api/v1/items/{key}", Scope: ScopeItemsRead, Repeat: RepeatRead,
@@ -258,7 +264,8 @@ var (
 // openapi.json, which a test writes from it, names every route that serve answers.
 var routeTable = []Route{
 	RouteVersion, RouteTaskClaims, RouteTaskHeartbeats, RouteTaskReports, RouteTaskParse, RouteTaskHandOver, RouteTaskRetries, RouteTasks,
-	RouteBlob, RouteBlobWrite, RouteBlobsUnpaired, RouteItems, RouteItemsPush, RouteItem, RouteItemParse, RouteReplays, RouteHandOvers,
+	RouteBlob, RouteBlobWrite, RouteBlobsUnpaired, RouteItems, RouteItemsPush, RouteCaptureLabels, RouteItem, RouteItemParse, RouteReplays,
+	RouteHandOvers,
 	RouteDeclarations, RouteConnectors, RouteConnector, RouteConnectorRuns, RouteConnectorHold, RouteConnectorRelease,
 	RouteConnectorDrops, RouteReview, RouteReviewPlace, RouteReviewArchive, RouteReviewDrop, RouteGateAgreement,
 	RouteItemMarks, RouteItemComments, RouteItemCritique, RouteGateTrust, RouteGateTrustPromote, RouteGateProposals, RouteRoutingRules,

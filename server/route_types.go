@@ -26,6 +26,19 @@ type RouteTypes struct {
 	statuses []int
 	// resource is the body a 200 carries where Accept names gofleetresources.MediaType.
 	resource reflect.Type
+	// headers are the optional request headers that the route reads beside its query and body.
+	headers []routeHeader
+}
+
+// routeHeader is one optional request header that a route reads.
+type routeHeader struct {
+	Name, Description string
+}
+
+// readingHeader names an optional request header that the route reads, and what it carries.
+func (t *RouteTypes) readingHeader(name, description string) *RouteTypes {
+	t.headers = append(t.headers, routeHeader{Name: name, Description: description})
+	return t
 }
 
 // typesOf is a route's types where it answers A as application/json.
@@ -85,6 +98,11 @@ type MemoQuery struct {
 	// RecordedAt is when the memo was recorded, as an RFC 3339 time, and becomes the item's source
 	// time.
 	RecordedAt string `json:"recorded_at,omitempty"`
+	// Label is the capture label that the person picked, which lands as a tag on the memo's
+	// sighting, as a link's or a note's does.
+	Label string `json:"label,omitempty"`
+	// Mark is each mark that the person added, given once per mark, each of which lands as a tag.
+	Mark []string `json:"mark,omitempty"`
 }
 
 // ParsePickQuery is what a parse route reads from its query to pick one parse of the item.
