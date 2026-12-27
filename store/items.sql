@@ -15,7 +15,10 @@
 -- metrics_read_ts is when its counts were last taken from the source, by
 -- that arrival or by a refresh of the metrics of an item in review. A
 -- refresh writes the row without moving last_seen_ts, so written_ts stamps
--- every write, and is null on a row written before the store kept it.
+-- every write, and is null on a row written before the store kept it. A
+-- sighting's context is the moment that a person's capture was made in, a
+-- JSON object that the capturing client sent and the push keeps whole, and
+-- null where the arrival sent none. The person's own client wrote it.
 
 CREATE TABLE IF NOT EXISTS items (
     key            TEXT PRIMARY KEY,
@@ -49,6 +52,7 @@ CREATE TABLE IF NOT EXISTS sightings (
     last_seen_ts    TEXT NOT NULL,
     written_ts      TEXT,
     metrics_read_ts TEXT,
+    context         TEXT,
     PRIMARY KEY (item_key, connector)
 );
 DROP INDEX IF EXISTS sightings_by_stamp;

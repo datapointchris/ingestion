@@ -294,7 +294,7 @@ func (t *Tx) Cursor(ctx context.Context, connector string) (Cursor, bool, error)
 // PutDeclarations records one applied set of declarations, stamped now. A
 // commit applied again is stamped again, so it is the set in force.
 func (t *Tx) PutDeclarations(ctx context.Context, d Declarations) error {
-	for _, list := range []*[]json.RawMessage{&d.Connectors, &d.RoutingRules, &d.Destinations} {
+	for _, list := range []*[]json.RawMessage{&d.Connectors, &d.RoutingRules, &d.Destinations, &d.Marks} {
 		if *list == nil {
 			*list = []json.RawMessage{}
 		}

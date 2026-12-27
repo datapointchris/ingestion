@@ -1,7 +1,9 @@
 # ingestion
 
 ingestion takes items in from outside sources: exports, feeds, playlists, watched folders, and
-links or memos pushed from a phone. It delivers each item once, to the one place it belongs.
+links pushed from a phone or a browser. It also takes the person's own captures: a memo, or a
+note typed at a desk, under the label that places it. It delivers each item once, to the one
+place it belongs.
 
 On the way it parses each item and scans it for content aimed at whatever reads it next. Then it
 gates the item by quality and by side. A model judges only what a rule has not already decided.
@@ -262,7 +264,7 @@ The archive carries `extract/programs/audio-whisper-mlx`, its pins in
   job that applies declarations needs `ingestion.declarations.apply`, one that reads connectors
   `ingestion.connectors.read`, one that runs them `ingestion.connectors.run`, and a source that
   drops files `ingestion.items.drop`. To push links and memos, such as from a phone, a client
-  needs `ingestion.items.push`. That scope reaches the push route alone. An app that shows the review queue needs
+  needs `ingestion.items.push`. That scope reaches the push route and the label list alone. An app that shows the review queue needs
   `ingestion.review.read`, which reads each waiting item's title, URL, quality gate answer and
   sightings' fields without `ingestion.items.read`. One that places items from it for a person
   needs `ingestion.review.place`. One that marks an item `low-quality` or `read` for a person
@@ -401,6 +403,36 @@ destination named. The quality gate's guess places an item that way, and so do t
 destinations on one side. A side holds one default at most. A set naming a deliverer that the
 build does not carry is refused.
 
+A destination's `capture_label` offers it as a label for a person's capture:
+
+```yaml
+destinations:
+  - name: patterns
+    side: personal
+    capture_label: {name: pattern, key: t, help: a note on the day, list: patterns}
+marks:
+  - name: psyche
+    key: m
+    list: psyche
+```
+
+- **A label's `name` places a capture as one of the destination's tags would.** A push lands the
+  label as a tag on the capture's sighting, so the tag rung places it before any model reads it.
+  No other destination's tag may be the name. A push-only destination, and one whose deliverer
+  adds to a playlist, offers no label.
+- **`key` is the one letter that picks the label in a client's menu**, and `help` is its one
+  line. `list` names the content library list that the set assigns to a capture placed here. The
+  label list serves it, and no hand-over reads it.
+- **A mark is a word added beside the label.** `marks:` sits beside `destinations:` in the same
+  file. A mark lands as one more tag and places nothing, so no tag or label may be its name. No
+  two labels or marks share a key.
+- **`GET /api/v1/captures/labels` answers each label and mark of the set in force**, with each
+  label's destination and side. A capture client builds its menu from it, so a new label is one
+  declaration line. It answers `schemas/capture-labels.schema.json`.
+
+An older CLI or serve refuses a set that names `capture_label` or `marks`, because each file
+decodes with its known fields alone.
+
 `ingestion connectors apply <dir>` reads the whole set, checks each file against its schema, and
 sends it to the service, which keeps it beside its commit. The commit is the directory's `HEAD`,
 marked `+dirty.<digest>` where the directory holds an uncommitted change. A directory holding none
@@ -505,7 +537,7 @@ newest task past its parse failed.
   other lands the file as one item. A file that the handler refuses answers 422 and lands nothing.
   A drop that stops partway, such as on a full volume, answers 500, and dropping the file again
   lands the rest.
-- **A push connector takes a link or a memo that a person pushes.** `POST /api/v1/items` reads
+- **A push connector takes a link, a typed note or a memo that a person pushes.** `POST /api/v1/items` reads
   `{"connector": "<name>", "url": "<link>", "destination": "<name>"}` under an `Idempotency-Key`,
   and answers as a drop does. The link lands as an `outside` item under its key, and the
   connector's tags go on its sighting. A retry under that key answers the first landing, and
@@ -527,6 +559,23 @@ newest task past its parse failed.
     route streams the recording to the blob volume under its SHA-256, and queues its parse at
     `audio-whisper`. Under one key, a retry answers the first landing, whatever `recorded_at` it
     names. Another recording under that key answers 409.
+  - **A typed note is a JSON body with `text` in place of `url`**, as markdown. It lands as the
+    owner's, one item under `note/<hash>` as `text/markdown`, with the text as its bytes. The hash
+    names the caller and the `Idempotency-Key`, as a memo's does. `markdown-sections` parses it,
+    one unit per heading, so a note with no heading is one unit. An optional `recorded_at`, in RFC
+    3339, is the note's source time. A note names no `destination`, because its label places it.
+    Under one key, a retry answers the first landing, whatever `recorded_at` it names. Another
+    text under that key answers 409.
+  - **Every push may carry a `label`, `marks` and a `context`.** A JSON body names them as
+    fields. A memo names `label` and each `mark` in its query, as `?label=pattern&mark=psyche`,
+    and its context in the `Capture-Context` header, as base64 of the context's JSON. The label
+    and each mark land as tags on the sighting, so a label that the set declares places the item
+    at the tag rung. A label that the set does not declare lands its tag too, and the item waits
+    in review. The context is a JSON object, kept whole on the sighting's `context` column. A
+    retry that changes the label or the marks answers 409, and the context is not compared.
+  - **A client makes a labeled link the person's placement by naming the label's destination**,
+    as the label list gives it. The push then places the link in its landing's write, and no gate
+    reads it. A link that names no destination is placed by its label's tag once it is scanned.
   - **A link lands only where an extractor of this build reads it at its source, or fetches its
     page.** `youtube-captions` reads a YouTube video's link. Any other link to a web page keys as
     `url/<hash>`, and lands as `text/html` with no bytes. The worker's `article-trafilatura` parse
@@ -556,7 +605,10 @@ newest task past its parse failed.
     routing rule or side default may name it. `psyche` in `examples/declarations/` is one,
     because the push hands the item to psyche itself and no deliverer would reach it.
   - **The route refuses before it stores anything.** It answers 400 `invalid_link` for a url
-    that is not http or https naming a host, and for a Reddit share link. It answers 404
+    that is not http or https naming a host, and for a Reddit share link. It answers 400
+    `invalid_body` for a body that names both a url and a text or neither, for a link that names
+    `recorded_at`, for a note that names a destination, for a label or a mark that is no tag, and
+    for a context that is no JSON object. It answers 404
     `connector_not_found` and 409 `connector_mode` for a connector that is not a push connector
     of the set in force. It answers 422 `destination_not_declared` for a destination that the set
     does not declare.

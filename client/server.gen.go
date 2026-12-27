@@ -22,6 +22,9 @@ type ServerInterface interface {
 	// ListUnpairedBlobs Each blob that no row names, and each row whose bytes are gone
 	// (GET /api/v1/blobs/unpaired)
 	ListUnpairedBlobs(w http.ResponseWriter, r *http.Request)
+	// ListCaptureLabels Each capture label and mark that the set in force declares, which a push may carry
+	// (GET /api/v1/captures/labels)
+	ListCaptureLabels(w http.ResponseWriter, r *http.Request)
 	// ListConnectors Each connector in the set in force
 	// (GET /api/v1/connectors)
 	ListConnectors(w http.ResponseWriter, r *http.Request)
@@ -49,7 +52,7 @@ type ServerInterface interface {
 	// ListItems A page of items, newest first
 	// (GET /api/v1/items)
 	ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams)
-	// PushItem Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItem Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 	// (POST /api/v1/items)
 	PushItem(w http.ResponseWriter, r *http.Request, params PushItemParams)
 	// ShowItem One item with every record of it, or the item as a resource
@@ -128,6 +131,20 @@ func (siw *ServerInterfaceWrapper) ListUnpairedBlobs(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListUnpairedBlobs(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCaptureLabels operation middleware
+func (siw *ServerInterfaceWrapper) ListCaptureLabels(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCaptureLabels(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -444,6 +461,32 @@ func (siw *ServerInterfaceWrapper) PushItem(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// ------------- Optional query parameter "label" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "label", r.URL.Query(), &params.Label, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "label"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "label", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "mark" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "mark", r.URL.Query(), &params.Mark, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mark"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mark", Err: err})
+		}
+		return
+	}
+
 	headers := r.Header
 
 	// ------------- Required header parameter "Idempotency-Key" -------------
@@ -467,6 +510,25 @@ func (siw *ServerInterfaceWrapper) PushItem(w http.ResponseWriter, r *http.Reque
 		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
 		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
 		return
+	}
+
+	// ------------- Optional header parameter "Capture-Context" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Capture-Context")]; found {
+		var CaptureContext string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Capture-Context", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Capture-Context", valueList[0], &CaptureContext, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Capture-Context", Err: err})
+			return
+		}
+
+		params.CaptureContext = &CaptureContext
+
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1209,6 +1271,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/blobs/unpaired", wrapper.ListUnpairedBlobs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/captures/labels", wrapper.ListCaptureLabels)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/connectors", wrapper.ListConnectors)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/connectors/{name}", wrapper.ShowConnector)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/connectors/{name}/hold", wrapper.HoldConnector)
@@ -1270,6 +1333,44 @@ type ListUnpairedBlobsdefaultJSONResponse struct {
 }
 
 func (response ListUnpairedBlobsdefaultJSONResponse) VisitListUnpairedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCaptureLabelsRequestObject struct {
+}
+
+type ListCaptureLabelsResponseObject interface {
+	VisitListCaptureLabelsResponse(w http.ResponseWriter) error
+}
+
+type ListCaptureLabels200JSONResponse CaptureLabelsAnswer
+
+func (response ListCaptureLabels200JSONResponse) VisitListCaptureLabelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCaptureLabelsdefaultJSONResponse struct {
+	Body       Refusal
+	StatusCode int
+}
+
+func (response ListCaptureLabelsdefaultJSONResponse) VisitListCaptureLabelsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2536,6 +2637,9 @@ type StrictServerInterface interface {
 	// ListUnpairedBlobs Each blob that no row names, and each row whose bytes are gone
 	// (GET /api/v1/blobs/unpaired)
 	ListUnpairedBlobs(ctx context.Context, request ListUnpairedBlobsRequestObject) (ListUnpairedBlobsResponseObject, error)
+	// ListCaptureLabels Each capture label and mark that the set in force declares, which a push may carry
+	// (GET /api/v1/captures/labels)
+	ListCaptureLabels(ctx context.Context, request ListCaptureLabelsRequestObject) (ListCaptureLabelsResponseObject, error)
 	// ListConnectors Each connector in the set in force
 	// (GET /api/v1/connectors)
 	ListConnectors(ctx context.Context, request ListConnectorsRequestObject) (ListConnectorsResponseObject, error)
@@ -2563,7 +2667,7 @@ type StrictServerInterface interface {
 	// ListItems A page of items, newest first
 	// (GET /api/v1/items)
 	ListItems(ctx context.Context, request ListItemsRequestObject) (ListItemsResponseObject, error)
-	// PushItem Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItem Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 	// (POST /api/v1/items)
 	PushItem(ctx context.Context, request PushItemRequestObject) (PushItemResponseObject, error)
 	// ShowItem One item with every record of it, or the item as a resource
@@ -2687,6 +2791,30 @@ func (sh *strictHandler) ListUnpairedBlobs(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListUnpairedBlobsResponseObject); ok {
 		if err := validResponse.VisitListUnpairedBlobsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListCaptureLabels operation middleware
+func (sh *strictHandler) ListCaptureLabels(w http.ResponseWriter, r *http.Request) {
+	var request ListCaptureLabelsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCaptureLabels(ctx, request.(ListCaptureLabelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCaptureLabels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCaptureLabelsResponseObject); ok {
+		if err := validResponse.VisitListCaptureLabelsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

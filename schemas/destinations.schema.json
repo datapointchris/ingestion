@@ -2,13 +2,38 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/datapointchris/ingestion/schemas/destinations.schema.json",
   "title": "The destinations",
-  "description": "What destinations.yml holds in a directory that `ingestion connectors apply` sends: each place an item is delivered, the side it takes, the tags that place an item there, the deliverer that writes to it, and whether it takes its side's items placed with no destination named. The side gate, a person's placement and every routing rule name a destination from here.",
+  "description": "What destinations.yml holds in a directory that `ingestion connectors apply` sends: each place an item is delivered, the side it takes, the tags that place an item there, the label a capture client offers for it, the deliverer that writes to it, and whether it takes its side's items placed with no destination named. Beside them, each mark that a person may add to a capture. The side gate, a person's placement and every routing rule name a destination from here.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "destinations": {"type": "array", "items": {"$ref": "#/$defs/destination"}}
+    "destinations": {"type": "array", "items": {"$ref": "#/$defs/destination"}},
+    "marks": {"description": "Each mark that a person may add to a capture beside its label. A mark lands as one more tag on the capture's sighting, and places nothing.", "type": "array", "items": {"$ref": "#/$defs/mark"}}
   },
   "$defs": {
+    "menu_key": {"description": "The one lowercase letter that picks the entry in a capture client's menu. No two labels or marks share one.", "type": "string", "pattern": "^[a-z]$"},
+    "library_list": {"description": "A content library list that the set assigns to a capture, such as patterns. ingestion stores it and serves it in the label list.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "capture_label": {
+      "description": "The label that a capture client offers for this destination. A push lands the label's name as a tag on the capture's sighting, so the name places the capture here as one of the destination's tags would, and no other destination's tag may be the name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "key", "help"],
+      "properties": {
+        "name": {"$ref": "connector.schema.json#/$defs/tag"},
+        "key": {"$ref": "#/$defs/menu_key"},
+        "help": {"description": "The menu's one line on what the label is for.", "type": "string", "minLength": 1, "maxLength": 120},
+        "list": {"$ref": "#/$defs/library_list"}
+      }
+    },
+    "mark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "key"],
+      "properties": {
+        "name": {"description": "The mark's word, which lands as a tag. No destination's tag or label may be the word.", "$ref": "connector.schema.json#/$defs/tag"},
+        "key": {"$ref": "#/$defs/menu_key"},
+        "list": {"$ref": "#/$defs/library_list"}
+      }
+    },
     "destination": {
       "type": "object",
       "additionalProperties": false,
@@ -20,7 +45,8 @@
         "tags": {"description": "Each tag that places an item here. A tag places an item on one destination only.", "type": "array", "items": {"$ref": "connector.schema.json#/$defs/tag"}, "uniqueItems": true},
         "deliverer": {"description": "The deliverer that writes each item placed here through the destination's own API, under the item's key, such as learning-resources. Left out, nothing is delivered, as for a destination whose reader pulls its items itself.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
         "default_for_side": {"description": "Whether an item placed on this destination's side with no destination named, as by the quality gate's guess, comes here. One destination at most is a side's default. With none, such an item waits.", "type": "boolean"},
-        "push_only": {"description": "Whether only a push places an item here, as a destination does whose program the person's push hands the item to. Review offers it nowhere, and a placement from review refuses it. It takes no tag, is no side's default, and no routing rule names it.", "type": "boolean"}
+        "push_only": {"description": "Whether only a push places an item here, as a destination does whose program the person's push hands the item to. Review offers it nowhere, and a placement from review refuses it. It takes no tag or capture label, is no side's default, and no routing rule names it.", "type": "boolean"},
+        "capture_label": {"$ref": "#/$defs/capture_label"}
       }
     }
   }

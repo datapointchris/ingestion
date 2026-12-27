@@ -47,7 +47,8 @@ var Tables = []Table{
 		Kept: []string{"created_ts", "flow_id", "parent_flow_id"}, Writes: Upserts,
 	},
 	{
-		Name: "sightings", Key: []string{"item_key", "connector"}, Stamp: []string{"written_ts", "last_seen_ts"}, JSON: []string{"tags", "fields", "metrics"},
+		Name: "sightings", Key: []string{"item_key", "connector"}, Stamp: []string{"written_ts", "last_seen_ts"},
+		JSON: []string{"tags", "fields", "metrics", "context"},
 		Kept: []string{"first_seen_ts"}, Writes: Upserts,
 	},
 	{Name: "blobs", Key: []string{"sha256"}, Stamp: []string{"created_ts"}, Writes: Appends},
@@ -93,7 +94,7 @@ var Tables = []Table{
 	},
 	{
 		Name: "declarations", Key: []string{"commit"}, Stamp: []string{"applied_ts"},
-		JSON: []string{"connectors", "routing_rules", "destinations"}, Writes: Upserts,
+		JSON: []string{"connectors", "routing_rules", "destinations", "marks"}, Writes: Upserts,
 	},
 	{
 		Name: "keyed_requests", Key: []string{"caller", "idempotency_key"}, Stamp: []string{"created_ts"},

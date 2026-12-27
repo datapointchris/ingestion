@@ -56,6 +56,165 @@
         ],
         "description": "BlobAnswer is what a blob write answers: schemas/blob.schema.json."
       },
+      "CaptureLabel": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "Key is the one letter that picks the label in a client's menu."
+          },
+          "help": {
+            "type": "string"
+          },
+          "list": {
+            "type": "string",
+            "description": "List names the content library list that the declaration set assigns\nto a capture placed here, and is empty for none. The label list serves\nit, and no hand-over reads it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "key",
+          "help"
+        ],
+        "description": "CaptureLabel is a destination as a capture client offers it, and GET /api/v1/captures/labels answers each one."
+      },
+      "CaptureLabelView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name is the word that a push sends as its label."
+          },
+          "key": {
+            "type": "string",
+            "description": "Key is the one letter that picks the label in a client's menu."
+          },
+          "help": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string",
+            "description": "Destination is the destination that the label places a capture on. A\nlink pushed under the label names it as its destination, so the\nplacement is the person's."
+          },
+          "side": {
+            "type": "string",
+            "description": "Side is the side that the destination takes, and absent where it takes\nneither."
+          },
+          "list": {
+            "type": "string",
+            "description": "List is the content library list that the label's capture_label\ndeclares, and absent where it declares none."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "key",
+          "help",
+          "destination"
+        ],
+        "description": "CaptureLabelView is one label that a push may carry, and the destination that it places a capture on."
+      },
+      "CaptureLabelsAnswer": {
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Commit is the commit of the declaration set in force, and null where no\nset is applied."
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CaptureLabelView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Labels are each destination's capture label, in the order that\ndestinations.yml declares them."
+          },
+          "marks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CaptureMarkView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "commit",
+          "labels",
+          "marks"
+        ],
+        "description": "CaptureLabelsAnswer is what GET /api/v1/captures/labels answers: schemas/capture-labels.schema.json."
+      },
+      "CaptureMark": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "list": {
+            "type": "string",
+            "description": "List names the content library list that the declaration set assigns\nto a marked capture, and is empty for none. The label list serves it,\nand no hand-over reads it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "key"
+        ],
+        "description": "CaptureMark is a word that a person adds to a capture beside its label, such as psyche."
+      },
+      "CaptureMarkView": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "Key is the one letter that toggles the mark in a client's menu."
+          },
+          "list": {
+            "type": "string",
+            "description": "List is the content library list that the mark declares, and absent\nwhere it declares none."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "key"
+        ],
+        "description": "CaptureMarkView is one mark that a push may carry beside its label."
+      },
       "ChapterInBook": {
         "properties": {
           "book_destination_id": {
@@ -830,6 +989,9 @@
           },
           "destinations": {
             "type": "integer"
+          },
+          "marks": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,
@@ -842,7 +1004,8 @@
           "unchanged",
           "connectors",
           "routing_rules",
-          "destinations"
+          "destinations",
+          "marks"
         ],
         "description": "DeclarationsAnswer is what an apply answers: schemas/declarations-applied.schema.json."
       },
@@ -900,6 +1063,12 @@
                 "type": "null"
               }
             ]
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureMark"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,
@@ -1046,6 +1215,10 @@
           "push_only": {
             "type": "boolean",
             "description": "PushOnly makes this a destination that only a push places an item at,\nsuch as one whose program a person's push hands the item to. Review\noffers it nowhere, and no tag, rule or side default names it."
+          },
+          "capture_label": {
+            "$ref": "#/components/schemas/CaptureLabel",
+            "description": "CaptureLabel offers this destination as a capture's label. A push lands\nthe label as a tag, which places the capture here as one of Tags would."
           }
         },
         "additionalProperties": false,
@@ -3207,15 +3380,39 @@
         "properties": {
           "connector": {
             "type": "string",
-            "description": "Connector names the push connector that the link arrives through, one\nthat the set in force declares."
+            "description": "Connector names the push connector that the item arrives through, one\nthat the set in force declares."
           },
           "url": {
             "type": "string",
-            "description": "URL is the link, an http or https URL naming a host."
+            "description": "URL is the link, an http or https URL naming a host. A push names a url\nor a text, and never both.",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "text": {
+            "type": "string",
+            "description": "Text is a note that the person typed, as markdown, which lands as the\nowner's under note/\u003chash\u003e, one parse unit per heading."
+          },
+          "label": {
+            "type": "string",
+            "description": "Label is the capture label that the person picked, as GET\n/api/v1/captures/labels names each. It lands as a tag on the item's\nsighting, so a label that the set in force declares places the item. An\nundeclared label lands too, and its item waits in review."
+          },
+          "marks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Marks are the marks that the person added, each of which lands as a\ntag on the sighting."
+          },
+          "context": {
+            "type": "object",
+            "description": "Context is the moment that the capture was made in, a JSON object that\nthe sighting keeps whole, such as the window and the directory that had\nfocus."
+          },
+          "recorded_at": {
+            "type": "string",
+            "description": "RecordedAt is when a note was written, as an RFC 3339 time, and becomes\nits item's source time. A link names none, because its page's time is\nits source time."
           },
           "destination": {
             "type": "string",
-            "description": "Destination is where the person places the item, one that the set in\nforce declares. Empty leaves the item to the gates."
+            "description": "Destination is where the person places a link, one that the set in\nforce declares. Empty leaves the item to the gates. A note names none,\nbecause its label places it."
           },
           "login": {
             "type": "string",
@@ -3229,10 +3426,9 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "connector",
-          "url"
+          "connector"
         ],
-        "description": "PushRequest is what POST /api/v1/items reads as a link."
+        "description": "PushRequest is what POST /api/v1/items reads as JSON: a link, or a note that the person typed."
       },
       "PushedItem": {
         "properties": {
@@ -5852,6 +6048,36 @@
         "x-ingestion-repeat": "read"
       }
     },
+    "/api/v1/captures/labels": {
+      "get": {
+        "operationId": "listCaptureLabels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureLabelsAnswer"
+                }
+              }
+            },
+            "description": "Each capture label and mark that the set in force declares, which a push may carry"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The refusal every answer other than a 2xx carries"
+          }
+        },
+        "summary": "Each capture label and mark that the set in force declares, which a push may carry",
+        "x-ingestion-repeat": "read",
+        "x-ingestion-scope": "ingestion.items.push"
+      }
+    },
     "/api/v1/connectors": {
       "get": {
         "operationId": "listConnectors",
@@ -6271,6 +6497,14 @@
             }
           },
           {
+            "description": "A memo's capture context, as base64 of its JSON object, because a memo's body is its recording. A JSON body carries its context in its context field",
+            "in": "header",
+            "name": "Capture-Context",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Connector names the push connector that the memo lands through, such as phone. A memo names\none, and a link names its connector in its body instead.",
             "in": "query",
             "name": "connector",
@@ -6284,6 +6518,26 @@
             "name": "recorded_at",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Label is the capture label that the person picked, which lands as a tag on the memo's\nsighting, as a link's or a note's does.",
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Mark is each mark that the person added, given once per mark, each of which lands as a tag.",
+            "explode": true,
+            "in": "query",
+            "name": "mark",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             }
           }
         ],
@@ -6313,7 +6567,7 @@
                 }
               }
             },
-            "description": "Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON"
+            "description": "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON"
           },
           "201": {
             "content": {
@@ -6323,7 +6577,7 @@
                 }
               }
             },
-            "description": "Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON"
+            "description": "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON"
           },
           "default": {
             "content": {
@@ -6336,7 +6590,7 @@
             "description": "The refusal every answer other than a 2xx carries"
           }
         },
-        "summary": "Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON",
+        "summary": "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON",
         "x-ingestion-repeat": "keyed",
         "x-ingestion-scope": "ingestion.items.push"
       }
