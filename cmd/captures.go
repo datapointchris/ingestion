@@ -67,9 +67,9 @@ var capturesOpenCmd = &cobra.Command{
 		"reads the label list from ingestion within a few seconds, or shows the one it\n" +
 		"last read. A label's key picks it, a mark's key turns the mark on first, and\n" +
 		"Enter picks no label, so the capture waits in review for its place. A fleet\n" +
-		"capture then asks fleet's intent, `fleet inbox capture intents --json`, where\n" +
-		"Shift with the key marks it now, and keeps the moment's screenshot. Any other\n" +
-		"label drops the screenshot.\n" +
+		"capture then asks fleet's intent, `fleet inbox capture intents --json`, by the\n" +
+		"key that fleet's answer gives each intent. Shift with the key marks it now. A\n" +
+		"fleet capture keeps the moment's screenshot, and any other label drops it.\n" +
 		"\n" +
 		"t opens $VISUAL or $EDITOR on a note, and a note whose whole text is one URL is\n" +
 		"pushed as a link. l reads a URL, which is pushed with the label's destination.\n" +

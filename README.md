@@ -2269,7 +2269,8 @@ sent take <id> as memo/<hash>
 - **`captures open --moment <dir>` is the capture window.** It reads the label list within a few
   seconds, or the list it last read, and asks for a label by its key, each mark toggled by its
   own. Enter picks no label, so the capture waits in review. A `fleet` capture asks fleet's
-  intent next, from `fleet inbox capture intents --json`, where Shift marks it now. Then `t`
+  intent next, from `fleet inbox capture intents --json`, by the `key` that fleet's answer gives
+  each intent. Shift with that key marks it now. Then `t`
   types a note in `$VISUAL` or `$EDITOR`, `l` reads a link, and `r` starts a take. A note that
   is one URL alone is pushed as a link. The moment's directory holds `context.json`, what
   `fleet inbox capture --print-context` printed, and `screen.png`, which only a `fleet` capture

@@ -1,6 +1,8 @@
 package deskcapture
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -12,14 +14,30 @@ import (
 
 // The capture window's label card picks a label by its key with each mark
 // toggled on, Enter picks no label, and esc picks nothing. Fleet's intent
-// card keys each intent as fleet's own picker does, Shift marks it now, and
-// the intent that names none takes no Shift.
+// card keys each intent by the key that fleet's answer gives it, Shift marks
+// it now, and the intent that names none takes no Shift.
 func TestTheWindowsKeysPickALabelItsMarksAndFleetsIntent(t *testing.T) {
 	labels := LabelMenu(server.CaptureLabelsAnswer{
 		Labels: []server.CaptureLabelView{{Name: "pattern", Key: "t"}, {Name: "fleet", Key: "f"}},
 		Marks:  []server.CaptureMarkView{{Name: "psyche", Key: "m"}},
 	})
-	intents := IntentMenu([]FleetIntent{{Intent: "bug", Name: "bug"}, {Intent: "feature", Name: "feature"}, {Intent: "idea", Name: "idea"}, {Name: "other"}})
+	bin := t.TempDir()
+	fleet := "#!/bin/sh\ncase \"$*\" in\n" +
+		"'inbox capture intents --help') echo 'fleet inbox capture intents [--json] — List what a capture may be' ;;\n" +
+		`'inbox capture intents --json') echo '{"intents":[{"intent":"bug","name":"bug","key":"b"},{"intent":"feature","name":"feature","key":"e"},{"intent":"idea","name":"idea","key":"i"},{"intent":"","name":"other","key":"o"}]}' ;;` +
+		"\n*) exit 2 ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, FleetProgram), []byte(fleet), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	answer, err := readIntents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	intents := IntentMenu(answer)
+	if want := "Shift with b, e or i marks it now: first in line, as the budget allows."; intents.Footer != want {
+		t.Errorf("the intent card's footer reads %q, want %q", intents.Footer, want)
+	}
 	key := func(s string) tea.KeyPressMsg {
 		switch s {
 		case "enter":

@@ -181,32 +181,26 @@ func EntryMenu(c Choice) Menu {
 	}}
 }
 
-// intentKeys are the keys of fleet's intents, as fleet's own capture picker
-// keys them, so the two windows answer to the same keys.
-var intentKeys = map[string]string{"bug": "b", "feature": "e", "idea": "i", "": "o"}
-
-// IntentMenu asks for one of fleet's intents, Shift marking the capture now.
-// An intent that fleet adds takes the first letter of its name that no other
-// intent's key holds.
+// IntentMenu asks for one of fleet's intents by the key that fleet's answer
+// gives it, so this window and fleet's own picker answer to the same keys.
+// Shift with an intent's key marks the capture now, and the footer names
+// each key that takes Shift.
 func IntentMenu(intents []FleetIntent) Menu {
-	menu := Menu{Question: "What is it, for the fleet?", Footer: "Shift with a key marks it now: first in line, as the budget allows."}
-	used := map[string]bool{}
-	for _, key := range intentKeys {
-		used[key] = true
-	}
+	menu := Menu{Question: "What is it, for the fleet?"}
+	var now []string
 	for _, in := range intents {
-		key, ok := intentKeys[in.Intent]
-		if !ok {
-			for _, r := range strings.ToLower(in.Name) {
-				if k := string(r); r >= 'a' && r <= 'z' && !used[k] {
-					key, used[k] = k, true
-					break
-				}
-			}
+		shift := in.Intent != ""
+		menu.Options = append(menu.Options, Option{Key: in.Key, Name: in.Name, Help: in.Means, Value: in.Intent, Shift: shift})
+		if shift {
+			now = append(now, in.Key)
 		}
-		if key != "" {
-			menu.Options = append(menu.Options, Option{Key: key, Name: in.Name, Help: in.Means, Value: in.Intent, Shift: in.Intent != ""})
+	}
+	if n := len(now); n > 0 {
+		keys := now[n-1]
+		if n > 1 {
+			keys = strings.Join(now[:n-1], ", ") + " or " + keys
 		}
+		menu.Footer = "Shift with " + keys + " marks it now: first in line, as the budget allows."
 	}
 	return menu
 }
@@ -218,6 +212,25 @@ type FleetIntent struct {
 	Intent string `json:"intent"`
 	Name   string `json:"name"`
 	Means  string `json:"means"`
+	// Key is the one lowercase letter that picks the intent in fleet's picker.
+	Key string `json:"key"`
+}
+
+// checkIntentKeys refuses an answer whose keys the window cannot offer. Each
+// key is one lowercase letter, so Shift with it reads as its capital, and no
+// two intents share one.
+func checkIntentKeys(intents []FleetIntent) error {
+	named := map[string]string{}
+	for _, in := range intents {
+		if len(in.Key) != 1 || in.Key[0] < 'a' || in.Key[0] > 'z' {
+			return fmt.Errorf("fleet inbox capture intents keys %q as %q, which is no lowercase letter", in.Name, in.Key)
+		}
+		if other, ok := named[in.Key]; ok {
+			return fmt.Errorf("fleet inbox capture intents keys both %q and %q as %q", other, in.Name, in.Key)
+		}
+		named[in.Key] = in.Name
+	}
+	return nil
 }
 
 // pickIntent asks for fleet's intent and now mark, and sets both on the
@@ -271,6 +284,9 @@ func readIntents(ctx context.Context) ([]FleetIntent, error) {
 	}
 	if err := json.Unmarshal(out, &answer); err != nil || len(answer.Intents) == 0 {
 		return nil, fmt.Errorf("fleet inbox capture intents printed no intents: %w", cmpErr(err, errors.New("its list is empty")))
+	}
+	if err := checkIntentKeys(answer.Intents); err != nil {
+		return nil, err
 	}
 	return answer.Intents, nil
 }
