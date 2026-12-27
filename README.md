@@ -429,9 +429,9 @@ marks:
   two labels or marks share a key.
 - **A placed item that carries a mark goes on the mark's `list` too**, beside its destination's
   list. So a pattern marked psyche goes on `patterns` and on `psyche`. The hand-over reads an
-  item's marks from its sightings' tags. Where a decision names marks, as review's mark toggle
-  writes them, the newest such decision's marks take their place, so a person can clear a mark
-  that a push carried. A dropped or archived item goes on no list, marked or not.
+  item's marks from its sightings' tags. Where a decision names marks, the newest such decision's
+  marks take their place, so a decision can clear a mark that a push carried. A dropped or
+  archived item goes on no list, marked or not.
 - **`GET /api/v1/captures/labels` answers each label and mark of the set in force**, with each
   label's destination and side. A capture client builds its menu from it, so a new label is one
   declaration line. It answers `schemas/capture-labels.schema.json`.

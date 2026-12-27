@@ -10,9 +10,8 @@
 -- channel like implies, as JSON in a routing rule's match shape: the
 -- connector that sighted the item, the field that holds the channel's id, and
 -- the id. It is null on every other decision. marks is the JSON list of
--- capture marks that a person's choice in review gave the item, and null on a
--- decision that says nothing of marks. An empty list clears the marks that
--- the item's sightings carry.
+-- capture marks that the decision names, and null on a decision that names
+-- none. An empty list clears the marks that the item's sightings carry.
 
 CREATE TABLE IF NOT EXISTS decisions (
     item_key         TEXT NOT NULL REFERENCES items (key),

@@ -350,7 +350,7 @@
           "anyOf": [{"$ref": "routing-rules.schema.json#/$defs/match"}, {"type": "null"}]
         },
         "marks": {
-          "description": "Each capture mark that a person's choice in review gave the item, such as psyche, by the name that the declaration set's marks give it. The newest decision that names marks takes the place of the marks that the item's sightings carry as tags, so an empty list clears them. Null on a decision that says nothing of marks. Absent from a record shipped before the store kept it.",
+          "description": "Each capture mark that the decision names, such as psyche, by the name that the declaration set's marks give it. The newest decision that names marks takes the place of the marks that the item's sightings carry as tags, so an empty list clears them. Null on a decision that names none. Absent from a record shipped before the store kept it.",
           "type": ["array", "null"],
           "items": {"type": "string"}
         },

@@ -43,11 +43,11 @@ const (
 // releaseSkewClaims bounds the wait for a library release that reads a field,
 // a key kind or an item type it refused. ingestion checks each key with its
 // own itemkey before it lands, so a library that refuses one runs an older
-// itemkey. A type that the library does not hold waits on its migration. On the
-// worker's backoff, ten claims span about three hours, twice what a library
-// release and its deploy take. Past them, the task fails with the refusal and
-// both versions in its error, because a library pinned or rolled back on
-// purpose never takes it. Every claim of the task counts, whatever ended it.
+// itemkey. A type that the library does not take waits for the library's
+// release that takes it. On the worker's backoff, ten claims span about three
+// hours, twice what a library release and its deploy take. Past them, the task
+// fails with the refusal and both versions in its error, because a library
+// pinned or rolled back on purpose never takes it. Every claim of the task counts, whatever ended it.
 const releaseSkewClaims = 10
 
 // Sender is the worker's handler of hand-over tasks. It reads each body
