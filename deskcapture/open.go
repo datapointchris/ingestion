@@ -206,7 +206,7 @@ func IntentMenu(intents []FleetIntent) Menu {
 }
 
 // FleetIntent is one of fleet's answers to what a capture is, as `fleet inbox
-// capture intents --json` prints each. The one that names no intent is
+// capture-intents --json` prints each. The one that names no intent is
 // offered last.
 type FleetIntent struct {
 	Intent string `json:"intent"`
@@ -223,10 +223,10 @@ func checkIntentKeys(intents []FleetIntent) error {
 	named := map[string]string{}
 	for _, in := range intents {
 		if len(in.Key) != 1 || in.Key[0] < 'a' || in.Key[0] > 'z' {
-			return fmt.Errorf("fleet inbox capture intents keys %q as %q, which is no lowercase letter", in.Name, in.Key)
+			return fmt.Errorf("fleet inbox capture-intents keys %q as %q, which is no lowercase letter", in.Name, in.Key)
 		}
 		if other, ok := named[in.Key]; ok {
-			return fmt.Errorf("fleet inbox capture intents keys both %q and %q as %q", other, in.Name, in.Key)
+			return fmt.Errorf("fleet inbox capture-intents keys both %q and %q as %q", other, in.Name, in.Key)
 		}
 		named[in.Key] = in.Name
 	}
@@ -256,10 +256,9 @@ func (w Window) pickIntent(ctx context.Context, moment *Moment) error {
 	return nil
 }
 
-// readIntents reads fleet's intents from `fleet inbox capture intents --json`.
-// A fleet without that verb reads `intents` as a capture's words and files
-// them, so the window reads the verb's help first, which files nothing, and
-// calls the verb only where the help names it.
+// readIntents reads fleet's intents from `fleet inbox capture-intents --json`.
+// A fleet that predates the verb answers its help as an unknown command, so
+// the window reads the help first and names the missing verb.
 func readIntents(ctx context.Context) ([]FleetIntent, error) {
 	path, err := exec.LookPath(FleetProgram)
 	if err != nil {
@@ -267,15 +266,15 @@ func readIntents(ctx context.Context) ([]FleetIntent, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, intentsDeadline)
 	defer cancel()
-	help, err := localprogram.Command(ctx, path, "inbox", "capture", "intents", "--help").CombinedOutput()
+	help, err := localprogram.Command(ctx, path, "inbox", "capture-intents", "--help").CombinedOutput()
 	if first, _, _ := strings.Cut(string(help), "\n"); err != nil || !strings.HasPrefix(first+" ", intentsCommand+" ") {
 		return nil, fmt.Errorf("this desk's fleet has no `%s` verb", intentsCommand)
 	}
-	out, err := localprogram.Command(ctx, path, "inbox", "capture", "intents", "--json").Output()
+	out, err := localprogram.Command(ctx, path, "inbox", "capture-intents", "--json").Output()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return nil, fmt.Errorf("fleet inbox capture intents exited %d: %s", exit.ExitCode(), strings.TrimSpace(string(exit.Stderr)))
+			return nil, fmt.Errorf("fleet inbox capture-intents exited %d: %s", exit.ExitCode(), strings.TrimSpace(string(exit.Stderr)))
 		}
 		return nil, err
 	}
@@ -283,7 +282,7 @@ func readIntents(ctx context.Context) ([]FleetIntent, error) {
 		Intents []FleetIntent `json:"intents"`
 	}
 	if err := json.Unmarshal(out, &answer); err != nil || len(answer.Intents) == 0 {
-		return nil, fmt.Errorf("fleet inbox capture intents printed no intents: %w", cmpErr(err, errors.New("its list is empty")))
+		return nil, fmt.Errorf("fleet inbox capture-intents printed no intents: %w", cmpErr(err, errors.New("its list is empty")))
 	}
 	if err := checkIntentKeys(answer.Intents); err != nil {
 		return nil, err
@@ -297,7 +296,7 @@ const intentsDeadline = 3 * time.Second
 
 // intentsCommand is the fleet verb that prints its intents, which its help's
 // first line names.
-const intentsCommand = "fleet inbox capture intents"
+const intentsCommand = "fleet inbox capture-intents"
 
 // readLabels reads the label list and keeps it, or answers the one last kept
 // where ingestion does not answer, with a line saying so.

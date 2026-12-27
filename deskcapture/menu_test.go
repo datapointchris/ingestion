@@ -23,8 +23,8 @@ func TestTheWindowsKeysPickALabelItsMarksAndFleetsIntent(t *testing.T) {
 	})
 	bin := t.TempDir()
 	fleet := "#!/bin/sh\ncase \"$*\" in\n" +
-		"'inbox capture intents --help') echo 'fleet inbox capture intents [--json] — List what a capture may be' ;;\n" +
-		`'inbox capture intents --json') echo '{"intents":[{"intent":"bug","name":"bug","key":"b"},{"intent":"feature","name":"feature","key":"e"},{"intent":"idea","name":"idea","key":"i"},{"intent":"","name":"other","key":"o"}]}' ;;` +
+		"'inbox capture-intents --help') echo 'fleet inbox capture-intents — Print each answer to what a capture is, in the order a capture window offers them' ;;\n" +
+		`'inbox capture-intents --json') echo '{"intents":[{"intent":"bug","name":"bug","key":"b"},{"intent":"feature","name":"feature","key":"e"},{"intent":"idea","name":"idea","key":"i"},{"intent":"","name":"other","key":"o"}]}' ;;` +
 		"\n*) exit 2 ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, FleetProgram), []byte(fleet), 0o700); err != nil {
 		t.Fatal(err)
