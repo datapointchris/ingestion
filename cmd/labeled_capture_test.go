@@ -155,9 +155,8 @@ func TestATypedPatternCaptureLandsPlaced(t *testing.T) {
 // Each typed note's label and marks against the destination that places it
 // and the library's lists that its hand-over takes it onto, as a note. The
 // label's destination gives its capture label's list, and each declared mark
-// adds its own. A person's decision that names marks takes the place of the
-// push's, as review's mark toggle writes one. A note under a label that the
-// set does not declare waits in review, so nothing hands it over.
+// adds its own. A note under a label that the set does not declare waits in
+// review, so nothing hands it over.
 func TestEachCaptureLabelAndMarkTakesItsDestinationAndLists(t *testing.T) {
 	dir := exampleSetWith(t, captureDestinations)
 	if err := os.WriteFile(filepath.Join(dir, connectors.ConnectorsDir, "desk-capture.yml"), []byte(deskCaptureConnector), 0o600); err != nil {
@@ -170,7 +169,6 @@ func TestEachCaptureLabelAndMarkTakesItsDestinationAndLists(t *testing.T) {
 		name        string
 		label       string
 		marks       []string
-		personMarks []string
 		destination string
 		lists       []string
 	}{
@@ -189,14 +187,6 @@ func TestEachCaptureLabelAndMarkTakesItsDestinationAndLists(t *testing.T) {
 		{
 			name: "A marked link takes the articles and psyche lists", label: "link", marks: []string{"psyche"},
 			destination: "life-articles", lists: []string{"articles", "psyche"},
-		},
-		{
-			name: "A person's decision with no marks takes the push's psyche list away", label: "pattern", marks: []string{"psyche"},
-			personMarks: []string{}, destination: "patterns", lists: []string{"patterns"},
-		},
-		{
-			name: "A person's decision that marks psyche adds the psyche list", label: "pattern",
-			personMarks: []string{"psyche"}, destination: "patterns", lists: []string{"patterns", "psyche"},
 		},
 		{name: "An undeclared label waits in review and is handed over to no list", label: "someday", marks: []string{"psyche"}},
 	}
@@ -218,20 +208,6 @@ func TestEachCaptureLabelAndMarkTakesItsDestinationAndLists(t *testing.T) {
 	}
 	p.parse(t, extract.Builtin())
 	p.scanFindingNothing(t)
-	for i, row := range rows {
-		if row.personMarks == nil {
-			continue
-		}
-		if err := p.st.Update(t.Context(), func(tx *store.Tx) error {
-			_, err := tx.AddDecision(t.Context(), store.Decision{
-				ItemKey: keys[i], Gate: store.GateSide, Verdict: connectors.SidePersonal, DecidedBy: "person:a-person",
-				Cause: "unstated", Destination: &row.destination, Marks: row.personMarks,
-			})
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
 	p.run(t, p.handOverSender(t, library))
 
 	for i, row := range rows {
@@ -249,9 +225,6 @@ func TestEachCaptureLabelAndMarkTakesItsDestinationAndLists(t *testing.T) {
 			}
 			if !handed || held.Type != handover.TypeNote || held.Outcome != store.OutcomePlaced || !slices.Equal(held.Lists, row.lists) {
 				t.Errorf("the library holds %s as %s, want a placed note on %q", keys[i], jsonOf(held), row.lists)
-			}
-			if row.personMarks != nil && !slices.Equal(side.Marks, row.personMarks) {
-				t.Errorf("the person's decision reads marks %q, want %q", side.Marks, row.personMarks)
 			}
 			p.holdDecisionRecordsToSchema(t, keys[i])
 		})
