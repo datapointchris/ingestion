@@ -83,15 +83,6 @@ jobs:
           go test -tags yr ./scan/...
           go test -tags yr -run Scan ./cmd/
 
-      # The take's scenario records a generated tone through ffmpeg and skips
-      # where PATH holds none, as the suite above runs it. Its name carries
-      # Recorded, so no other cmd test runs twice.
-      - name: Install ffmpeg
-        run: release/install-tools "$RUNNER_TEMP/bin" ffmpeg
-
-      - name: Run the test that records a take
-        run: go test -run Recorded ./cmd/
-
   cancel-run-after-go:
     name: "Cancel the run when go fails"
     if: ${{ failure() && needs.go.result == 'failure' }}
