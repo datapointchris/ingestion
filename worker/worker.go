@@ -90,7 +90,17 @@ type Config struct {
 	// names a slot group or an ungrouped capability, and overrides the
 	// handlers' own SlotLimit. One that neither names may take every slot.
 	SlotLimits map[string]int
-	Lease      time.Duration
+	// ClaimAfter holds every claim back from a task of each capability it
+	// names until the task has waited that long since it was queued, so a
+	// desk's worker, which runs the task sooner, claims it first.
+	ClaimAfter map[string]time.Duration
+	// HandsBackFailures hands each task whose run failed back to the service
+	// rather than failing it, so a worker of another client runs it. No claim
+	// of this worker's client leases that task again. A worker that leases
+	// only some capabilities, such as a desk's, sets it, so a fault of its own
+	// never fails a task that the cluster's worker would run.
+	HandsBackFailures bool
+	Lease             time.Duration
 	// Poll is how often an idle worker claims again.
 	Poll time.Duration
 	Log  *slog.Logger
@@ -100,7 +110,8 @@ type Config struct {
 // handler claims nothing, and its claims still record its heartbeat. Each
 // claim asks for no more of a capability, or of a slot group, than its slot
 // limit leaves free. Run refuses a slot limit under 1, and one that names a
-// capability inside a slot group, whose limit is the group's.
+// capability inside a slot group, whose limit is the group's. It refuses a
+// negative ClaimAfter, and warns of one that names no handler's capability.
 func Run(ctx context.Context, client *Client, cfg Config, handlers ...Handler) error {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
@@ -109,6 +120,21 @@ func Run(ctx context.Context, client *Client, cfg Config, handlers ...Handler) e
 		if limit < 1 {
 			return fmt.Errorf("the slot limit of %s is %d, and a limit is 1 or more", key, limit)
 		}
+	}
+	var claimAfter map[string]int
+	for _, capability := range slices.Sorted(maps.Keys(cfg.ClaimAfter)) {
+		wait := cfg.ClaimAfter[capability]
+		if wait < 0 {
+			return fmt.Errorf("the claim_after of %s is %s, and a wait is 0 or more", capability, wait)
+		}
+		if !slices.ContainsFunc(handlers, func(h Handler) bool { return h.Capability() == capability }) {
+			cfg.Log.Warn("a claim_after names a capability that no handler here holds", "capability", capability)
+			continue
+		}
+		if claimAfter == nil {
+			claimAfter = map[string]int{}
+		}
+		claimAfter[capability] = int(wait.Seconds())
 	}
 	if err := MarkUndumpable(); err != nil {
 		return err
@@ -128,7 +154,8 @@ func Run(ctx context.Context, client *Client, cfg Config, handlers ...Handler) e
 	}
 	started := store.Stamp(time.Now())
 	cfg.Log.Info("the worker runs", "worker", cfg.ID, "capabilities", capabilities, "slots", cfg.Slots,
-		"slot_limits", slots.limits, "slot_groups", slots.groups)
+		"slot_limits", slots.limits, "slot_groups", slots.groups, "claim_after_seconds", claimAfter,
+		"hands_back_failures", cfg.HandsBackFailures)
 
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -145,7 +172,7 @@ func Run(ctx context.Context, client *Client, cfg Config, handlers ...Handler) e
 		bounds, groups := slots.claimBounds(running)
 		answer, err := client.Claim(ctx, server.ClaimRequest{
 			WorkerID: cfg.ID, Capabilities: capabilities, Version: cfg.Version, StartedTS: started,
-			Max: free, MaxByCapability: bounds, SlotGroups: groups, LeaseSeconds: int(cfg.Lease.Seconds()),
+			Max: free, MaxByCapability: bounds, SlotGroups: groups, ClaimAfter: claimAfter, LeaseSeconds: int(cfg.Lease.Seconds()),
 		})
 		if err != nil && ctx.Err() == nil {
 			cfg.Log.Warn("claim tasks", "error", err)
@@ -305,6 +332,12 @@ func runTask(ctx context.Context, client *Client, cfg Config, h Handler, task Ta
 		stopCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), stopReportTimeout)
 		defer stop()
 		ctx, runCtx = stopCtx, stopCtx
+	} else if cfg.HandsBackFailures && result.Outcome == server.OutcomeFailed {
+		// The cluster's worker runs the task once its claim_after passes. The
+		// failed run's records stay out, so its outputs never read as the
+		// item's.
+		log.Warn("the task's run failed, so this worker hands it back for another client's worker", "error", deref(result.Error))
+		result = Result{Outcome: server.OutcomeDeclined, Error: result.Error, Page: result.Page}
 	}
 	err := report(ctx, runCtx, client, cfg, log, task, server.ReportRequest{
 		Token: task.LeaseToken, RetryAfterSeconds: int(result.RetryAfter.Seconds()), TaskResult: result,

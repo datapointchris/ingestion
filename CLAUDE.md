@@ -405,9 +405,10 @@ inputs and its version, and gets back the structured answer.
   uses.
 - **An extractor whose library is Python runs as a program in the worker image.** It lives in
   `extract.ProgramDir`, and `extract.Program` registers it. It reads the item's bytes on stdin
-  and writes one `{"label", "text"}` line per unit on stdout. It runs through `isolatedprocess`
-  alone, as `yr` does, whose environment carries none of the worker's secrets, because the
-  program reads outsider bytes. The worker marks itself undumpable for the same reason, so the
+  and writes one `{"label", "text"}` line per unit on stdout. A transcriber writes its
+  transcript's info line, then one segment a line, which `extract.Transcribe` reads. It runs
+  through `isolatedprocess` alone, as `yr` does, whose environment carries none of the worker's
+  secrets, because the program reads outsider bytes. The worker marks itself undumpable for the same reason, so the
   program cannot read the worker's environment through `/proc`.
 - **A video's extractors read through ypl, because a video's item holds no bytes.** A source
   registers such an extractor in its `sources.Registration`, and the worker opens it on the
@@ -440,6 +441,19 @@ inputs and its version, and gets back the structured answer.
   store takes that claim back off `attempts` and stamps `waiting_since_ts`. The next claim answers
   `waited_seconds`, so a handler can cap a far end's total wait, as `extract.ReadWaitCeiling`
   does.
+- **A desk's worker takes a memo first, and the k3s worker takes what the desk leaves.** A desk
+  runs `ingestion worker run` from the release archive, under a client of its own, with
+  `[worker] capabilities` listing what it leases. It registers only those handlers. Its
+  `[worker.whisper] command` runs a transcriber outside the image, such as
+  `audio-whisper-mlx` on a Mac's GPU. The worker reads that program's `--describe` once at
+  start and versions each parse by the engine, its library, the model, a digest of every pin and
+  ffmpeg's version, so a desk's transcript writes beside the image's. The k3s worker's
+  `[worker.claim_after]` names how long a task of a capability waits from its `created_ts`
+  before that worker leases it. A worker that lists `capabilities` declines a task whose run
+  failed, rather than failing it. The decline gives the claim's attempt back, as a wait does,
+  and records the caller in the task's `declined_by`. No later claim by that client leases the
+  task, so the k3s worker takes it once its wait has passed. `ingestion tasks retry` empties
+  `declined_by`.
 - **The scan runs `yr` from the worker image over a parse's units, joined as the parse's text
   joins them.** It scans the text as written and again as ATR's engine normalizes it: NFKC, no
   zero-width or bidirectional controls, homoglyphs folded to Latin. Each view lowers the case of
@@ -507,7 +521,9 @@ the native messaging host.
 A push to `main` runs `release.yml`. It validates through `validate.yml`, then go-semantic-release
 tags a version from the conventional-commit types, and goreleaser builds linux and darwin archives
 for it. `allow-initial-development-versions` holds the major at 0. Drop that input once the API is
-settled enough to promise compatibility.
+settled enough to promise compatibility. Each archive carries `extract/programs/`, each
+`release/python-requirements*.txt` and each `release/download-whisper-model*` beside the binary,
+at their repo paths, so a desk builds its transcriber's venv and model from the release it runs.
 
 A push that cut a version also builds the image `ghcr.io/datapointchris/ingestion:<version>`. It
 then pushes `deploy/` as the OCI artifact `ghcr.io/datapointchris/ingestion/manifests:<version>`,

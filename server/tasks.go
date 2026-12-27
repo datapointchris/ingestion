@@ -51,6 +51,10 @@ const MaxListed = 1000
 // Each of SlotGroups bounds the tasks of its capabilities together, such as
 // two heavy parses where the worker's memory holds one. A capability sits in
 // one group at most, and MaxByCapability names no grouped one.
+// ClaimAfter holds the claim back from each task of a capability it names
+// until the task has waited that many seconds since it was queued, so a
+// desk's worker claims it first. The claim leases no task that a worker of
+// the caller's declined.
 type ClaimRequest struct {
 	WorkerID        string               `json:"worker_id"`
 	Capabilities    []string             `json:"capabilities"`
@@ -59,6 +63,7 @@ type ClaimRequest struct {
 	Max             int                  `json:"max"`
 	MaxByCapability map[string]int       `json:"max_by_capability,omitempty"`
 	SlotGroups      map[string]SlotGroup `json:"slot_groups,omitempty"`
+	ClaimAfter      map[string]int       `json:"claim_after,omitempty"`
 	LeaseSeconds    int                  `json:"lease_seconds"`
 }
 
@@ -278,11 +283,14 @@ type HeartbeatRequest struct {
 	LeaseSeconds int   `json:"lease_seconds"`
 }
 
-// Report outcomes.
+// Report outcomes. OutcomeDeclined hands a task whose run failed back, so
+// another caller's worker runs it, and no claim of this caller's leases it
+// again.
 const (
-	OutcomeDone   = "done"
-	OutcomeFailed = "failed"
-	OutcomeRetry  = "retry"
+	OutcomeDone     = "done"
+	OutcomeFailed   = "failed"
+	OutcomeRetry    = "retry"
+	OutcomeDeclined = "declined"
 )
 
 // ReportRequest ends a lease with the result of the task's run, under the
@@ -304,7 +312,8 @@ type ReportRequest struct {
 // source holds past its cursor, so a connector scheduled once never polls
 // after it.
 type TaskResult struct {
-	// Outcome is OutcomeDone, OutcomeFailed or OutcomeRetry.
+	// Outcome is OutcomeDone, OutcomeFailed, OutcomeRetry or OutcomeDeclined.
+	// A declined task reports no outputs, delivery, metrics or kinds.
 	Outcome string  `json:"outcome"`
 	Error   *string `json:"error,omitempty"`
 	// RetryAfter is how long a retry waits before its next claim. The report
@@ -530,8 +539,11 @@ type TaskView struct {
 	HasError       bool    `json:"has_error"`
 	NotBeforeTS    *string `json:"not_before_ts"`
 	WaitingSinceTS *string `json:"waiting_since_ts"`
-	CreatedTS      string  `json:"created_ts"`
-	UpdatedTS      string  `json:"updated_ts"`
+	// DeclinedBy names each caller whose worker handed the task back after
+	// its run failed, which no claim of that caller leases again.
+	DeclinedBy []string `json:"declined_by"`
+	CreatedTS  string   `json:"created_ts"`
+	UpdatedTS  string   `json:"updated_ts"`
 }
 
 // TasksAnswer is what GET /api/v1/tasks answers:
@@ -614,11 +626,23 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var after map[string]time.Duration
+	for capability, seconds := range body.ClaimAfter {
+		if seconds < 0 {
+			Refuse(w, http.StatusBadRequest, CodeInvalidBody, "claim_after's %s is 0 seconds or more, not %d", capability, seconds)
+			return
+		}
+		if after == nil {
+			after = map[string]time.Duration{}
+		}
+		after[capability] = time.Duration(seconds) * time.Second
+	}
 	var admission connectors.Admission
 	keysOf := map[string][]string{}
 	tasks, err := h.store.Claim(r.Context(), store.Claim{
 		Worker: store.Worker{ID: body.WorkerID, Capabilities: body.Capabilities, Version: body.Version, StartedTS: body.StartedTS},
 		Max:    body.Max, MaxByCapability: body.MaxByCapability, SlotGroups: groups, Lease: lease,
+		Caller: CallerOf(r), After: after,
 		Admit: func(ctx context.Context, tx *store.Tx, task store.Task) (store.Admitted, error) {
 			why, keys, err := admission.Admit(ctx, tx, task)
 			if len(keys) > 0 {
@@ -794,8 +818,18 @@ func (h taskHandlers) report(w http.ResponseWriter, r *http.Request) {
 		outcome.State = store.TaskQueued
 		outcome.RetryAfter = time.Duration(body.RetryAfterSeconds) * time.Second
 		outcome.Wait = body.Wait
+	case OutcomeDeclined:
+		if len(body.Outputs) > 0 || body.Delivery != nil || len(body.Metrics) > 0 || len(body.Kinds) > 0 {
+			Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a declined task reports no outputs, delivery, metrics or kinds, because another worker runs it")
+			return
+		}
+		outcome.State, outcome.DeclinedBy = store.TaskQueued, CallerOf(r)
+		if outcome.DeclinedBy == "" {
+			Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a decline names the client that declined, and this request's token names none")
+			return
+		}
 	default:
-		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "outcome is done, failed or retry, not %q", body.Outcome)
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "outcome is done, failed, retry or declined, not %q", body.Outcome)
 		return
 	}
 	var polled connectors.PollLanded
@@ -1082,12 +1116,16 @@ func (h taskHandlers) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func viewOf(t store.Task, now time.Time) TaskView {
+	if t.DeclinedBy == nil {
+		t.DeclinedBy = []string{}
+	}
 	return TaskView{
 		ID: t.ID, ItemKey: t.ItemKey, Connector: cmp.Or(t.Connector, t.SightingConnector), ProposalID: t.ProposalID, Source: t.Source,
 		Destination: t.Destination, Model: t.Model, Stage: t.Stage, Capability: t.Capability,
 		State: t.State, HeldBy: t.HeldBy, Lapsed: t.Lapsed(now),
 		LeaseHolder: t.LeaseHolder, LeaseExpiresTS: t.LeaseExpiresTS, Attempts: t.Attempts, HasError: t.Error != nil,
-		NotBeforeTS: t.NotBeforeTS, WaitingSinceTS: t.WaitingSinceTS, CreatedTS: t.CreatedTS, UpdatedTS: t.UpdatedTS,
+		NotBeforeTS: t.NotBeforeTS, WaitingSinceTS: t.WaitingSinceTS, DeclinedBy: t.DeclinedBy,
+		CreatedTS: t.CreatedTS, UpdatedTS: t.UpdatedTS,
 	}
 }
 

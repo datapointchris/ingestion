@@ -179,6 +179,9 @@ func writeTasks(w io.Writer, answer server.TasksAnswer) {
 		if t.HeldBy != nil {
 			state += " (held by " + *t.HeldBy + ")"
 		}
+		if len(t.DeclinedBy) > 0 {
+			state += " (declined by " + strings.Join(t.DeclinedBy, ", ") + ")"
+		}
 		_, _ = printStripped(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
 			t.ID, taskSubject(t), t.Stage, t.Capability, state, t.Attempts, lease, localTime(t.UpdatedTS))
 	}

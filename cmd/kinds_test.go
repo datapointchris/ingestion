@@ -51,7 +51,7 @@ func TestAKindsRefreshStoresEachVersionThatTheDueChecksCountBy(t *testing.T) {
 		}
 	})
 	models := stand.models(t)
-	handlers := workerHandlers(p.worker, nil, openedSources{}, openModelPort(ctx, models, p.provider.URL, quiet), nil, nil, quiet)
+	handlers := workerHandlers(p.worker, extract.Builtin(), nil, openedSources{}, openModelPort(ctx, models, p.provider.URL, quiet), nil, nil, quiet)
 	handler := func(capability string) worker.Handler {
 		t.Helper()
 		i := slices.IndexFunc(handlers, func(h worker.Handler) bool { return h.Capability() == capability })
@@ -273,7 +273,7 @@ func TestANewVersionOfOneLensKindMakesOnlyThatLensReadsDue(t *testing.T) {
 		d.kinds[personalRead] = personal
 	})
 	p.advance(kindsrefresh.Every)
-	p.refreshKinds(t, workerHandlers(p.worker, nil, openedSources{}, openModelPort(t.Context(), models, p.provider.URL, quiet), nil, nil, quiet))
+	p.refreshKinds(t, workerHandlers(p.worker, extract.Builtin(), nil, openedSources{}, openModelPort(t.Context(), models, p.provider.URL, quiet), nil, nil, quiet))
 	if bb2, cc3, dd4 := due("reddit/t3_bb2"), due("reddit/t3_cc3"), due("reddit/t3_dd4"); bb2 != 0 || cc3 != 1 || dd4 != 0 {
 		t.Errorf("after the personal lens's kind moved, a model read's replay counts %d, %d and %d, want only the personal save", bb2, cc3, dd4)
 	}

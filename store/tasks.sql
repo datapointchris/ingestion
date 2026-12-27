@@ -14,7 +14,10 @@
 -- report accepted, which any accepted report resets. waiting_since_ts is when
 -- a report first said the task waits on its far end or a stopping worker, and
 -- null where none has. error is outsider-written, because an extractor's
--- stderr can quote the item.
+-- stderr can quote the item. declined_by is a JSON array of each caller,
+-- the client and person that a token names, whose worker handed the task back
+-- after its run failed, and no claim by one of them leases the task again. A
+-- retry of a failed task empties it.
 
 CREATE TABLE IF NOT EXISTS tasks (
     id               TEXT PRIMARY KEY,
@@ -37,6 +40,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     waiting_since_ts TEXT,
     not_before_ts    TEXT,
     error            TEXT,
+    declined_by      TEXT NOT NULL DEFAULT '[]',
     created_ts       TEXT NOT NULL,
     updated_ts       TEXT NOT NULL,
     CHECK ((item_key IS NOT NULL) + (connector IS NOT NULL) + (proposal_id IS NOT NULL) + (source IS NOT NULL) = 1)

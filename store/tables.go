@@ -80,7 +80,7 @@ var Tables = []Table{
 		Writes: Upserts,
 	},
 	{
-		Name: "tasks", Key: []string{"id"}, Stamp: []string{"updated_ts"},
+		Name: "tasks", Key: []string{"id"}, Stamp: []string{"updated_ts"}, JSON: []string{"declined_by"},
 		Kept: []string{"created_ts"}, Writes: Upserts,
 	},
 	{

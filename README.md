@@ -152,6 +152,12 @@ poll = "10s"  # how often an idle worker asks for work
 [worker.slot_limits]
 heavy = 1
 
+# Optional: how long a queued task of each capability waits, from when it was
+# queued, before this worker leases it. A desk's worker that names none then
+# takes such a task first.
+[worker.claim_after]
+"parse:audio-whisper" = "15m"
+
 # A table for each deliverer the worker opens, named for it. This one creates
 # each PDF book as a resource in learning, and each other item
 # with a web link by that link: a video as a video, and a page as an article. It
@@ -193,6 +199,34 @@ reader = "slate"
 api = "https://slate.example.com"
 client_id = "slate-svc-ingestion"
 ```
+
+A desk runs the release archive's binary as a worker of its own, beside the one in the cluster.
+Its `[worker]` table names what it leases and where its secret is. Its `[worker.whisper]` table
+names the transcriber that it runs in place of the image's:
+
+```toml
+[worker]
+# Only these capabilities' handlers register, and a name that no handler
+# holds is refused. A worker that lists them declines a task whose run
+# failed, so no claim of its client leases that task again.
+capabilities = ["parse:audio-whisper"]
+# The client secret's file, read where INGESTION_CLIENT_SECRET is unset.
+# The worker refuses a file that its group or others may open.
+client_secret_file = "/etc/ingestion/client-secret"
+
+# The transcriber that writes a memo's parse, with its program's absolute path
+# first. The worker runs it with --describe once at start, and versions each
+# parse by what it describes.
+[worker.whisper]
+command = [
+  "/opt/ingestion/venv-mlx/bin/python3", "-I", "/opt/ingestion/extract/programs/audio-whisper-mlx",
+  "--model", "/opt/ingestion/whisper-models/whisper-large-v3-turbo",
+]
+```
+
+The archive carries `extract/programs/audio-whisper-mlx`, its pins in
+`release/python-requirements-mlx.txt` and its model's download in
+`release/download-whisper-model-mlx`.
 
 `ingestion serve --help` and `ingestion worker run --help` print each setting's default.
 
