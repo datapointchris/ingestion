@@ -19,7 +19,8 @@ import (
 // Actions is gotermboard.Keyed's: the review's keys, each acting on the item under the cursor.
 // Every key is bound on every row and says on the footer why it does nothing where it cannot act,
 // but that the owner's own words take the keys of the set's labels and marks, which an outsider's
-// item does not, in place of review's choices other than drop.
+// item does not, in place of review's choices other than drop. Under a set that declares no capture
+// label, the owner's words take review's choices.
 func (b *Board) Actions() []gotermboard.Action {
 	actions := b.sortActions()
 	for _, c := range route.Choices {
@@ -27,7 +28,7 @@ func (b *Board) Actions() []gotermboard.Action {
 		if !ok {
 			continue
 		}
-		run, applies := b.onItem(b.chooseBy(c)), b.outsiders
+		run, applies := b.onItem(b.chooseBy(c)), b.choicesBind
 		switch c.Name {
 		case route.ChoiceArchive:
 			run = b.onItem(b.archive)

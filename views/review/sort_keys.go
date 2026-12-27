@@ -17,38 +17,41 @@ import (
 // set in force sorts the item under the cursor on the label's declared key in uppercase, and each
 // mark toggles on its own key, for the next sort to send. Neither binds on an outsider's item, where
 // review's choices bind instead, so F is the fleet label on the owner's words and suggestion on an
-// outsider's item.
+// outsider's item. Under a set that declares no capture label, review's choices bind on the owner's
+// words too, so every item keeps a key that places it.
 
 // SortKey is the key that review binds for a capture label's or mark's declared key: the key in
 // uppercase, so it never takes a lowercase key that gotermboard binds on every board.
 func SortKey(declared string) string { return strings.ToUpper(declared) }
 
-// owners says whether the item under the cursor is the owner's own words.
-func (b *Board) owners(m *gotermboard.Model) bool {
-	it, listed := b.queue.Value().item(m.Cursor())
-	return listed && it.Zone == store.Owner
+// sorts says whether the item under the cursor sorts by label: the owner's own words, under a set
+// that declares a capture label.
+func (b *Board) sorts(m *gotermboard.Model) bool {
+	h := b.queue.Value()
+	it, listed := h.item(m.Cursor())
+	return listed && it.Zone == store.Owner && len(h.labels) > 0
 }
 
-// outsiders says whether the item under the cursor is not the owner's own words, or no item is
-// under it.
-func (b *Board) outsiders(m *gotermboard.Model) bool { return !b.owners(m) }
+// choicesBind says whether review's choices bind on the item under the cursor: each item that does
+// not sort by label, and the cursor on no item.
+func (b *Board) choicesBind(m *gotermboard.Model) bool { return !b.sorts(m) }
 
 // sortActions are the keys of each capture label and mark that the queue's read names, each bound
-// where the item under the cursor is the owner's own words.
+// where the item under the cursor sorts by label.
 func (b *Board) sortActions() []gotermboard.Action {
 	h := b.queue.Value()
 	var actions []gotermboard.Action
 	for _, l := range h.labels {
 		key := SortKey(l.Key)
 		actions = append(actions, gotermboard.Action{
-			Keys: []string{key}, Footer: key + " " + l.Name, Applies: b.owners, Run: b.onItem(b.sortUnder(l)),
+			Keys: []string{key}, Footer: key + " " + l.Name, Applies: b.sorts, Run: b.onItem(b.sortUnder(l)),
 			Label: "sort the owner's words under " + l.Name + ", as your decision: placed on " + l.Destination + " and read as is, with the marks the card shows. " + l.Help,
 		})
 	}
 	for _, mark := range h.marks {
 		key := SortKey(mark.Key)
 		actions = append(actions, gotermboard.Action{
-			Keys: []string{key}, Footer: key + " " + mark.Name + " mark", Applies: b.owners, Run: b.onItem(b.toggleMark(mark.Name)),
+			Keys: []string{key}, Footer: key + " " + mark.Name + " mark", Applies: b.sorts, Run: b.onItem(b.toggleMark(mark.Name)),
 			Label: "put the " + mark.Name + " mark on the owner's words, or take it off, for the next sort to send. It writes nothing until a label's key sorts the item",
 		})
 	}

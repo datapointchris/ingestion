@@ -199,9 +199,9 @@ Docling, and the newest done parse otherwise.
   `ingestion.marks.write`, because a mark against a drop raises the trust that hides drops. A
   read decision of verdict `shelf` that no opening followed waits in review as `shelved`, and a
   learning sort that the gate did not pass as `learning-refused`.
-- **The owner's words sort by label, beside the topics stage's guess.** Review's choices place
-  only an outsider's item. On the owner's, each capture label of the set in force binds its
-  declared key in uppercase, and `route.ChooseLabel` places the item on the label's destination,
+- **The owner's words sort by label, beside the topics stage's guess.** Under a set that declares
+  a capture label, review's choices bind only on an outsider's item. On the owner's, each capture
+  label of the set in force binds its declared key in uppercase, and `route.ChooseLabel` places the item on the label's destination,
   read as is. So the `fleet` label places a part on `fleet-captures`, while `suggestion` places an
   outsider's item on the fleet side's default. Each mark's key toggles the mark, and the sort sends
   it in the side decision's `marks`. That decision keeps the label in `sorted_label`, and on a

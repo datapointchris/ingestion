@@ -402,15 +402,7 @@ func TestTheOwnersWordsSortByLabelBesideTheGuess(t *testing.T) {
 	}
 	answer.Marks = []server.CaptureMarkView{{Name: "psyche", Key: "m"}}
 	answer.GuessRecord = store.GuessRecord{Matched: 7, Sorts: 9}
-	title, pattern := "New garden watering schedule", "pattern"
-	part := server.ReviewItem{
-		Key: "memo/65dab419ce379dbc#2", Zone: store.Owner, Title: &title, Reason: route.CauseOwnersWords, QualityAnswer: json.RawMessage("null"),
-		MediaType: store.MediaTypeMemoTopic, Connectors: []string{"phone-memos"}, WaitingSinceTS: "2026-11-02T00:00:00.000Z", ChannelFields: []string{},
-		Part: &server.ReviewPart{
-			Capture: "memo/65dab419ce379dbc", N: 2, Guess: &server.ReviewPartGuess{Label: &pattern, Confidence: 0.82},
-			Mood: &server.ReviewMood{Valence: -0.1, Arousal: 0.2},
-		},
-	}
+	part := ownersPart()
 	answer.Items = append(answer.Items, part)
 	service := &fakeService{answer: answer}
 	b := readBoard(t, service)
@@ -440,5 +432,37 @@ func TestTheOwnersWordsSortByLabelBesideTheGuess(t *testing.T) {
 	runKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if len(service.placed) != 2 || service.placed[1].Choice != route.ChoiceSuggestion || service.placed[1].Label != "" {
 		t.Errorf("F on an outsider's video placed %+v, want the suggestion choice", service.placed[1:])
+	}
+}
+
+// ownersPart is a memo's second part, waiting in review as the owner's words with its guess and mood.
+func ownersPart() server.ReviewItem {
+	title, pattern := "New garden watering schedule", "pattern"
+	return server.ReviewItem{
+		Key: "memo/65dab419ce379dbc#2", Zone: store.Owner, Title: &title, Reason: route.CauseOwnersWords, QualityAnswer: json.RawMessage("null"),
+		MediaType: store.MediaTypeMemoTopic, Connectors: []string{"phone-memos"}, WaitingSinceTS: "2026-11-02T00:00:00.000Z", ChannelFields: []string{},
+		Part: &server.ReviewPart{
+			Capture: "memo/65dab419ce379dbc", N: 2, Guess: &server.ReviewPartGuess{Label: &pattern, Confidence: 0.82},
+			Mood: &server.ReviewMood{Valence: -0.1, Arousal: 0.2},
+		},
+	}
+}
+
+// Under a set that declares no capture label, as a deployment's set may, an owner's part takes
+// review's choices, so P places it at psyche.
+func TestTheOwnersWordsTakeReviewsChoicesUnderASetWithNoCaptureLabel(t *testing.T) {
+	answer := deck()
+	part := ownersPart()
+	answer.Items = append(answer.Items, part)
+	service := &fakeService{answer: answer}
+	m := gotermboard.NewModel(readBoard(t, service), gotermstyle.PaletteFor(nil))
+	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
+	if !m.MoveCursorTo(part.Key) {
+		t.Fatalf("the board draws no row for %s", part.Key)
+	}
+	runKey(m, letter(ChoiceBindings[route.ChoicePsyche].Key[0]))
+	runKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(service.placed) != 1 || service.placed[0].Choice != route.ChoicePsyche {
+		t.Errorf("P on %s under a set with no capture label placed %+v, want it placed by the psyche choice", part.Key, service.placed)
 	}
 }
