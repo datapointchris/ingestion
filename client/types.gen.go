@@ -812,10 +812,15 @@ type LeasedTask struct {
 	// Kind Kind is the fleet kind that a model stage's task dispatches, where its
 	// stage dispatches one, as the claim read the item. Every other task
 	// carries none.
-	Kind           *LeasedKind `json:"kind,omitempty"`
-	LandedTS       *string     `json:"landed_ts,omitempty"`
-	LeaseExpiresTS string      `json:"lease_expires_ts"`
-	LeaseToken     int         `json:"lease_token"`
+	Kind *LeasedKind `json:"kind,omitempty"`
+
+	// Labels Labels are a topics task's: each capture label of the set in force as
+	// the claim read it, which the split's guess picks one of. A set that
+	// declares none leaves it empty, and every other task carries none.
+	Labels         *[]CaptureLabelView `json:"labels,omitempty"`
+	LandedTS       *string             `json:"landed_ts,omitempty"`
+	LeaseExpiresTS string              `json:"lease_expires_ts"`
+	LeaseToken     int                 `json:"lease_token"`
 
 	// Lens Lens, Note and NoteDraft are a model read's task's: the lens of the
 	// item's newest read decision, the note that a person wrote on it, and

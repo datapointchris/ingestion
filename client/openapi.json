@@ -2593,6 +2593,13 @@
           "kind": {
             "$ref": "#/components/schemas/LeasedKind",
             "description": "Kind is the fleet kind that a model stage's task dispatches, where its\nstage dispatches one, as the claim read the item. Every other task\ncarries none."
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLabelView"
+            },
+            "type": "array",
+            "description": "Labels are a topics task's: each capture label of the set in force as\nthe claim read it, which the split's guess picks one of. A set that\ndeclares none leaves it empty, and every other task carries none."
           }
         },
         "additionalProperties": false,

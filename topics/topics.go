@@ -1,25 +1,31 @@
-// Package topics is the model stage that splits a memo, the owner's own
-// words, into one item per topic. It dispatches the fleet library's kind
-// ingestion.memo.split, and Kind holds this build's copy of the kind's answer
-// schema and inputs.
+// Package topics is the model stage that splits a capture of the owner's own
+// words, a memo or a typed note, into one item per topic. It dispatches the
+// fleet library's kind ingestion.memo.split, and Kind holds this build's copy
+// of the kind's answer schema and inputs. store.Item.SplitsIntoTopics names
+// each capture that splits.
 //
-// The service queues a memo's topics task in the write that ends its scan
-// done, once per memo. A connector's first fill holds every memo after the
-// first to reach the stage, as at every model stage. A worker holding a model
-// port runs the task under modelstage's dispatch-once protocol. Its prompt
-// quotes each unit of the memo's reading parse, numbered from 1, with its
-// span of the recording. The model answers each topic as a run of those
-// units, with a title and an idea. The worker keeps an answer only where its
-// topics hold every unit once, in order, and fails it otherwise, so `tasks
-// retry` asks again.
+// The service queues a capture's topics task in the write that ends its scan
+// done, once per capture. A connector's first fill holds every capture after
+// the first to reach the stage, as at every model stage. A worker holding a
+// model port runs the task under modelstage's dispatch-once protocol. Its
+// prompt quotes each unit of the capture's reading parse, numbered from 1,
+// with its span of the recording where it is a memo's. It quotes each capture
+// label that the claim read from the set in force, and the topics that the
+// owner sorted before. The model answers each topic as a run of those units,
+// with a title, an idea, a guess at its label and its mood. The worker keeps
+// an answer only where its topics hold every unit once, in order, and each
+// guess names a label it was offered. It fails any other, so `tasks retry`
+// asks again.
 //
-// When the task ends done, serve writes the memo's topics rows and lands each
-// topic through its lander as an item in the owner's zone, keyed <memo
-// key>#<n>, with the memo as its parent and a sighting from each connector
-// that sighted the memo. Each topic's parse is its run of the memo's units, and
-// a scan task follows it. The side gate then splits the memo, and places each
-// topic on its own. `items replay --stage topics` asks again for a memo that
-// never split.
+// When the task ends done, serve writes the capture's topics rows and lands
+// each topic through its lander as an item in the owner's zone, keyed
+// <capture key>#<n>, with the capture as its parent and a sighting from each
+// connector that sighted the capture. Each such sighting keeps that
+// connector's tags and context. Each topic's parse is its run of the
+// capture's units, and a scan task follows it. The side gate then splits the
+// capture, and places each topic on its own, so a labeled capture's topic
+// takes its label on the tag rung and its guess goes unread. `items replay
+// --stage topics` asks again for a capture that never split.
 package topics
 
 import (
@@ -57,13 +63,32 @@ type Answer struct {
 	Topics []AnswerTopic `json:"topics"`
 }
 
-// AnswerTopic is one topic of a memo: the run of units it holds, from 1, its
-// title and its idea.
+// AnswerTopic is one topic of a capture: the run of units it holds, from 1,
+// its title, its idea, the label it is guessed to be sorted under, and the
+// mood it was said or written in.
 type AnswerTopic struct {
 	FirstUnit int    `json:"first_unit"`
 	LastUnit  int    `json:"last_unit"`
 	Title     string `json:"title"`
 	Idea      string `json:"idea"`
+	Guess     Guess  `json:"guess"`
+	Mood      Mood   `json:"mood"`
+}
+
+// Guess is the label that the owner would sort a topic under, of the labels
+// that the prompt quoted, and how sure it is, from 0 to 1. Label is nil where
+// the prompt quoted no label.
+type Guess struct {
+	Label      *string `json:"label"`
+	Confidence float64 `json:"confidence"`
+}
+
+// Mood is how the owner felt while saying or writing a topic: its valence,
+// from -1, very negative, to 1, very positive, and its arousal, from 0, calm,
+// to 1, intense.
+type Mood struct {
+	Valence float64 `json:"valence"`
+	Arousal float64 `json:"arousal"`
 }
 
 // ReadAnswer checks raw against the answer's schema and decodes it.
@@ -103,6 +128,21 @@ func (a Answer) Covers(units int) error {
 		return fmt.Errorf("a gap: the topics end at unit %d, so units %d to %d belong to no topic", next-1, next, units)
 	case next > units+1:
 		return fmt.Errorf("the topics end at unit %d, past the parse's last unit, %d", next-1, units)
+	}
+	return nil
+}
+
+// Guesses answers why a's guesses do not each pick one of offered, and nil
+// where they do: each names an offered label by its name, or names none where
+// nothing was offered.
+func (a Answer) Guesses(offered []Label) error {
+	for i, t := range a.Topics {
+		switch label := t.Guess.Label; {
+		case label == nil && len(offered) > 0:
+			return fmt.Errorf("topic %d guesses no label, and the prompt offered %d", i+1, len(offered))
+		case label != nil && !slices.ContainsFunc(offered, func(l Label) bool { return l.Name == *label }):
+			return fmt.Errorf("topic %d guesses the label %q, which the prompt did not offer", i+1, *label)
+		}
 	}
 	return nil
 }
@@ -199,14 +239,17 @@ func AfterAnswer(lander *landing.Lander, log *slog.Logger) server.AfterStage {
 	}
 }
 
-// split writes the topics of the memo's newest done answer, over the parse
+// split writes the topics of the capture's newest done answer, over the parse
 // that the answer read, and lands each topic as an item in the owner's zone
-// with the memo as its parent. Each topic takes a sighting from each
-// connector that sighted the memo, with that sighting's tags, so the
-// connector's person_sorts and tags reach it. Its parse is its run of the
-// memo's units, numbered from 1 with their labels, and a scan task is queued
-// for it. Where the memo's recording time is known, each topic's source time
-// is when its first unit starts. It splits the parse that the answer quoted,
+// with the capture as its parent. Each topic takes a sighting from each
+// connector that sighted the capture, with that sighting's tags and context,
+// so the connector's person_sorts and tags, and the capture's label, reach
+// it. Its parse is its run of the capture's units, numbered from 1. Each unit
+// keeps its label where the capture's labels are spans, as a memo's are, and
+// a scan task is queued for it. A typed note's labels are its headings, which
+// the units' text keeps, so the topic's units carry none. Where the capture's
+// time is known, each topic's source time is when its first unit starts, or
+// the capture's time where the parse keeps no starts. It splits the parse that the answer quoted,
 // even where a newer parse has landed since, because a memo's topics are
 // written once. It writes nothing where the topics do not cover that parse.
 // The worker of the same build fails such an answer, so serve meets one only
@@ -257,12 +300,13 @@ func split(ctx context.Context, tx *store.Tx, lander *landing.Lander, r store.It
 	}
 	recorded, starts := recordedAt(r.Item), startsOf(parse.Output)
 	version := ParseVersion(*newest, parse.Output)
+	spans := extract.LabelMeaningOf(parse.Output.Producer) == extract.LabelIsSpan
 	for i, t := range answer.Topics {
 		child := rows[i].ChildKey
 		for _, s := range sightings {
 			a := landing.Arrival{
 				Connector: s.Connector, Zone: store.Owner, Key: child, MediaType: store.MediaTypeMemoTopic, Tags: s.Tags,
-				Title: t.Title, Parent: key, SourceTime: startOf(recorded, starts, t.FirstUnit),
+				Context: contextOf(s), Title: t.Title, Parent: key, SourceTime: startOf(recorded, starts, t.FirstUnit),
 			}
 			if _, err := lander.LandIn(ctx, tx, a); err != nil {
 				return fmt.Errorf("land topic %d of %s: %w", i+1, key, err)
@@ -270,7 +314,11 @@ func split(ctx context.Context, tx *store.Tx, lander *landing.Lander, r store.It
 		}
 		units := make([]store.Unit, 0, t.LastUnit-t.FirstUnit+1)
 		for _, u := range parse.Units[t.FirstUnit-1 : t.LastUnit] {
-			units = append(units, store.Unit{N: len(units) + 1, Label: u.Label, Text: u.Text})
+			unit := store.Unit{N: len(units) + 1, Label: u.Label, Text: u.Text}
+			if !spans {
+				unit.Label = nil
+			}
+			units = append(units, unit)
 		}
 		out := store.Output{ItemKey: child, Stage: store.StageParse, StageRun: store.StageRun{Producer: Producer, ProducerVersion: version, State: store.OutputDone}}
 		if err := tx.PutOutputWithUnits(ctx, out, units); err != nil {
@@ -308,10 +356,23 @@ func startsOf(parse store.Output) []int64 {
 }
 
 // startOf is when the unit numbered first starts, recorded plus its start in
-// the recording, and zero where either is unknown.
+// the recording. It is recorded where the parse keeps no start of the unit,
+// as a typed note's does not, and zero where recorded is unknown.
 func startOf(recorded *time.Time, starts []int64, first int) time.Time {
-	if recorded == nil || first < 1 || first > len(starts) {
+	switch {
+	case recorded == nil:
 		return time.Time{}
+	case first < 1 || first > len(starts):
+		return *recorded
 	}
 	return recorded.Add(time.Duration(starts[first-1]) * time.Millisecond)
+}
+
+// contextOf is the context that s, a sighting of the capture, keeps, which
+// each of its topics' sightings keeps too, and nil where s keeps none.
+func contextOf(s store.Sighting) json.RawMessage {
+	if len(s.Context) == 0 || string(s.Context) == "null" {
+		return nil
+	}
+	return s.Context
 }

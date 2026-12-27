@@ -183,7 +183,10 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 
 	stand := newStandInDispatch(t, p.provider)
 	topic := func(first, last int, title string) map[string]any {
-		return map[string]any{"first_unit": first, "last_unit": last, "title": title, "idea": "The point of " + title + "."}
+		return map[string]any{
+			"first_unit": first, "last_unit": last, "title": title, "idea": "The point of " + title + ".",
+			"guess": map[string]any{"label": nil, "confidence": 0}, "mood": map[string]any{"valence": 0, "arousal": 0.1},
+		}
 	}
 	answers := []map[string]any{
 		{"topics": []any{topic(1, 1, "a gap"), topic(3, 4, "after the gap")}},

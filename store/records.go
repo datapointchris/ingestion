@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/datapointchris/ingestion/itemkey"
 )
 
 // Each record's JSON names are its table's column names, which
@@ -164,12 +166,19 @@ var MemoMediaTypes = []string{MediaTypeAudioMP4, MediaTypeAudioMPEG, MediaTypeAu
 // person typed lands. extract's markdown-sections parses it.
 const MediaTypeMarkdown = "text/markdown"
 
-// SplitsIntoTopics says whether the item is a memo, a recording of the
-// owner's own words, which the topics stage splits into one child per topic.
-// A memo passes no quality gate, and routes nothing of its own once it is
+// SplitsIntoTopics says whether the item is a capture of the owner's own
+// words that the topics stage splits into one child per topic: a memo, a
+// recording in a container that MemoMediaTypes names, or a note that a
+// person typed, which lands as markdown under note/. Another markdown item in
+// the owner's zone, such as a file from a watched folder, does not split. A
+// capture passes no quality gate, and routes nothing of its own once it is
 // split.
 func (i Item) SplitsIntoTopics() bool {
-	return i.Zone == Owner && i.ParentKey == nil && slices.Contains(MemoMediaTypes, i.MediaType)
+	if i.Zone != Owner || i.ParentKey != nil {
+		return false
+	}
+	typedNote := i.MediaType == MediaTypeMarkdown && strings.HasPrefix(i.Key, itemkey.Note+"/")
+	return typedNote || slices.Contains(MemoMediaTypes, i.MediaType)
 }
 
 // SkipsQualityGate says whether the quality gate never reads the item. The
