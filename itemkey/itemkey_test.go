@@ -25,6 +25,8 @@ func TestEveryFormOfAnArtifactResolvesToItsOneKey(t *testing.T) {
 		{"https://example.com/post?id=7", page},
 		{"HTTPS://Example.COM:443/post?utm_campaign=x&id=7&fbclid=y#comments", page},
 		{"url/0123456789abcdef#2", "url/0123456789abcdef#2"},
+		{"note/0123456789abcdef", "note/0123456789abcdef"},
+		{"note/0123456789abcdef#1", "note/0123456789abcdef#1"},
 		{"week/claude-code-releases-2026-W48", "week/claude-code-releases-2026-W48"},
 	}
 	for _, c := range cases {
@@ -46,5 +48,10 @@ func TestEveryFormOfAnArtifactResolvesToItsOneKey(t *testing.T) {
 	other, _ := itemkey.FromMemo("ingestion-svc-phon", "ea1")
 	if one != again || one == other || itemkey.Check(one) != nil {
 		t.Errorf("memo keys %q, %q and %q: a retry must reach the first and another caller must not", one, again, other)
+	}
+	note, _ := itemkey.FromNote("ingestion-cli-desk", "a1")
+	noteAgain, _ := itemkey.FromNote("ingestion-cli-desk", "a1")
+	if note != noteAgain || itemkey.Check(note) != nil || itemkey.Check(note+"#1") != nil {
+		t.Errorf("note keys %q and %q: a retry must reach the first, and the key and its first child must check", note, noteAgain)
 	}
 }
