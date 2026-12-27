@@ -167,6 +167,7 @@ func TestCapturesHeldSendLandsARecordedTakeOnceAfterItsPushFailed(t *testing.T) 
 		t.Fatalf("status reads %s, want the take recording in two parts or more", jsonOf(st))
 	}
 	ran := time.Since(began)
+	// A person records the next take while the stop still pushes to a slow ingestion.
 	stopped := make(chan error, 1)
 	go func() {
 		_, err := runCLI(t, "captures", "stop")
@@ -269,7 +270,7 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 			unread: []string{"tmux: no server", "screen: withheld_unscanned: tesseract is not installed on this box"},
 		},
 		{
-			name: "A failed ship costs only the screenshot", stderr: "unknown flag: --file", exit: "2",
+			name: "A desk whose fleet refuses the ship's --file loses only the screenshot", stderr: "unknown flag: --file", exit: "2",
 			unread: []string{"tmux: no server", "screen: not_shipped: fleet's ship exited 2: unknown flag: --file"},
 		},
 		{name: "A sent screenshot is named by its hash", answer: `{"outcome": "sent", "screen_sha256": "` + sha + `", "blob_owner": "capture/x"}`, sha: new(sha), unread: []string{"tmux: no server"}},
@@ -335,6 +336,7 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 				send.name, jsonOf(answer), err, server.CodeLinkNotRead)
 		}
 	}
+	// A person clears the Reddit link that the window's l took and ingestion refused.
 	if answer, err := heldAnswer(t, "captures", "held", "send", "--config", p.config, refused.ID); err == nil || len(answer.Captures) != 1 ||
 		answer.Captures[0].State != deskcapture.OutcomeRefused || answer.Captures[0].Refusal == nil {
 		t.Errorf("held send naming the refused link answered %s, %v, want it pushed again and refused again", jsonOf(answer), err)
