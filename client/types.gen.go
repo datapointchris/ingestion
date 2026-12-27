@@ -1090,13 +1090,14 @@ type PushRequest struct {
 
 	// Destination Destination is where the person places a link, one that the set in
 	// force declares. Empty leaves the item to the gates. A note names none,
-	// because its label places it.
+	// because its label places each of its topics.
 	Destination *string `json:"destination,omitempty"`
 
 	// Label Label is the capture label that the person picked, as GET
 	// /api/v1/captures/labels names each. It lands as a tag on the item's
-	// sighting, so a label that the set in force declares places the item. An
-	// undeclared label lands too, and its item waits in review.
+	// sighting. A label that the set in force declares places a link. A memo
+	// or a note splits into topics first, and the label places each topic. An
+	// undeclared label lands too, and the link or each topic waits in review.
 	Label *string `json:"label,omitempty"`
 
 	// Login Login is the person that a service's push acts for, which a push that

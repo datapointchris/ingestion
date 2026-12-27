@@ -10,12 +10,12 @@
 // model port runs the task under modelstage's dispatch-once protocol. Its
 // prompt quotes each unit of the capture's reading parse, numbered from 1,
 // with its span of the recording where it is a memo's. It quotes each capture
-// label that the claim read from the set in force, and the topics that the
-// owner sorted before. The model answers each topic as a run of those units,
-// with a title, an idea, a guess at its label and its mood. The worker keeps
-// an answer only where its topics hold every unit once, in order, and each
-// guess names a label it was offered. It fails any other, so `tasks retry`
-// asks again.
+// label that the claim read from the set in force, and an empty list of
+// examples. The model answers each topic as a run of those units, with a
+// title, an idea, a guess at its label and its mood. The worker keeps an
+// answer only where its topics hold every unit once, in order. It fails any
+// other, so `tasks retry` asks again. A guess is kept as the model gave it,
+// because nothing places a topic by it.
 //
 // When the task ends done, serve writes the capture's topics rows and lands
 // each topic through its lander as an item in the owner's zone, keyed
@@ -23,9 +23,15 @@
 // connector that sighted the capture. Each such sighting keeps that
 // connector's tags and context. Each topic's parse is its run of the
 // capture's units, and a scan task follows it. The side gate then splits the
-// capture, and places each topic on its own, so a labeled capture's topic
-// takes its label on the tag rung and its guess goes unread. `items replay
-// --stage topics` asks again for a capture that never split.
+// capture, and places each topic on its own, so a declared label's tag places
+// each topic and its guess goes unread. `items replay --stage topics` asks
+// again for a capture that never split.
+//
+// A capture that a tag, a rule or a person placed whole never splits. Its
+// failed split may have let the side gate place it. A note may also have been
+// placed by a release whose notes did not split. So neither the scan nor a
+// replay queues its task, a claim withdraws one that `tasks retry` queued,
+// and serve writes no topic of it.
 package topics
 
 import (
@@ -132,35 +138,23 @@ func (a Answer) Covers(units int) error {
 	return nil
 }
 
-// Guesses answers why a's guesses do not each pick one of offered, and nil
-// where they do: each names an offered label by its name, or names none where
-// nothing was offered.
-func (a Answer) Guesses(offered []Label) error {
-	for i, t := range a.Topics {
-		switch label := t.Guess.Label; {
-		case label == nil && len(offered) > 0:
-			return fmt.Errorf("topic %d guesses no label, and the prompt offered %d", i+1, len(offered))
-		case label != nil && !slices.ContainsFunc(offered, func(l Label) bool { return l.Name == *label }):
-			return fmt.Errorf("topic %d guesses the label %q, which the prompt did not offer", i+1, *label)
-		}
-	}
-	return nil
-}
-
 // ParseVersion is the producer version of each topic's parse, cut from parse
 // by answer, each of which is part of it.
 func ParseVersion(answer, parse store.Output) string {
 	return answer.ProducerVersion + "/" + parse.Producer + "@" + parse.ProducerVersion
 }
 
-// QueueAfterScan queues a memo's topics task in the write that ends its scan
-// done, where the scan read the memo's reading parse and the memo never held a
-// topics task. A later scan queues none, so a replay of a model-free stage
-// starts no model call.
+// QueueAfterScan queues a capture's topics task in the write that ends its
+// scan done, where the scan read the capture's reading parse, its side is not
+// settled, and it never held a topics task. A later scan queues none, so a
+// replay of a model-free stage starts no model call.
 func QueueAfterScan(ctx context.Context, tx *store.Tx, task store.Task) error {
 	key := *task.ItemKey
 	item, _, err := tx.Item(ctx, key)
 	if err != nil || !item.SplitsIntoTopics() {
+		return err
+	}
+	if side, sided, err := tx.NewestDecision(ctx, key, store.GateSide); err != nil || (sided && !side.Provisional()) {
 		return err
 	}
 	outputs, err := tx.Outputs(ctx, key)
@@ -205,16 +199,14 @@ func Replayable(st *store.Store) server.Replayable {
 	}
 }
 
-// due says whether a replay asks the stage of an item: it is a memo whose
-// reading parse is scanned, it has not split, no topics task of it is open,
-// and it holds no done answer of the kind's version in force, as templates
-// holds it, over the parse that the stage quotes. So a memo whose topics task
-// failed, or whose scan queued none, is asked again.
+// due says whether a replay asks the stage of an item: it is a capture whose
+// reading parse is scanned, its side is not settled, no topics task of it is
+// open, and it holds no done answer of the kind's version in force, as
+// templates holds it, over the parse that the stage quotes. A split is a
+// settled side, as a placement is. So a capture whose topics task failed, or
+// whose scan queued none, is asked again while nothing has placed it.
 func due(templates store.KindTemplates, r store.ItemRecords, open bool) bool {
-	if open || !r.Item.SplitsIntoTopics() || !store.ScanCleared(r.Item, r.Outputs) {
-		return false
-	}
-	if side, sided := r.NewestDecision(store.GateSide); sided && side.Verdict == store.VerdictSplit {
+	if open || !r.Item.SplitsIntoTopics() || !store.ScanCleared(r.Item, r.Outputs) || r.SideSettled() {
 		return false
 	}
 	return !slices.ContainsFunc(r.Outputs, func(o store.Output) bool {
@@ -223,9 +215,10 @@ func due(templates store.KindTemplates, r store.ItemRecords, open bool) bool {
 	})
 }
 
-// AfterAnswer is the hook that runs in the write that ends a memo's topics
-// task done. It writes the memo's topics and lands each as an item through
-// lander, serve's own, where the memo holds none yet.
+// AfterAnswer is the hook that runs in the write that ends a capture's topics
+// task done. It writes the capture's topics and lands each as an item through
+// lander, serve's own, where the capture holds none yet and its side is not
+// settled.
 func AfterAnswer(lander *landing.Lander, log *slog.Logger) server.AfterStage {
 	return func(ctx context.Context, tx *store.Tx, task store.Task) error {
 		if task.ItemKey == nil {
@@ -235,8 +228,26 @@ func AfterAnswer(lander *landing.Lander, log *slog.Logger) server.AfterStage {
 		if err != nil || !r.Item.SplitsIntoTopics() {
 			return err
 		}
+		if r.SideSettled() {
+			log.WarnContext(ctx, "the capture was placed whole before its topics answered, so it lands no topic", "key", r.Item.Key)
+			return nil
+		}
 		return split(ctx, tx, lander, r, log)
 	}
+}
+
+// Admit runs in each claim's write before the claim leases a topics task. It
+// withdraws the task of a capture whose side is settled, so a split that
+// `tasks retry` queued over a capture placed whole spends no model call.
+func Admit(ctx context.Context, tx *store.Tx, task store.Task) (store.Admitted, error) {
+	if task.Stage != store.StageTopics || task.ItemKey == nil {
+		return store.Admitted{}, nil
+	}
+	side, sided, err := tx.NewestDecision(ctx, *task.ItemKey, store.GateSide)
+	if err != nil || !sided || side.Provisional() {
+		return store.Admitted{}, err
+	}
+	return store.Admitted{Withdraw: "withdrawn: the capture was placed whole, so it does not split"}, nil
 }
 
 // split writes the topics of the capture's newest done answer, over the parse
@@ -244,14 +255,16 @@ func AfterAnswer(lander *landing.Lander, log *slog.Logger) server.AfterStage {
 // with the capture as its parent. Each topic takes a sighting from each
 // connector that sighted the capture, with that sighting's tags and context,
 // so the connector's person_sorts and tags, and the capture's label, reach
-// it. Its parse is its run of the capture's units, numbered from 1. Each unit
-// keeps its label where the capture's labels are spans, as a memo's are, and
-// a scan task is queued for it. A typed note's labels are its headings, which
-// the units' text keeps, so the topic's units carry none. Where the capture's
-// time is known, each topic's source time is when its first unit starts, or
-// the capture's time where the parse keeps no starts. It splits the parse that the answer quoted,
-// even where a newer parse has landed since, because a memo's topics are
-// written once. It writes nothing where the topics do not cover that parse.
+// it. Its media type is the capture's Item.TopicMediaType. Its parse is its
+// run of the capture's units, numbered from 1, and a scan task is queued for
+// it. Each unit keeps its label only where the capture's labels are spans, as
+// a memo's are. A typed note's labels are its headings, which the units' text
+// keeps, so the topic's units carry none. Where the capture's time is known,
+// each topic's source time is when its first unit starts, or the capture's
+// time where the parse keeps no starts. It splits the parse that the answer
+// quoted, even where a newer parse has landed since, because a capture's
+// topics are written once. It writes nothing where the topics do not cover
+// that parse.
 // The worker of the same build fails such an answer, so serve meets one only
 // from an older worker, and logs it as an error.
 func split(ctx context.Context, tx *store.Tx, lander *landing.Lander, r store.ItemRecords, log *slog.Logger) error {
@@ -305,7 +318,7 @@ func split(ctx context.Context, tx *store.Tx, lander *landing.Lander, r store.It
 		child := rows[i].ChildKey
 		for _, s := range sightings {
 			a := landing.Arrival{
-				Connector: s.Connector, Zone: store.Owner, Key: child, MediaType: store.MediaTypeMemoTopic, Tags: s.Tags,
+				Connector: s.Connector, Zone: store.Owner, Key: child, MediaType: r.Item.TopicMediaType(), Tags: s.Tags,
 				Context: contextOf(s), Title: t.Title, Parent: key, SourceTime: startOf(recorded, starts, t.FirstUnit),
 			}
 			if _, err := lander.LandIn(ctx, tx, a); err != nil {

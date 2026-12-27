@@ -1023,16 +1023,18 @@ parses through `markdown-sections`, one unit per heading.
 - **The `topics` stage splits the capture.** It runs on each worker whose config names a
   `[model] adapter`, and dispatches the library's kind `ingestion.memo.split`. It sends each
   unit's text, with its span where the capture is a memo, and the template numbers them from 1.
-  It sends each capture label of the set in force, which the claim hands the task, and the
-  topics that the owner sorted before, an empty list until the store keeps them.
+  It sends each capture label of the set in force, which the claim hands the task, and an empty
+  `examples` list.
 - **The answer holds to `topics/answer.schema.json`.** Each topic carries its first and last
   unit, a title, an idea, a `guess` and a `mood`. The guess's `label` is a label that the prompt
   quoted, or null where the set declares none, and its `confidence` runs from 0 to 1. The mood's
   `valence` runs from -1 to 1, and its `arousal` from 0 to 1. The worker keeps an answer only
-  where its topics hold every unit once, in order, and each guess names a label that it sent. It
-  fails the task on any other answer. `ingestion tasks retry` then asks again.
+  where its topics hold every unit once, in order. It fails the task on any other answer.
+  `ingestion tasks retry` then asks again. It keeps each guess as the model gave it, because
+  nothing places a topic by its guess, and a later claim may read another label set.
 - **Each topic lands as an item of its own**, under `<capture key>#<n>`, with the capture as its
-  parent and media type `application/x-memo-topic`. Each connector that sighted the capture
+  parent. A memo's topic takes media type `application/x-memo-topic`, and a note's
+  `application/x-note-topic`. Each connector that sighted the capture
   sights it, with that sighting's tags and context. Its parse is its run of the capture's units,
   and its scan follows. Where the push named `recorded_at`, a memo's topic's source time is when
   its first unit starts, and a note's topic's is the note's.
@@ -1041,6 +1043,9 @@ parses through `markdown-sections`, one unit per heading.
   answer keeps each guess and mood.
 - **A labeled capture's topics take its label at the tag rung**, so a labeled capture still
   splits, each topic still carries a mood, and its guess goes unread.
+- **A capture placed whole never splits.** A tag, a rule or a person may have placed it after
+  its split failed, or a release whose notes did not split placed a note. Neither its scan nor a
+  replay queues its `topics` task, and a claim withdraws one that `tasks retry` queued.
 - **Each unlabeled topic waits in review as `owners-words`**, because the quality gate never
   reads the owner's words. A rule still places it first. `suggestion` reads a topic by a model
   after its note's draft.
@@ -1051,9 +1056,10 @@ parses through `markdown-sections`, one unit per heading.
   `ingestion connectors release <name>` sends the rest.
 - **A memo's topics are written once, over the parse that the answer read.** When a newer parse
   lands while the call runs, the memo still splits over the older one.
-- **`ingestion items replay --stage topics` asks again for a memo that never split**, once a
-  person confirms its estimate. It covers a memo whose topics task failed, and one whose scan
-  queued none. It skips a memo that holds a done answer over the parse that the stage quotes.
+- **`ingestion items replay --stage topics` asks again for a capture that never split**, once
+  a person confirms its estimate. It covers a capture whose topics task failed, and one whose
+  scan queued none, while nothing has placed it. It skips a capture that holds a done answer over
+  the parse that the stage quotes.
 
 ### Parsing an item, and running a stage again
 

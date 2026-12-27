@@ -518,9 +518,10 @@ func holdAimedAtReader(ctx context.Context, tx *store.Tx, key string, judgment s
 // byTopics is the side decision on item where it is a memo or a typed note,
 // as store.Item.SplitsIntoTopics names one: split once its topics are landed,
 // and true while its topics task is open, so the capture waits at the topics
-// stage and no tag or rule places it first. Its label's tag places each of its
-// topics instead. A capture with neither, such as one whose topics task
-// failed, and any other item, fall to the rungs below.
+// stage and no tag or rule places it first. A tag of a declared label places
+// each of its topics instead. A capture with neither, such as one whose topics
+// task failed, and any other item, fall to the rungs below. Once those place
+// the capture whole, it never splits, as topics.Admit holds.
 func byTopics(ctx context.Context, tx *store.Tx, item store.Item) (*store.Decision, bool, error) {
 	if !item.SplitsIntoTopics() {
 		return nil, false, nil

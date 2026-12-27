@@ -137,11 +137,10 @@ func TestACaptureLandsWithItsLabelMarksAndContext(t *testing.T) {
 // A labeled take, a memo pushed under the pattern label, splits once it parses
 // and scans, and so does a typed note under that label and a note under a
 // label that the set does not declare. The split's call quotes the take's
-// spans and no span of a note, each capture label of the set in force, and no
-// example yet. The worker refuses an answer whose guess names a label that the
-// call did not offer, and `tasks retry` asks again. Each part lands under its
-// capture, sighted with the capture's tags and context, at its first unit's
-// time or the note's. The tag rung places each part of a labeled capture on
+// spans and no span of a note, and each capture label of the set in force.
+// Each part lands under its capture, as a memo's topic or a note's, sighted
+// with the capture's tags and context, at its first unit's time or the
+// note's. The tag rung places each part of a labeled capture on
 // patterns and reads it as is, so its guess goes unread, and the kept answer
 // holds each part's guess and mood. The unlabeled note's part waits in review
 // as owners-words, and each capture reads split.
@@ -210,25 +209,20 @@ func TestALabeledTakeSplitsAndEachPartKeepsTheLabelWithItsMood(t *testing.T) {
 			"guess": map[string]any{"label": label, "confidence": confidence}, "mood": map[string]any{"valence": valence, "arousal": arousal},
 		}
 	}
-	takeAnswers := []map[string]any{
-		{"topics": []any{topic(1, 2, "Garden and deploy", "someday", 0.5, 0, 0)}},
-		{"topics": []any{topic(1, 1, "Water the tomatoes", "pattern", 0.8, 0.4, 0.3), topic(2, 2, "The deploy broke", "link", 0.3, -0.6, 0.7)}},
-	}
 	offered := []topics.Label{{Name: "link", Help: "a page for the reading list"}, {Name: "pattern", Help: "a note on the day"}}
 	stand.answer = func(prompt string) map[string]any {
 		var inputs struct {
 			Segments []topics.Segment `json:"segments"`
 			Labels   []topics.Label   `json:"labels"`
-			Examples []topics.Example `json:"examples"`
 		}
-		if err := json.Unmarshal([]byte(prompt), &inputs); err != nil || !slices.Equal(inputs.Labels, offered) || inputs.Examples == nil || len(inputs.Examples) > 0 {
-			t.Errorf("the split's inputs offer the labels or the examples otherwise:\n%s", prompt)
+		if err := json.Unmarshal([]byte(prompt), &inputs); err != nil || !slices.Equal(inputs.Labels, offered) {
+			t.Errorf("the split's inputs offer the labels otherwise:\n%s", prompt)
 		}
 		switch {
 		case slices.Equal(inputs.Segments, []topics.Segment{{Span: "00:00–00:04", Text: "water the tomatoes at dawn"}, {Span: "00:06–00:11", Text: "the deploy broke again"}}):
-			answer := takeAnswers[0]
-			takeAnswers = takeAnswers[1:]
-			return answer
+			return map[string]any{"topics": []any{
+				topic(1, 1, "Water the tomatoes", "pattern", 0.8, 0.4, 0.3), topic(2, 2, "The deploy broke", "link", 0.3, -0.6, 0.7),
+			}}
 		case slices.Equal(inputs.Segments, []topics.Segment{{Text: "# Tuesday\nA good day."}, {Text: "# Later\nA walk."}}):
 			return map[string]any{"topics": []any{topic(1, 2, "A good Tuesday", "pattern", 0.9, 0.7, 0.2)}}
 		case slices.Equal(inputs.Segments, []topics.Segment{{Text: "Buy a bike lock."}}):
@@ -237,30 +231,20 @@ func TestALabeledTakeSplitsAndEachPartKeepsTheLabelWithItsMood(t *testing.T) {
 		t.Errorf("the split's inputs quote segments of no capture pushed:\n%s", prompt)
 		return nil
 	}
-	splitter := p.modelHandler(t, stand.models(t), topics.Capability)
-	p.run(t, splitter)
-	var failed, why string
-	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT id, error FROM tasks WHERE item_key = ? AND stage = 'topics' AND state = 'failed'`, takeKey).
-		Scan(&failed, &why); err != nil || !strings.Contains(why, `"someday"`) {
-		t.Fatalf("the guess of an unoffered label left the failed task %q, %q (%v), want one naming someday", failed, why, err)
-	}
-	if _, err := runCLI(t, "tasks", "retry", failed, "--config", p.config); err != nil {
-		t.Fatal(err)
-	}
-	p.run(t, splitter)
+	p.run(t, p.modelHandler(t, stand.models(t), topics.Capability))
 
 	noteAt, _ := time.Parse(time.RFC3339, "2026-12-26T21:14:00-05:00")
 	takeAt := time.Date(2026, 12, 26, 21, 20, 0, 0, time.UTC)
 	for _, want := range []struct {
-		key, tags string
-		context   *string
-		units     []string
-		at        time.Time
+		key, mediaType, tags string
+		context              *string
+		units                []string
+		at                   time.Time
 	}{
-		{takeKey + "#1", `["pattern","psyche"]`, new(context), []string{"00:00–00:04: water the tomatoes at dawn"}, takeAt},
-		{takeKey + "#2", `["pattern","psyche"]`, new(context), []string{"00:06–00:11: the deploy broke again"}, takeAt.Add(6 * time.Second)},
-		{noteKey + "#1", `["pattern","psyche"]`, new(context), []string{": # Tuesday\nA good day.", ": # Later\nA walk."}, noteAt},
-		{undeclaredKey + "#1", `["someday"]`, nil, []string{": Buy a bike lock."}, time.Time{}},
+		{takeKey + "#1", store.MediaTypeMemoTopic, `["pattern","psyche"]`, new(context), []string{"00:00–00:04: water the tomatoes at dawn"}, takeAt},
+		{takeKey + "#2", store.MediaTypeMemoTopic, `["pattern","psyche"]`, new(context), []string{"00:06–00:11: the deploy broke again"}, takeAt.Add(6 * time.Second)},
+		{noteKey + "#1", store.MediaTypeNoteTopic, `["pattern","psyche"]`, new(context), []string{": # Tuesday\nA good day.", ": # Later\nA walk."}, noteAt},
+		{undeclaredKey + "#1", store.MediaTypeNoteTopic, `["someday"]`, nil, []string{": Buy a bike lock."}, time.Time{}},
 	} {
 		var mediaType, tags string
 		var kept, source *string
@@ -273,9 +257,9 @@ func TestALabeledTakeSplitsAndEachPartKeepsTheLabelWithItsMood(t *testing.T) {
 		if source != nil {
 			at, _ = time.Parse(time.RFC3339Nano, *source)
 		}
-		if mediaType != store.MediaTypeMemoTopic || tags != want.tags || !reflect.DeepEqual(kept, want.context) || !at.Equal(want.at) {
-			t.Errorf("part %s is %s tagged %s with context %v at %v, want a topic tagged %s with context %v at %s",
-				want.key, mediaType, tags, kept, source, want.tags, want.context, want.at)
+		if mediaType != want.mediaType || tags != want.tags || !reflect.DeepEqual(kept, want.context) || !at.Equal(want.at) {
+			t.Errorf("part %s is %s tagged %s with context %v at %v, want %s tagged %s with context %v at %s",
+				want.key, mediaType, tags, kept, source, want.mediaType, want.tags, want.context, want.at)
 		}
 		if got := units(p.readParse(t, want.key, "").Units); !slices.Equal(got, want.units) {
 			t.Errorf("part %s's parse holds %q, want %q", want.key, got, want.units)
@@ -318,5 +302,85 @@ func TestALabeledTakeSplitsAndEachPartKeepsTheLabelWithItsMood(t *testing.T) {
 	}
 	if want := []string{"Water the tomatoes pattern 0.8 +0.4 0.3", "The deploy broke link 0.3 -0.6 0.7"}; !slices.Equal(got, want) {
 		t.Errorf("the take's kept answer holds %q, want %q", got, want)
+	}
+}
+
+// A labeled note whose split failed, as every split does while the library's
+// template reads none of the split's inputs, is placed whole by its tag at the
+// next set apply. It then stays whole. A topics replay counts no capture, and
+// the claim withdraws the task that `tasks retry` queued before it spends a
+// model call.
+func TestANotePlacedWholeAfterItsSplitFailedStaysWhole(t *testing.T) {
+	dir := exampleSetWith(t, captureDestinations)
+	if err := os.WriteFile(filepath.Join(dir, connectors.ConnectorsDir, "desk-capture.yml"), []byte(deskCaptureConnector), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := newGatedPipeline(t, dir)
+	status, raw := send(t, phoneClient(t, p), http.MethodPost, p.api.URL+"/api/v1/items", "note-1",
+		[]byte(`{"connector": "desk-capture", "text": "# Tuesday\nA good day.\n\n# Later\nA walk.", "label": "pattern"}`))
+	if status != http.StatusCreated {
+		t.Fatalf("the note's push answered %d %s, want 201", status, raw)
+	}
+	key := pushedKey(t, raw)
+	parsers, err := extract.NewRegistry(extract.MarkdownSections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed, scanned := p.parse(t, parsers), p.scanFindingNothing(t); parsed != 1 || scanned != 1 {
+		t.Fatalf("%d parses and %d scans ran, want the note's", parsed, scanned)
+	}
+
+	stand := newStandInDispatch(t, p.provider)
+	calls := 0
+	stand.answer = func(string) map[string]any {
+		calls++
+		return map[string]any{"topics": []any{map[string]any{
+			"first_unit": 1, "last_unit": 1, "title": "Tuesday", "idea": "A good day.",
+			"guess": map[string]any{"label": "pattern", "confidence": 0.9}, "mood": map[string]any{"valence": 0.6, "arousal": 0.2},
+		}}}
+	}
+	splitter := p.modelHandler(t, stand.models(t), topics.Capability)
+	p.run(t, splitter)
+	var failed string
+	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT id FROM tasks WHERE item_key = ? AND stage = 'topics' AND state = 'failed'`, key).
+		Scan(&failed); err != nil {
+		t.Fatalf("the answer that leaves unit 2 out failed no topics task: %v", err)
+	}
+
+	second := strings.ReplaceAll(deskCaptureConnector, "desk-capture", "desk-capture-2")
+	if err := os.WriteFile(filepath.Join(dir, connectors.ConnectorsDir, "desk-capture-2.yml"), []byte(second), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set, err := connectors.Read(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connectors.Apply(t.Context(), p.st, set, "test-second", new("test"), "person:test", nil, route.AfterApply(quiet)); err != nil {
+		t.Fatal(err)
+	}
+	if _, side, _ := p.decisions(t, key); side.DecidedBy != route.ByTag || side.Destination == nil || *side.Destination != "patterns" {
+		t.Fatalf("after the apply the note's side is %s by %s on %v, want patterns by its tag", side.Verdict, side.DecidedBy, side.Destination)
+	}
+
+	out, err := runCLI(t, "items", "replay", "--stage", store.StageTopics, "--json", "--config", p.config)
+	var estimate server.ReplayAnswer
+	if err != nil || json.Unmarshal([]byte(out), &estimate) != nil || estimate.Items != 0 {
+		t.Errorf("a topics replay printed %q, %v, want an estimate over no capture", out, err)
+	}
+	if _, err := runCLI(t, "tasks", "retry", failed, "--config", p.config); err != nil {
+		t.Fatal(err)
+	}
+	p.run(t, splitter)
+	var state, why string
+	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT state, error FROM tasks WHERE id = ?`, failed).Scan(&state, &why); err != nil {
+		t.Fatal(err)
+	}
+	if topicRows := p.count(t, `SELECT count(*) FROM topics WHERE item_key = ?`, key); calls != 1 || state != store.TaskDone ||
+		!strings.Contains(why, "placed whole") || topicRows != 0 {
+		t.Errorf("the retried split made %d calls in all and ended %s, %q, with %d topics, want 1 call and a withdrawal naming the placement",
+			calls, state, why, topicRows)
+	}
+	if phase := p.phase(t, key); phase != store.PhaseRead {
+		t.Errorf("the note's phase is %s, want %s", phase, store.PhaseRead)
 	}
 }

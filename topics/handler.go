@@ -18,8 +18,9 @@ import (
 // modelstage's dispatch-once protocol, reading each task's parse through
 // client. The kind's library row names its model and effort. It keeps an
 // answer only where its topics cover that parse, as Answer.Covers decides,
-// and each guess names a label that the claim handed the task, as
-// Answer.Guesses decides. It fails any other answer.
+// and fails any other answer. It keeps each guess as the model gave it. A
+// later claim may read another label set than the one that the dispatch
+// offered, so no claim can check a guess against the prompt's labels.
 func NewHandler(port modelport.Port, client *worker.Client, log *slog.Logger) worker.Handler {
 	return modelstage.NewHandler(port, modelstage.Stage{
 		Name: Capability, Producer: Producer,
@@ -43,9 +44,6 @@ func NewHandler(port modelport.Port, client *worker.Client, log *slog.Logger) wo
 			}
 			if err := answer.Covers(len(parse.Units)); err != nil {
 				return nil, fmt.Errorf("the topics do not hold each unit once, in order: %w", err)
-			}
-			if err := answer.Guesses(Offer(task.Labels)); err != nil {
-				return nil, err
 			}
 			return []any{"topics", len(answer.Topics), "units", len(parse.Units)}, nil
 		},

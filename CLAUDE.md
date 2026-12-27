@@ -91,7 +91,9 @@ label and its mood. serve lands each run as a topic, an item of the owner's unde
 `<capture key>#<n>` with the capture as its parent. Each topic takes a sighting from each of the capture's connectors, with
 that sighting's tags and context, and a parse of its units, and passes the line from its scan on.
 So a labeled capture's topic takes its label at the tag rung. The capture itself reads `split`
-once its topics land, and routes nothing of its own.
+once its topics land, and routes nothing of its own. A capture that a tag, a rule or a person
+placed whole never splits, so its task is never queued, and a claim withdraws one that a retry
+queued.
 
 A PDF's structure, contents and sections run beside its scan, and only a PDF passes them. Only a
 PDF of `sections.WholeFilePages` pages or more whose outline gives it no sections passes the

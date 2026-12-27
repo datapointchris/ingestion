@@ -36,8 +36,8 @@
             "additionalProperties": false,
             "required": ["valence", "arousal"],
             "properties": {
-              "valence": {"description": "The feeling, from -1, very negative, through 0, neutral, to 1, very positive.", "type": "number", "minimum": -1, "maximum": 1},
-              "arousal": {"description": "How intense the feeling is, from 0, calm, to 1, intense.", "type": "number", "minimum": 0, "maximum": 1}
+              "valence": {"description": "The feeling, negative below 0 and positive above it.", "type": "number", "minimum": -1, "maximum": 1},
+              "arousal": {"description": "How intense the feeling is, calm at the minimum.", "type": "number", "minimum": 0, "maximum": 1}
             }
           }
         }

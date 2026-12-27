@@ -145,10 +145,22 @@ func (i Item) PlacedThroughParent() bool {
 	return i.MediaType == MediaTypeChapter && i.ParentKey != nil
 }
 
-// MediaTypeMemoTopic is one topic of a memo: a child item that holds the
-// memo's units from its first to its last, and is placed as an item of its
-// own.
-const MediaTypeMemoTopic = "application/x-memo-topic"
+// The media types of a capture's topic: a child item that holds the capture's
+// units from its first to its last, and is placed as an item of its own.
+// MediaTypeMemoTopic is a memo's topic, and MediaTypeNoteTopic a typed note's.
+const (
+	MediaTypeMemoTopic = "application/x-memo-topic"
+	MediaTypeNoteTopic = "application/x-note-topic"
+)
+
+// TopicMediaType is the media type of each topic of the capture i:
+// MediaTypeNoteTopic for a typed note, and MediaTypeMemoTopic for a memo.
+func (i Item) TopicMediaType() string {
+	if i.MediaType == MediaTypeMarkdown {
+		return MediaTypeNoteTopic
+	}
+	return MediaTypeMemoTopic
+}
 
 // The media types of a memo's recording, as the push route reads them from
 // the body's leading bytes.
@@ -172,7 +184,8 @@ const MediaTypeMarkdown = "text/markdown"
 // person typed, which lands as markdown under note/. Another markdown item in
 // the owner's zone, such as a file from a watched folder, does not split. A
 // capture passes no quality gate, and routes nothing of its own once it is
-// split.
+// split. A capture that a tag, a rule or a person placed whole, as
+// ItemRecords.SideSettled reads it, stays whole, so the topics stage leaves it.
 func (i Item) SplitsIntoTopics() bool {
 	if i.Zone != Owner || i.ParentKey != nil {
 		return false
