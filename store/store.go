@@ -53,6 +53,9 @@ type Store struct {
 	itemColumns []itemColumn
 	// inputsNamed counts the outputs that this open named their parse on.
 	inputsNamed int
+	// unbuilt is each derived index that this open created, empty, for Open
+	// to rebuild once the store converged.
+	unbuilt []derivedIndex
 	// phasesSettled says that SettlePhases settled every item's stored phase
 	// under this build's Phase, which every write keeps current after.
 	phasesSettled atomic.Bool
@@ -113,6 +116,12 @@ func Open(ctx context.Context, path string, options ...Option) (*Store, error) {
 		if s.inputsNamed, err = s.fillQuotedInputs(ctx); err != nil {
 			_ = s.Close()
 			return nil, err
+		}
+	}
+	for _, index := range s.unbuilt {
+		if err := s.Update(ctx, func(tx *Tx) error { return index.rebuild(ctx, tx) }); err != nil {
+			_ = s.Close()
+			return nil, fmt.Errorf("rebuild %s: %w", index.name, err)
 		}
 	}
 	if held < SchemaGeneration {
@@ -177,8 +186,10 @@ const SchemaGeneration = 4
 // constraints they change, unless a later generation converged the store. It
 // adds each column a table lacks, applies each file in name order, checks
 // that Tables declares every table the files create, guards each logged
-// table, and starts the stamp clock past the newest stamp in any table. Open
-// stamps the store's generation once its fills ran.
+// table, and starts the stamp clock past the newest stamp in any table. It
+// drops each derived index whose definition the files change, and names each
+// one that the files then create in unbuilt. Open rebuilds those and stamps
+// the store's generation once its fills ran.
 func (s *Store) converge(ctx context.Context) error {
 	names, err := fs.Glob(schemaFiles, "*.sql")
 	if err != nil {
@@ -231,6 +242,9 @@ func (s *Store) converge(ctx context.Context) error {
 		if err := s.rebuild(ctx, declared, table); err != nil {
 			return err
 		}
+	}
+	if s.unbuilt, err = dropChangedIndexes(ctx, declared, s.write); err != nil {
+		return err
 	}
 	for _, add := range changes.add {
 		definition := quote(add.column.name) + " " + add.column.kind
@@ -603,6 +617,20 @@ func checkDeclared(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("the schema files create table %s, which store.Tables does not declare and unlogged does not name", name)
 		}
 	}
+	virtual, err := namesOfType(ctx, db, "virtual")
+	if err != nil {
+		return err
+	}
+	for _, name := range virtual {
+		if !slices.ContainsFunc(derived, func(d derivedIndex) bool { return d.name == name }) {
+			return fmt.Errorf("the schema files create virtual table %s, which store's derived does not declare", name)
+		}
+	}
+	for _, d := range derived {
+		if !slices.Contains(virtual, d.name) {
+			return fmt.Errorf("store's derived declares %s, which no schema file creates as a virtual table", d.name)
+		}
+	}
 	for _, t := range Tables {
 		if !created[t.Name] {
 			return fmt.Errorf("store.Tables declares %s, which no schema file creates", t.Name)
@@ -626,10 +654,48 @@ func checkDeclared(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
+// dropChangedIndexes drops each derived index whose definition in live differs
+// from the one that declared holds, and answers each one that live lacks once
+// those are dropped. Each is derived whole from the logged tables, so the
+// drop loses nothing that a rebuild does not fill.
+func dropChangedIndexes(ctx context.Context, declared, live *sql.DB) ([]derivedIndex, error) {
+	var unbuilt []derivedIndex
+	for _, index := range derived {
+		var want string
+		if err := declared.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, index.name).Scan(&want); err != nil {
+			return nil, fmt.Errorf("read %s's declared definition: %w", index.name, err)
+		}
+		var have string
+		err := live.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, index.name).Scan(&have)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return nil, fmt.Errorf("read %s's definition: %w", index.name, err)
+		case have == want:
+			continue
+		default:
+			if _, err := live.ExecContext(ctx, `DROP TABLE `+quote(index.name)); err != nil {
+				return nil, fmt.Errorf("drop %s, whose definition the schema files change: %w", index.name, err)
+			}
+		}
+		unbuilt = append(unbuilt, index)
+	}
+	return unbuilt, nil
+}
+
+// tableNames is each ordinary table of db's main schema. A virtual table and
+// the shadow tables that it keeps its index in are left out, so converge never
+// plans a column change on one, and each is a derived index.
 func tableNames(ctx context.Context, db *sql.DB) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	return namesOfType(ctx, db, "table")
+}
+
+// namesOfType is each table of db's main schema of kind, as pragma_table_list
+// names it: table, virtual, shadow or view.
+func namesOfType(ctx context.Context, db *sql.DB, kind string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = ? AND name NOT LIKE 'sqlite_%' ORDER BY name`, kind)
 	if err != nil {
-		return nil, fmt.Errorf("list tables: %w", err)
+		return nil, fmt.Errorf("list each %s: %w", kind, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var names []string

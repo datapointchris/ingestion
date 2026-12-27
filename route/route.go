@@ -669,7 +669,7 @@ func decide(ctx context.Context, tx *store.Tx, key string, side store.Decision, 
 		return nil, err
 	}
 	if sorts {
-		if err := tx.SortPart(ctx, key, written.SortedLabel); err != nil {
+		if err := tx.SortPart(ctx, key); err != nil {
 			return nil, err
 		}
 	}

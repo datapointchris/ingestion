@@ -71,7 +71,10 @@ user_version`, and a build of an older generation rebuilds none of its tables, s
 release keeps a later one's columns. A stage declares each table it adds
 in `store/tables.go`, naming its key, its stamp, its text columns, and whether it appends or
 upserts. `Open` refuses a table that is neither declared there nor listed as unlogged, and the
-outbox ships every declared table. Every write runs through `Store.Update`, and each logged
+outbox ships every declared table. A virtual table, such as the FTS5 index `sorted_parts`, is
+declared in `derived` with the function that rebuilds it from the logged tables. SQLite alters no
+virtual table, so where the files change one's definition, `Open` drops it and rebuilds it whole.
+Every write runs through `Store.Update`, and each logged
 table's triggers refuse a row stamped other than by that write.
 
 `deploy/` holds the Kubernetes manifests, and `release/` the scripts that the release job runs to
