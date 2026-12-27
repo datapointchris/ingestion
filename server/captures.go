@@ -1,6 +1,10 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/datapointchris/ingestion/connectors"
+)
 
 // CaptureLabelsAnswer is what GET /api/v1/captures/labels answers:
 // schemas/capture-labels.schema.json. A capture client builds its menu from
@@ -53,19 +57,26 @@ func (h connectorHandlers) captureLabels(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	answer := CaptureLabelsAnswer{SchemaVersion: 1, Labels: []CaptureLabelView{}, Marks: []CaptureMarkView{}}
+	answer := CaptureLabelsAnswer{SchemaVersion: 1, Labels: captureLabelViews(set), Marks: []CaptureMarkView{}}
 	if commit != "" {
 		answer.Commit = &commit
-	}
-	for _, d := range set.Destinations {
-		if label := d.CaptureLabel; label != nil {
-			answer.Labels = append(answer.Labels, CaptureLabelView{
-				Name: label.Name, Key: label.Key, Help: label.Help, Destination: d.Name, Side: d.Side, List: label.List,
-			})
-		}
 	}
 	for _, m := range set.Marks {
 		answer.Marks = append(answer.Marks, CaptureMarkView{Name: m.Name, Key: m.Key, List: m.List})
 	}
 	JSON(w, http.StatusOK, answer)
+}
+
+// captureLabelViews is each destination's capture label in set, in the order
+// that destinations.yml declares them, and empty where set declares none.
+func captureLabelViews(set connectors.Set) []CaptureLabelView {
+	labels := []CaptureLabelView{}
+	for _, d := range set.Destinations {
+		if label := d.CaptureLabel; label != nil {
+			labels = append(labels, CaptureLabelView{
+				Name: label.Name, Key: label.Key, Help: label.Help, Destination: d.Name, Side: d.Side, List: label.List,
+			})
+		}
+	}
+	return labels
 }

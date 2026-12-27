@@ -517,6 +517,8 @@ func (r ItemRecords) Outcome() (string, *Decision) {
 // decision, waiting where a model stage holds it, and otherwise the furthest
 // stage whose condition is True. A person can place an
 // item whose parse or quality gate failed, which moves it on from that stage.
+// A tag, a rule or a person can place a capture whose split failed, and it
+// then never splits, so its failed split fails no phase.
 // A failed parse still fails the phase where no parse is done and the newest
 // read sends the item to a model stage that quotes its parse, because that
 // read cannot run.
@@ -544,7 +546,7 @@ func (r ItemRecords) Phase() string {
 	}
 	for stage, t := range newest {
 		if t.State == TaskFailed && slices.Contains(line, stage) && stage != StageParse && !slices.Contains(besideScan, stage) &&
-			((stage != StageQuality && stage != StageScanJudge) || !r.SideSettled()) && (stage != StageNote || r.awaitsNote()) {
+			((stage != StageQuality && stage != StageScanJudge && stage != StageTopics) || !r.SideSettled()) && (stage != StageNote || r.awaitsNote()) {
 			return PhaseFailed
 		}
 	}
@@ -651,7 +653,7 @@ func (r ItemRecords) condition(step string) (Condition, bool) {
 			return Condition{}, false
 		}
 		return r.outputCondition(step)
-	case StageScanJudge:
+	case StageScanJudge, StageTopics:
 		if c, ok := r.outputCondition(step); ok && (c.Status == ConditionTrue || !r.SideSettled()) {
 			return c, true
 		}

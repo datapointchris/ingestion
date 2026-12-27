@@ -1,3 +1,5 @@
 {
-  "segments": "list"
+  "segments": "list",
+  "labels": "list?",
+  "examples": "list?"
 }

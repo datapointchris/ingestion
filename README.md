@@ -568,16 +568,19 @@ newest task past its parse failed.
   - **A typed note is a JSON body with `text` in place of `url`**, as markdown. It lands as the
     owner's, one item under `note/<hash>` as `text/markdown`, with the text as its bytes. The hash
     names the caller and the `Idempotency-Key`, as a memo's does. `markdown-sections` parses it,
-    one unit per heading, so a note with no heading is one unit. An optional `recorded_at`, in RFC
-    3339, is the note's source time. A note names no `destination`, because its label places it.
+    one unit per heading, so a note with no heading is one unit. The `topics` stage then splits
+    it, as it splits a memo's transcript. An optional `recorded_at`, in RFC 3339, is the note's
+    source time. A note names no `destination`, because its label places each of its topics.
     Under one key, a retry answers the first landing, whatever `recorded_at` it names. Another
     text under that key answers 409.
   - **Every push may carry a `label`, `marks` and a `context`.** A JSON body names them as
     fields. A memo names `label` and each `mark` in its query, as `?label=pattern&mark=psyche`,
     and its context in the `Capture-Context` header, as base64 of the context's JSON. The label
     and each mark land as tags on the sighting, so a label that the set declares places the item
-    at the tag rung. A label that the set does not declare lands its tag too, and the item waits
-    in review. The context is a JSON object, kept whole on the sighting's `context` column. A
+    at the tag rung. A memo or a typed note splits first, and each of its topics keeps the
+    sighting's tags and context, so the tag rung places each topic. A label that the set does not
+    declare lands its tag too, and the item waits in review. The context is a JSON object, kept
+    whole on the sighting's `context` column. A
     retry that changes the label or the marks answers 409, and the context is not compared.
   - **A client makes a labeled link the person's placement by naming the label's destination**,
     as the label list gives it. The push then places the link in its landing's write, and no gate
@@ -1009,30 +1012,48 @@ automatic one in its original language or English.
   parse defers again, it queues Whisper only where Whisper has not read the video at its version.
   So a failed Whisper parse runs again, and a done one is kept.
 
-### A memo is transcribed, then split into one item per topic
+### A memo or a typed note splits into one item per topic, each with a guess and a mood
 
 `audio-whisper` is the primary extractor of each recording that a memo lands as. It runs the same
-program as `youtube-whisper` over the memo's bytes, in the slot group `heavy`.
+program as `youtube-whisper` over the memo's bytes, in the slot group `heavy`. A typed note
+parses through `markdown-sections`, one unit per heading.
 
 - **Each segment that holds speech becomes one unit**, labeled by its span of the recording, such
   as `01:05–01:12`. The parse's answer keeps the language, the length, the voiced time, the
   segment count and where each unit starts.
-- **A memo skips the quality gate.** The gate judges what an outsider wrote, so its scan queues
-  no `quality` task for an item in the `owner` zone. The scan queues the `topics` stage instead.
-- **The `topics` stage splits the memo's transcript.** It runs on each worker whose config names
-  a `[model] adapter`, and dispatches the library's kind `ingestion.memo.split`. It sends each
-  unit's span and text, and the template numbers them from 1. The answer holds to
-  `topics/answer.schema.json`: each topic's first and last unit, a title and an idea.
-  The worker keeps an answer only where its topics hold every unit once, in order. It fails the
-  task on an answer with a gap or an overlap. `ingestion tasks retry` then asks again.
-- **Each topic lands as an item of its own**, under `<memo key>#<n>`, with the memo as its
-  parent and media type `application/x-memo-topic`. Each connector that sighted the memo sights
-  it, with that sighting's tags. Its parse is its run of the memo's units, and its scan follows.
-  Where the push named `recorded_at`, a topic's source time is when its first unit starts.
-- **The memo then reads `split`**, and routes nothing of its own. Its side decision is `split`,
-  by `gate`, for `topics`. The `topics` table keeps each topic's units, title and idea.
-- **Each topic waits in review as `owners-words`**, because the quality gate never reads the
-  owner's words. A tag or a rule still places it first. `suggestion` reads a topic by a model
+- **A memo or a typed note skips the quality gate.** The gate judges what an outsider wrote, so
+  its scan queues no `quality` task for an item in the `owner` zone. The scan queues the `topics`
+  stage instead. Only a memo, and a note under `note/` with no parent, splits.
+  `store.Item.SplitsIntoTopics` names both, so another markdown item in the owner's zone does
+  not split.
+- **The `topics` stage splits the capture.** It runs on each worker whose config names a
+  `[model] adapter`, and dispatches the library's kind `ingestion.memo.split`. It sends each
+  unit's text, with its span where the capture is a memo, and the template numbers them from 1.
+  It sends each capture label of the set in force, which the claim hands the task, and an empty
+  `examples` list.
+- **The answer holds to `topics/answer.schema.json`.** Each topic carries its first and last
+  unit, a title, an idea, a `guess` and a `mood`. The guess's `label` is a label that the prompt
+  quoted, or null where the set declares none, and its `confidence` runs from 0 to 1. The mood's
+  `valence` runs from -1 to 1, and its `arousal` from 0 to 1. The worker keeps an answer only
+  where its topics hold every unit once, in order. It fails the task on any other answer.
+  `ingestion tasks retry` then asks again. It keeps each guess as the model gave it, because
+  nothing places a topic by its guess, and a later claim may read another label set.
+- **Each topic lands as an item of its own**, under `<capture key>#<n>`, with the capture as its
+  parent. A memo's topic takes media type `application/x-memo-topic`, and a note's
+  `application/x-note-topic`. Each connector that sighted the capture
+  sights it, with that sighting's tags and context. Its parse is its run of the capture's units,
+  and its scan follows. Where the push named `recorded_at`, a memo's topic's source time is when
+  its first unit starts, and a note's topic's is the note's.
+- **The capture then reads `split`**, and routes nothing of its own. Its side decision is `split`,
+  by `gate`, for `topics`. The `topics` table keeps each topic's units, title and idea, and the
+  answer keeps each guess and mood.
+- **A labeled capture's topics take its label at the tag rung**, so a labeled capture still
+  splits, each topic still carries a mood, and its guess goes unread.
+- **A capture placed whole never splits.** A tag, a rule or a person may have placed it after
+  its split failed, or a release whose notes did not split placed a note. Neither its scan nor a
+  replay queues its `topics` task, and a claim withdraws one that `tasks retry` queued.
+- **Each unlabeled topic waits in review as `owners-words`**, because the quality gate never
+  reads the owner's words. A rule still places it first. `suggestion` reads a topic by a model
   after its note's draft.
   `learning` and `watch` refuse a topic, because neither deliverer takes one.
 - **A pushed memo waits for no release, because a push connector's first fill starts
@@ -1041,9 +1062,10 @@ program as `youtube-whisper` over the memo's bytes, in the slot group `heavy`.
   `ingestion connectors release <name>` sends the rest.
 - **A memo's topics are written once, over the parse that the answer read.** When a newer parse
   lands while the call runs, the memo still splits over the older one.
-- **`ingestion items replay --stage topics` asks again for a memo that never split**, once a
-  person confirms its estimate. It covers a memo whose topics task failed, and one whose scan
-  queued none. It skips a memo that holds a done answer over the parse that the stage quotes.
+- **`ingestion items replay --stage topics` asks again for a capture that never split**, once
+  a person confirms its estimate. It covers a capture whose topics task failed, and one whose
+  scan queued none, while nothing has placed it. It skips a capture that holds a done answer over
+  the parse that the stage quotes.
 
 ### Parsing an item, and running a stage again
 

@@ -142,6 +142,17 @@ func afterStage(log *slog.Logger) func(*landing.Lander) server.AfterStage {
 	}
 }
 
+// admitTask runs in each claim's write before the claim leases a task. It
+// withdraws a topics task over a capture placed whole, through topics.Admit,
+// and holds back a reader that waits on the scan judge, through
+// scanjudge.AdmitReader.
+func admitTask(ctx context.Context, tx *store.Tx, task store.Task) (store.Admitted, error) {
+	if admitted, err := topics.Admit(ctx, tx, task); err != nil || admitted != (store.Admitted{}) {
+		return admitted, err
+	}
+	return scanjudge.AdmitReader(ctx, tx, task)
+}
+
 // afterStageUnder runs in the write that ends an item's task done. It runs
 // what follows the stage that ended, keyed by that stage, such as the stages
 // it queues, the topics that lander lands, or the read gate's decision on a
@@ -295,7 +306,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	}
 	handler := server.Handler(server.Config{
 		Store: st, Gate: gate, Issuer: cfg.Issuer, PublicURL: cfg.Serve.PublicURL, Version: version, Log: log,
-	}, server.TaskRoutes(st, lander, log, afterStageUnder(lander, log, noteFloor), scanjudge.AdmitReader), server.BlobRoutes(lander, log), server.ItemRoutes(st, log),
+	}, server.TaskRoutes(st, lander, log, afterStageUnder(lander, log, noteFloor), admitTask), server.BlobRoutes(lander, log), server.ItemRoutes(st, log),
 		server.ConnectorRoutes(server.ConnectorConfig{
 			Store: st, Lander: lander, Scheduler: scheduler, Roots: roots, AfterApply: route.AfterApply(log), Links: extractors, Log: log,
 		}),

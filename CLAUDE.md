@@ -83,12 +83,17 @@ pin and publish them. The `Dockerfile` builds the one image that `serve` and `wo
 land → parse → structure → contents → sections → scan → scan judge → topics → quality gate → side → read → note → model read → deliver
 ```
 
-Only a memo passes the topics stage, and a memo passes no quality gate. `audio-whisper` parses
-its recording, one unit per segment of speech, in the heavy slot group. Its scan then queues
-`topics`. That stage's answer splits the transcript into runs of units. serve lands each run as a
-topic, an item of the owner's under `<memo key>#<n>` with the memo as its parent. Each topic takes
-a sighting from each of the memo's connectors and a parse of its units, and passes the line from
-its scan on. The memo itself reads `split` once its topics land, and routes nothing of its own.
+Only a memo or a typed note passes the topics stage, and neither passes a quality gate.
+`audio-whisper` parses a memo's recording, one unit per segment of speech, in the heavy slot
+group. `markdown-sections` parses a note, one unit per heading. Each capture's scan then queues
+`topics`. That stage's answer splits the capture into runs of units, each with a guess at its
+label and its mood. serve lands each run as a topic, an item of the owner's under
+`<capture key>#<n>` with the capture as its parent. Each topic takes a sighting from each of the capture's connectors, with
+that sighting's tags and context, and a parse of its units, and passes the line from its scan on.
+So a labeled capture's topic takes its label at the tag rung. The capture itself reads `split`
+once its topics land, and routes nothing of its own. A capture that a tag, a rule or a person
+placed whole never splits, so its task is never queued, and a claim withdraws one that a retry
+queued.
 
 A PDF's structure, contents and sections run beside its scan, and only a PDF passes them. Only a
 PDF of `sections.WholeFilePages` pages or more whose outline gives it no sections passes the
