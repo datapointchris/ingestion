@@ -333,9 +333,9 @@ func runTask(ctx context.Context, client *Client, cfg Config, h Handler, task Ta
 		defer stop()
 		ctx, runCtx = stopCtx, stopCtx
 	} else if cfg.HandsBackFailures && result.Outcome == server.OutcomeFailed {
-		// The cluster's worker runs the task once its claim_after passes. The
-		// failed run's records stay out, so its outputs never read as the
-		// item's.
+		// Another client's worker runs the task, after its own claim_after where
+		// it names one. The failed run's records stay out, so its outputs never
+		// read as the item's.
 		log.Warn("the task's run failed, so this worker hands it back for another client's worker", "error", deref(result.Error))
 		result = Result{Outcome: server.OutcomeDeclined, Error: result.Error, Page: result.Page}
 	}

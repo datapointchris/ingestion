@@ -17,7 +17,7 @@
 -- stderr can quote the item. declined_by is a JSON array of each caller,
 -- the client and person that a token names, whose worker handed the task back
 -- after its run failed, and no claim by one of them leases the task again. A
--- retry of a failed task empties it.
+-- person's retry of the task empties it.
 
 CREATE TABLE IF NOT EXISTS tasks (
     id               TEXT PRIMARY KEY,

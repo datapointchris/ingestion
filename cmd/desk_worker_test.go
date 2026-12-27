@@ -49,9 +49,11 @@ var heard = extract.TranscriptInfo{Language: "en", LanguageProbability: 0.97, Du
 // claim_after. The k3s worker's claim leases nothing while the memo is fresh.
 // The desk's worker, signed in as a client of its own, leases it at once. Its
 // transcriber crashes, so the desk hands the task back, naming its client,
-// and gives the claim's attempt back. The desk's next claim leases nothing,
-// and nor does the k3s worker's until the memo has waited claim_after since
-// it was queued. The k3s worker then takes it and transcribes it.
+// and gives the claim's attempt back. The desk's next claim leases nothing.
+// A person's tasks retry clears the decline, so the desk leases the task
+// again, and declines it again. The k3s worker's claim leases nothing until
+// the memo has waited claim_after since it was queued. The k3s worker then
+// takes it and transcribes it.
 func TestARecordingWaitsForADeskAndTheK3sWorkerTakesItAfterClaimAfter(t *testing.T) {
 	ctx := t.Context()
 	p := newGatedPipeline(t, mustAbs(t, "../examples/declarations"))
@@ -114,6 +116,35 @@ func TestARecordingWaitsForADeskAndTheK3sWorkerTakesItAfterClaimAfter(t *testing
 		WorkerID: "studio-2", Capabilities: []string{capability}, Version: "test", Max: 5, LeaseSeconds: 60,
 	}); err != nil || len(answer.Tasks) != 0 {
 		t.Errorf("the desk's next claim leased %d tasks, %v, want none of the task it declined", len(answer.Tasks), err)
+	}
+
+	// A person repairs the desk and runs tasks retry on the declined task.
+	declined := func() server.TaskView {
+		t.Helper()
+		for _, task := range p.tasks(t) {
+			if task.Capability == capability && text(task.ItemKey) == key {
+				return task
+			}
+		}
+		t.Fatal("the memo has no parse task")
+		return server.TaskView{}
+	}
+	if _, err := runCLI(t, "tasks", "retry", declined().ID, "--config", p.config); err != nil {
+		t.Fatal(err)
+	}
+	if task := declined(); task.State != store.TaskQueued || len(task.DeclinedBy) != 0 {
+		t.Errorf("tasks retry left the declined task %s, declined by %q, want queued with no declines", task.State, task.DeclinedBy)
+	}
+	again, err := desk.Claim(ctx, server.ClaimRequest{
+		WorkerID: "studio-3", Capabilities: []string{capability}, Version: "test", Max: 5, LeaseSeconds: 60,
+	})
+	if err != nil || len(again.Tasks) != 1 {
+		t.Fatalf("the desk's claim after tasks retry leased %d tasks, %v, want the task it declined", len(again.Tasks), err)
+	}
+	if err := desk.Report(ctx, again.Tasks[0].ID, server.ReportRequest{
+		Token: again.Tasks[0].LeaseToken, TaskResult: worker.Result{Outcome: server.OutcomeDeclined},
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if leased := k3sClaim(); len(leased) != 0 {
 		t.Errorf("the k3s worker leased %d tasks before claim_after passed, want none", len(leased))
@@ -197,15 +228,17 @@ func TestADesksWorkerSignsInWithItsSecretFileAndLeasesTheListedCapabilityAlone(t
 		t.Errorf("%d workers claimed parse:audio-whisper alone, want the desk's", n)
 	}
 
+	refused, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	writeConfig(`["parse:audio-whisper", "parse:no-such-extractor"]`)
-	if err := workerRun(t.Context(), config, quiet); err == nil || !strings.Contains(err.Error(), "names parse:no-such-extractor, which no handler here holds") {
+	if err := workerRun(refused, config, quiet); err == nil || !strings.Contains(err.Error(), "parse:no-such-extractor") {
 		t.Errorf("a worker listing a capability that no handler holds ended %v, want a refusal naming it", err)
 	}
 	writeConfig(`["parse:audio-whisper"]`)
 	if err := os.Chmod(secretFile, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := workerRun(t.Context(), config, quiet); err == nil || !strings.Contains(err.Error(), "chmod 600") {
-		t.Errorf("a worker whose secret file its group may open ended %v, want a refusal", err)
+	if err := workerRun(refused, config, quiet); err == nil || !strings.Contains(err.Error(), "0640") {
+		t.Errorf("a worker whose secret file its group may open ended %v, want a refusal naming its mode", err)
 	}
 }

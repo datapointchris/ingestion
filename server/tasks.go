@@ -53,8 +53,8 @@ const MaxListed = 1000
 // one group at most, and MaxByCapability names no grouped one.
 // ClaimAfter holds the claim back from each task of a capability it names
 // until the task has waited that many seconds since it was queued, so a
-// desk's worker claims it first. The claim leases no task that a worker of
-// the caller's declined.
+// worker that sends none, such as a desk's, claims it first. The claim leases
+// no task that a worker of the caller's declined.
 type ClaimRequest struct {
 	WorkerID        string               `json:"worker_id"`
 	Capabilities    []string             `json:"capabilities"`
@@ -970,8 +970,9 @@ func (h taskHandlers) endPoll(ctx context.Context, tx *store.Tx, connector strin
 	return connectors.PollLanded{}, nil
 }
 
-// retry queues a failed task again for a person. A model stage's task whose
-// run failed then dispatches again, and one whose run waits follows it.
+// retry queues a failed task again for a person, and clears a queued task's
+// declines. A model stage's task whose run failed then dispatches again, and
+// one whose run waits follows it.
 func (h taskHandlers) retry(w http.ResponseWriter, r *http.Request) {
 	task, err := h.store.RetryTask(r.Context(), r.PathValue("id"))
 	switch {

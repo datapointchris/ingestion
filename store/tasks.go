@@ -866,10 +866,11 @@ func (t *Tx) KeepRun(ctx context.Context, task Task, o Output, units []Unit) err
 // RetryTask queues the failed task id again, with its attempts, its backoff
 // and its declines cleared, and held where a held connector holds it, and
 // answers it. It keeps the task's created_ts, which a claim's After reads. A
-// task that is queued or leased is answered as it is, so a retry sent twice
-// queues it once. It answers ErrNoTask where there
-// is no such task, ErrTaskDone where it ended done, and ErrTaskSuperseded
-// where it drafts a proposal that a later one replaced.
+// queued task keeps its place and has its declines cleared, so every client's
+// worker may lease it again. A leased task is answered as it is, so a retry
+// sent twice queues it once. It answers ErrNoTask where there is no such
+// task, ErrTaskDone where it ended done, and ErrTaskSuperseded where it drafts
+// a proposal that a later one replaced.
 func (s *Store) RetryTask(ctx context.Context, id string) (Task, error) {
 	var task Task
 	err := s.Update(ctx, func(tx *Tx) error {
@@ -889,7 +890,15 @@ func (tx *Tx) RetryTask(ctx context.Context, id string) (Task, error) {
 	switch task.State {
 	case TaskDone:
 		return Task{}, fmt.Errorf("task %s: %w", id, ErrTaskDone)
-	case TaskQueued, TaskLeased:
+	case TaskQueued:
+		if len(task.DeclinedBy) == 0 {
+			return task, nil
+		}
+		if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET declined_by = '[]', updated_ts = ? WHERE id = ?`, tx.stamp(), id); err != nil {
+			return Task{}, fmt.Errorf("clear task %s's declines: %w", id, err)
+		}
+		return tx.task(ctx, id)
+	case TaskLeased:
 		return task, nil
 	}
 	if task.ProposalID != nil {

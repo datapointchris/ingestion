@@ -370,15 +370,15 @@ var workerRunCmd = &cobra.Command{
 		"                      each that a handler here holds. A worker that lists them\n" +
 		"                      hands each task whose run failed back, so another\n" +
 		"                      client's worker runs it, and no claim by its own client\n" +
-		"                      leases that task again. It refuses a name that no\n" +
-		"                      handler here holds\n" +
+		"                      leases that task again, until a person runs tasks retry\n" +
+		"                      on it. It refuses a name that no handler here holds\n" +
 		"  client_secret_file  a file that holds the client's secret, read where\n" +
 		"                      INGESTION_CLIENT_SECRET is unset. It refuses a file\n" +
 		"                      that its group or others may open\n" +
 		"\n" +
 		"Its [worker.claim_after] table holds each claim back from a task of each\n" +
 		"capability it names until the task has waited that long since it was\n" +
-		"queued, so a desk's worker, which transcribes sooner, claims it first. A\n" +
+		"queued, so a worker that names no wait, such as a desk's, claims it first. A\n" +
 		"task that a desk declined, or whose desk lease lapsed, still counts from\n" +
 		"when it was queued:\n" +
 		"\n" +
