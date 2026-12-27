@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/datapointchris/ingestion/schemas/tui-review.schema.json",
   "title": "The review tab's snapshot",
-  "description": "What `ingestion tui --view review --json` prints: each item that waits on a person, ordered by the board's default grouping and, within each group, by the sort in force, the key that picks each of review's choices, the digit that the note's menu places by each placing choice with, and how each read stands. A change to its shape bumps schema_version.",
+  "description": "What `ingestion tui --view review --json` prints: each item that waits on a person, ordered by the board's default grouping and, within each group, by the sort in force, the key that picks each of review's choices, the digit that the note's menu places by each placing choice with, the key that sorts the owner's own words under each capture label and the key that toggles each mark, how often a part's guess matched its sort, and how each read stands. A change to its shape bumps schema_version.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "taken_at", "grouping", "sort", "choices", "watch_default_playlist", "note_choices", "items", "sources"],
+  "required": ["schema_version", "taken_at", "grouping", "sort", "choices", "watch_default_playlist", "note_choices", "label_choices", "mark_keys", "guess_record", "items", "sources"],
   "properties": {
-    "schema_version": {"const": 4},
+    "schema_version": {"const": 5},
     "taken_at": {"description": "When the snapshot was taken, in UTC.", "type": "string", "format": "date-time"},
     "grouping": {"description": "The board's default grouping, which orders the items. A display the person left grouped otherwise does not change it.", "$ref": "ingestion-record.schema.json#/$defs/presented/properties/grouping"},
     "sort": {"description": "The sort in force, which orders the items within each group. An item with no value for the sort follows every item with one.", "$ref": "ingestion-record.schema.json#/$defs/presented/properties/sort"},
@@ -48,16 +48,49 @@
         ]
       }
     },
+    "label_choices": {
+      "description": "The key that sorts an item of the owner's own words under each capture label of the set in force, the label's declared key in uppercase, with the label and its destination as review-list.schema.json's labels. Each binds only where the item under the cursor is the owner's words, so F is the fleet label there and suggestion on an outsider's item. Empty where the queue names no label.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "name", "help", "destination"],
+        "properties": {
+          "key": {"description": "The key that the review tab binds: the label's declared key in uppercase.", "type": "string", "pattern": "^[A-Z]$"},
+          "name": {"$ref": "capture-labels.schema.json#/properties/labels/items/properties/name"},
+          "help": {"$ref": "capture-labels.schema.json#/properties/labels/items/properties/help"},
+          "destination": {"$ref": "capture-labels.schema.json#/properties/labels/items/properties/destination"},
+          "side": {"$ref": "capture-labels.schema.json#/properties/labels/items/properties/side"},
+          "list": {"$ref": "capture-labels.schema.json#/properties/labels/items/properties/list"}
+        }
+      }
+    },
+    "mark_keys": {
+      "description": "The key that toggles each capture mark of the set in force on an item of the owner's own words, the mark's declared key in uppercase. A toggle writes nothing: the next sort by label sends the marks that the card shows. Empty where the queue names no mark.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "name"],
+        "properties": {
+          "key": {"description": "The key that the review tab binds: the mark's declared key in uppercase.", "type": "string", "pattern": "^[A-Z]$"},
+          "name": {"$ref": "capture-labels.schema.json#/properties/marks/items/properties/name"},
+          "list": {"$ref": "capture-labels.schema.json#/properties/marks/items/properties/list"}
+        }
+      }
+    },
+    "guess_record": {"$ref": "review-list.schema.json#/properties/guess_record"},
     "items": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["group", "source", "rank", "item"],
+        "required": ["group", "source", "rank", "marks", "item"],
         "properties": {
           "group": {"description": "The key of the group the item draws under, such as channel/r/golang.", "type": "string"},
           "source": {"description": "What the row's first column names: the channel that published the item, such as a video's channel or r/<subreddit>, or else its connectors.", "type": "string"},
           "rank": {"description": "The item's place under the sort in force among every item shown, from 1.", "type": "integer", "minimum": 1},
+          "marks": {"description": "The marks that the item's card shows, which its next sort by label sends: those that a toggle left, else those that the item carries.", "type": "array", "items": {"type": "string"}},
           "item": {"$ref": "review-list.schema.json#/properties/items/items"}
         }
       }

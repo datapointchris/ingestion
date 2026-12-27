@@ -194,6 +194,12 @@ func (i Item) SplitsIntoTopics() bool {
 	return typedNote || slices.Contains(MemoMediaTypes, i.MediaType)
 }
 
+// IsTopic says whether the item is one topic of a capture of the owner's own
+// words, a part that the topics stage split off and landed under its capture.
+func (i Item) IsTopic() bool {
+	return i.Zone == Owner && i.ParentKey != nil && (i.MediaType == MediaTypeMemoTopic || i.MediaType == MediaTypeNoteTopic)
+}
+
 // SkipsQualityGate says whether the quality gate never reads the item. The
 // gate judges what an outsider wrote, so an item in the owner's zone, such as
 // a memo or one of its topics, skips it, and its side waits on a person.
@@ -459,6 +465,16 @@ type Decision struct {
 	// and nil on a decision that names none. An empty list clears every mark
 	// that the item's sightings carry.
 	Marks []string `json:"marks"`
+	// SortedLabel is the capture label that a person's side decision sorted
+	// the owner's own words under: the label that a sort by label named, or on
+	// a capture's part, the label of the destination that it places the part
+	// on. It is nil for a drop, a destination with no label, and every other
+	// decision. GuessedLabel is the label that the topics stage guessed for a
+	// part, on a person's side decision on it, and nil where the guess named
+	// none and on every other decision. A sort is a decision whose
+	// GuessedLabel is set, and its guess matched where the two are equal.
+	SortedLabel  *string `json:"sorted_label"`
+	GuessedLabel *string `json:"guessed_label"`
 	// Presented is the card as the person saw it when they decided, and
 	// DecidedAfterMS how long after it was drawn they decided. Both are nil
 	// on a decision that no card preceded, such as a rule's or a command's.

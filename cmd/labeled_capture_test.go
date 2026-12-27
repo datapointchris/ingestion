@@ -486,3 +486,160 @@ func TestANotePlacedWholeAfterItsSplitFailedStaysWhole(t *testing.T) {
 		t.Errorf("the note's phase is %s, want %s", phase, store.PhaseRead)
 	}
 }
+
+// sortDestinations label fleet captures, patterns and links, keep the fleet
+// side's default, which a suggestion takes, with no label, and declare the
+// psyche mark.
+const sortDestinations = "destinations:\n" +
+	"  - name: life-articles\n    side: personal\n    default_for_side: true\n" +
+	"    capture_label: {name: link, key: l, help: a page for the reading list, list: articles}\n" +
+	"  - name: fleet-inbox\n    side: fleet\n    default_for_side: true\n" +
+	"  - name: fleet-captures\n    side: fleet\n" +
+	"    capture_label: {name: fleet, key: f, help: a bug or an idea for the fleet}\n" +
+	"  - name: patterns\n    side: personal\n" +
+	"    capture_label: {name: pattern, key: t, help: a note on the day, list: patterns}\n" +
+	"marks:\n  - name: psyche\n    key: m\n    list: psyche\n"
+
+// An unlabeled typed note splits into one part, which waits in review as
+// owners-words beside the split's guess and mood, the set's labels and marks,
+// and no sort counted. The person sorts it under pattern with the psyche mark,
+// read as is, and the sort keeps the guess beside the label. A sort that
+// clears the mark writes again, and one that names no marks repeats. The
+// review list then counts one matched guess of one sort. A second unlabeled
+// note splits, and its prompt quotes the first one's part under its label.
+func TestAnUnlabeledCaptureWaitsInReviewWithItsGuessAndTheSortTeachesTheNextGuess(t *testing.T) {
+	dir := exampleSetWith(t, sortDestinations)
+	if err := os.WriteFile(filepath.Join(dir, connectors.ConnectorsDir, "desk-capture.yml"), []byte(deskCaptureConnector), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := newGatedPipeline(t, dir)
+	phone := phoneClient(t, p)
+	push := func(key, text string) string {
+		body, err := json.Marshal(map[string]any{"connector": "desk-capture", "text": text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, raw := send(t, phone, http.MethodPost, p.api.URL+"/api/v1/items", key, body)
+		if status != http.StatusCreated {
+			t.Fatalf("the note's push answered %d %s, want 201", status, raw)
+		}
+		return pushedKey(t, raw)
+	}
+	parsers, err := extract.NewRegistry(extract.MarkdownSections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stand := newStandInDispatch(t, p.provider)
+	var quoted [][]topics.Example
+	stand.answer = func(prompt string) map[string]any {
+		var inputs struct {
+			Examples []topics.Example `json:"examples"`
+		}
+		if err := json.Unmarshal([]byte(prompt), &inputs); err != nil {
+			t.Errorf("the split's inputs do not decode: %v\n%s", err, prompt)
+		}
+		quoted = append(quoted, inputs.Examples)
+		return map[string]any{"topics": []any{map[string]any{
+			"first_unit": 1, "last_unit": 1, "title": "New garden watering schedule", "idea": "The tomatoes need water before noon.",
+			"guess": map[string]any{"label": "pattern", "confidence": 0.82}, "mood": map[string]any{"valence": -0.1, "arousal": 0.2},
+		}}}
+	}
+	split := func(key, text string) string {
+		capture := push(key, text)
+		if parsed, scanned := p.parse(t, parsers), p.scanFindingNothing(t); parsed != 1 || scanned != 1 {
+			t.Fatalf("%d parses and %d scans ran, want the note's", parsed, scanned)
+		}
+		p.run(t, p.modelHandler(t, stand.models(t), topics.Capability))
+		if scanned := p.scanFindingNothing(t); scanned != 1 {
+			t.Fatalf("%d scans ran, want the part's", scanned)
+		}
+		return capture + "#1"
+	}
+	list := func() server.ReviewAnswer {
+		out, err := runCLI(t, "review", "list", "--json", "--config", p.config)
+		var answer server.ReviewAnswer
+		if err != nil || json.Unmarshal([]byte(out), &answer) != nil {
+			t.Fatalf("review list printed %q, %v", out, err)
+		}
+		holdsTo(t, []byte(out), "review-list.schema.json")
+		return answer
+	}
+
+	const garden = "The garden needs a new watering schedule. The tomatoes along the south fence dry out by noon."
+	part := split("note-1", garden)
+	answer := list()
+	i := slices.IndexFunc(answer.Items, func(it server.ReviewItem) bool { return it.Key == part })
+	wantPart := &server.ReviewPart{
+		Capture: strings.TrimSuffix(part, "#1"), N: 1,
+		Guess: &server.ReviewPartGuess{Label: new("pattern"), Confidence: 0.82}, Mood: &server.ReviewMood{Valence: -0.1, Arousal: 0.2},
+	}
+	if i < 0 || answer.Items[i].Reason != route.CauseOwnersWords || !reflect.DeepEqual(answer.Items[i].Part, wantPart) || len(answer.Items[i].Marks) != 0 {
+		t.Fatalf("review lists %s, want %s waiting as owners-words with its guess and mood and no mark", jsonOf(answer.Items), part)
+	}
+	if len(answer.Labels) != 3 || len(answer.Marks) != 1 || answer.GuessRecord != (store.GuessRecord{}) {
+		t.Errorf("review lists the labels %s, the marks %s and the record %+v, want link, fleet and pattern, psyche, and no sort",
+			jsonOf(answer.Labels), jsonOf(answer.Marks), answer.GuessRecord)
+	}
+
+	sort := func(marks ...string) []server.DecisionView {
+		args := []string{"review", "place", part, "--label", "pattern", "--json", "--config", p.config}
+		for _, m := range marks {
+			args = append(args, "--mark="+m)
+		}
+		out, err := runCLI(t, args...)
+		var placed server.PlacementAnswer
+		if err != nil || json.Unmarshal([]byte(out), &placed) != nil || len(placed.Decisions) != 2 {
+			t.Fatalf("review place --label printed %q, %v, want the side and read decisions", out, err)
+		}
+		holdsTo(t, []byte(out), "review-placement.schema.json")
+		return placed.Decisions
+	}
+	made := sort("psyche")
+	side, read := made[0], made[1]
+	if side.Destination == nil || *side.Destination != "patterns" || !reflect.DeepEqual(side.SortedLabel, new("pattern")) ||
+		!reflect.DeepEqual(side.GuessedLabel, new("pattern")) || !slices.Equal(side.Marks, []string{"psyche"}) ||
+		read.Verdict != connectors.ReadAsIs || read.Cause != route.CauseLabel {
+		t.Errorf("the sort decided %s, want patterns under pattern, guessed pattern, marked psyche, and read as is by label", jsonOf(made))
+	}
+	if phase := p.phase(t, part); phase != store.PhaseRead {
+		t.Errorf("the sorted part's phase is %s, want %s", phase, store.PhaseRead)
+	}
+	sort("")
+	sort()
+	if marks := decisionMarks(t, p, part); !slices.Equal(marks, []string{`["psyche"]`, `[]`}) {
+		t.Errorf("the part's side decisions name the marks %q, want psyche, then the cleared list, and no repeat", marks)
+	}
+	p.holdDecisionRecordsToSchema(t, part)
+	if record := list().GuessRecord; record != (store.GuessRecord{Matched: 1, Sorts: 1}) {
+		t.Errorf("review counts %+v, want 1 matched guess of 1 sort", record)
+	}
+
+	split("note-2", "Watering the tomatoes again: the garden schedule slipped this week.")
+	if want := [][]topics.Example{{}, {{Label: "pattern", Text: garden}}}; !reflect.DeepEqual(quoted, want) {
+		t.Errorf("the splits quoted the examples %s, want none, then the first part under pattern", jsonOf(quoted))
+	}
+}
+
+// decisionMarks is the marks column of each side decision that a person made
+// on the item under key, in order.
+func decisionMarks(t *testing.T, p *pipeline, key string) []string {
+	t.Helper()
+	rows, err := p.st.Reader().QueryContext(t.Context(),
+		`SELECT coalesce(marks, 'null') FROM decisions WHERE item_key = ? AND gate = 'side' AND decided_by LIKE 'person:%' ORDER BY sequence`, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var marks []string
+	for rows.Next() {
+		var m string
+		if err := rows.Scan(&m); err != nil {
+			t.Fatal(err)
+		}
+		marks = append(marks, m)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return marks
+}

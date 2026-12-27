@@ -292,7 +292,11 @@
         "input_version": {"description": "That extractor's version.", "type": "string"},
         "created_ts": {"$ref": "#/$defs/timestamp"},
         "title": {"description": "The topic's title, which its item takes too.", "type": "string"},
-        "idea": {"description": "The topic's idea in one sentence.", "type": "string"}
+        "idea": {"description": "The topic's idea in one sentence.", "type": "string"},
+        "guessed_label": {"description": "The capture label that the answer guessed the owner would sort the topic under, of those its prompt quoted, and null where the prompt quoted none. The guess places nothing. Null, or absent, on a topic written before the store kept it.", "type": ["string", "null"]},
+        "guess_confidence": {"description": "How sure the guess was, from 0, a blind pick, to 1, certain. Null, or absent, on a topic written before the store kept it.", "type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "valence": {"description": "The feeling that the answer read in the topic, negative below 0 and positive above it. Null, or absent, on a topic written before the store kept it.", "type": ["number", "null"], "minimum": -1, "maximum": 1},
+        "arousal": {"description": "How intense that feeling was, calm at 0. Null, or absent, on a topic written before the store kept it.", "type": ["number", "null"], "minimum": 0, "maximum": 1}
       }
     },
     "replays": {
@@ -334,7 +338,7 @@
         },
         "confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
         "cause": {
-          "description": "What decided. The quality gate writes pass, drop, unsure, or below-drop-floor where it would drop the item below its confidence floor. The side gate writes tags, tags-disagree, rule, rule-would-hide where an accepted rule's review share drew the item, guess, below-floor, person-sorts, owners-words where the item holds the owner's own words, which the quality gate never reads, no-guess, gate-error, gate-would-drop where the quality gate dropped the item and a family of it has not earned hiding it, quality-drop where every family hides it, quality-review, or topics where a memo or a typed note split into its topics, and the read gate connector, side-default, note-draft where the read answers the note stage's draft, by the model where the draft reached the note floor or a person had placed the item, or by a person who took a draft already done, or note-unclear where a tag or a rule placed the item and the draft fell below the floor. A person's placement or drop names an aspect at the side gate, such as subreddit, channel, theme or title, or unstated. A placement by one of review's choices names the choice at the read gate, as `ingestion review place --help` lists them. An archive names what the person liked at the side gate, channel, theme or this-item, or unstated, and archive at the read gate. A record written while review offered sort verbs and a shelf names a verb at both gates, shelf-open or shelf-remove at the read gate, or learning-refused where the quality gate did not pass an item a person sorted to learning. When a person's push names its destination, the side gate and the read gate each write push.",
+          "description": "What decided. The quality gate writes pass, drop, unsure, or below-drop-floor where it would drop the item below its confidence floor. The side gate writes tags, tags-disagree, rule, rule-would-hide where an accepted rule's review share drew the item, guess, below-floor, person-sorts, owners-words where the item holds the owner's own words, which the quality gate never reads, no-guess, gate-error, gate-would-drop where the quality gate dropped the item and a family of it has not earned hiding it, quality-drop where every family hides it, quality-review, or topics where a memo or a typed note split into its topics, and the read gate connector, side-default, note-draft where the read answers the note stage's draft, by the model where the draft reached the note floor or a person had placed the item, or by a person who took a draft already done, or note-unclear where a tag or a rule placed the item and the draft fell below the floor. A person's placement or drop names an aspect at the side gate, such as subreddit, channel, theme or title, or unstated. A placement by one of review's choices names the choice at the read gate, as `ingestion review place --help` lists them, and a sort of the owner's own words by a capture label names label there. An archive names what the person liked at the side gate, channel, theme or this-item, or unstated, and archive at the read gate. A record written while review offered sort verbs and a shelf names a verb at both gates, shelf-open or shelf-remove at the read gate, or learning-refused where the quality gate did not pass an item a person sorted to learning. When a person's push names its destination, the side gate and the read gate each write push.",
           "type": "string",
           "pattern": "^[a-z][a-z-]{0,63}$"
         },
@@ -354,6 +358,8 @@
           "type": ["array", "null"],
           "items": {"type": "string"}
         },
+        "sorted_label": {"description": "The capture label that a person's side decision sorted the owner's own words under: the label that a sort by label named, or on a capture's part, the label of the destination that it places the part on. Null for a drop, a destination with no label, and every other decision. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
+        "guessed_label": {"description": "The capture label that the topics stage guessed for a capture's part, on a person's side decision on the part, which makes the decision a sort. Its guess matched where it equals sorted_label. Null where the guess named no label and on every other decision. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
         "decided_ts": {"$ref": "#/$defs/timestamp"}
       }
     },

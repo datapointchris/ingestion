@@ -18,6 +18,7 @@ import (
 	"github.com/datapointchris/ingestion/localprogram"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
+	"github.com/datapointchris/ingestion/store"
 )
 
 // claude is C: it asks for a note to end the session's first message on, then opens the session on
@@ -56,7 +57,7 @@ func (b *Board) openSession(m *gotermboard.Model, it item, p parsed, note string
 		return nil
 	}
 	key := it.Key
-	cmd := localprogram.Command(b.ctx, "claude", sessionArgs(dir, briefWithNote(sessionBrief(key, card, b.queue.Value().choices), note))...)
+	cmd := localprogram.Command(b.ctx, "claude", sessionArgs(dir, briefWithNote(sessionBrief(key, card, b.queue.Value(), it.Zone == store.Owner), note))...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(os.Environ(), sessionResourceAttributes(os.Getenv(resourceAttributesVariable), key))
 	return b.outside.HandOver(m, cmd, func(m *gotermboard.Model, err error, _ []byte) tea.Cmd {
@@ -117,11 +118,25 @@ func (b *Board) leftBySession(key string) (string, error) {
 }
 
 // sessionBrief is the session's first message: the item, its card, and the commands that decide
-// it, with each choice the set in force offers.
-func sessionBrief(key, card string, choices []server.ReviewChoice) string {
+// it, with each choice the set in force offers, and each label that sorts it where it is the
+// owner's own words.
+func sessionBrief(key, card string, h held, owners bool) string {
 	var placing strings.Builder
 	fleetNote := ""
-	for _, c := range choices {
+	if owners && len(h.labels) > 0 {
+		var marks []string
+		for _, m := range h.marks {
+			marks = append(marks, m.Name)
+		}
+		fmt.Fprintf(&placing, "  - or, as the owner's own words, sort it under a label instead of a choice: ingestion review place %s --label <label> [--mark <mark>], where the label is one of\n", key)
+		for _, l := range h.labels {
+			fmt.Fprintf(&placing, "    - %s: placed on %s and read as is, %s\n", l.Name, l.Destination, l.Help)
+		}
+		if len(marks) > 0 {
+			fmt.Fprintf(&placing, "    and each mark is one of %s, and --mark= clears every mark\n", strings.Join(marks, ", "))
+		}
+	}
+	for _, c := range h.choices {
 		r, ok := route.ChoiceOf(c.Choice)
 		if !ok || !r.Places() || c.Missing != nil {
 			continue

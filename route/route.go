@@ -111,6 +111,10 @@ const (
 	// CausePush is a person's push that named its destination, at the side
 	// gate and at the read gate.
 	CausePush = "push"
+	// CauseLabel is a person's sort of the owner's own words by a capture
+	// label, at the read gate. The side decision names the label as its
+	// SortedLabel.
+	CauseLabel = "label"
 	// CauseNoteDraft is a read by a model whose note is the note stage's
 	// draft: the model's own where the draft reached the note floor or a
 	// person placed the item, and a person's where they took a draft already
@@ -650,9 +654,24 @@ func decide(ctx context.Context, tx *store.Tx, key string, side store.Decision, 
 	note *string, readAs *store.Decision,
 ) ([]store.Decision, error) {
 	side.ItemKey = key
+	item, _, err := tx.Item(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	sorts := side.ByPerson() && item.IsTopic()
+	if sorts {
+		if err := sortLabels(ctx, tx, set, &side); err != nil {
+			return nil, err
+		}
+	}
 	written, err := tx.AddDecision(ctx, side)
 	if err != nil {
 		return nil, err
+	}
+	if sorts {
+		if err := tx.SortPart(ctx, key, written.SortedLabel); err != nil {
+			return nil, err
+		}
 	}
 	if written.ByPerson() {
 		why := "withdrawn: " + written.DecidedBy + " decided the item's side before the quality gate ran"
@@ -673,10 +692,6 @@ func decide(ctx context.Context, tx *store.Tx, key string, side store.Decision, 
 		}
 		out = append(out, read)
 	}
-	item, _, err := tx.Item(ctx, key)
-	if err != nil {
-		return nil, err
-	}
 	if _, err := reconcileDelivery(ctx, tx, set, item, side, read); err != nil {
 		return nil, err
 	}
@@ -687,6 +702,26 @@ func decide(ctx context.Context, tx *store.Tx, key string, side store.Decision, 
 		return nil, err
 	}
 	return out, nil
+}
+
+// sortLabels names on side, a person's decision on a capture's part, the
+// capture label of the destination that it places the part on, where a sort
+// by label named none, and the label that the topics stage guessed for the
+// part. The sort writes the part into
+// sorted_parts under its label, which the next capture's guess reads, and
+// the review card counts how often the guess matched.
+func sortLabels(ctx context.Context, tx *store.Tx, set connectors.Set, side *store.Decision) error {
+	if side.SortedLabel == nil && side.Destination != nil {
+		if d, ok := set.Destination(*side.Destination); ok && d.CaptureLabel != nil {
+			side.SortedLabel = &d.CaptureLabel.Name
+		}
+	}
+	topic, ok, err := tx.TopicOf(ctx, side.ItemKey)
+	if err != nil || !ok {
+		return err
+	}
+	side.GuessedLabel = topic.GuessedLabel
+	return nil
 }
 
 // PassToChapters gives each chapter of the item under key the item's newest
@@ -1171,6 +1206,41 @@ type Placement struct {
 	// they gave none. Where the caller may write marks, its mark takes the
 	// place of a low-quality drop's mark and of a placement's disagreement.
 	Rating *Rating
+	// Marks is each capture mark that the item carries from this placement
+	// on, which the side decision keeps. nil keeps the marks the item
+	// carries, and an empty list clears them. Each is a mark that the set in
+	// force declares.
+	Marks []string
+}
+
+// MarkNotDeclaredError is a decision naming a capture mark that the set in
+// force does not declare.
+type MarkNotDeclaredError struct {
+	Mark     string
+	Declared []string
+}
+
+func (e *MarkNotDeclaredError) Error() string {
+	if len(e.Declared) == 0 {
+		return fmt.Sprintf("the set in force declares no mark, so %s is not one", e.Mark)
+	}
+	return fmt.Sprintf("%s is not a mark that the set in force declares, which are %s", e.Mark, strings.Join(e.Declared, ", "))
+}
+
+// declaredMarks is marks in the order that set declares them, each once, and
+// a MarkNotDeclaredError for the first that set does not declare. nil stays
+// nil, so a decision that names no marks keeps the item's.
+func declaredMarks(set connectors.Set, marks []string) ([]string, error) {
+	if marks == nil {
+		return nil, nil
+	}
+	declared := set.MarkNames()
+	for _, m := range marks {
+		if !slices.Contains(declared, m) {
+			return nil, &MarkNotDeclaredError{Mark: m, Declared: declared}
+		}
+	}
+	return slices.DeleteFunc(declared, func(m string) bool { return !slices.Contains(marks, m) }), nil
 }
 
 // NotDeclaredError is a placement naming a destination that the set in force
@@ -1241,8 +1311,9 @@ func (e *PushOnlyError) Error() string {
 // quality also writes the person's low-quality mark, which teaches the
 // quality gate as the mark does. A rating's mark replaces either word, so a
 // placement teaches the gate once. Place answers store.ErrNoItem where the
-// store holds no such item, a NotDeclaredError for a destination that the set
-// in force does not declare, a PushOnlyError for a push-only destination that
+// store holds no such item, a NotDeclaredError for a destination or a
+// MarkNotDeclaredError for a mark that the set in force does not declare, a
+// PushOnlyError for a push-only destination that
 // p does not push to, a PlaylistDestinationError for a destination that only
 // the watch choice places on, and a ChapterError for a book's chapter.
 func Place(ctx context.Context, tx *store.Tx, key string, p Placement) ([]store.Decision, error) {
@@ -1263,9 +1334,13 @@ func Place(ctx context.Context, tx *store.Tx, key string, p Placement) ([]store.
 	case p.Cause == "":
 		p.Cause = CauseUnstated
 	}
+	marks, err := declaredMarks(set, p.Marks)
+	if err != nil {
+		return nil, err
+	}
 	side := store.Decision{
 		Gate: store.GateSide, Verdict: VerdictDrop, DecidedBy: ByPerson(p.Login), Cause: p.Cause, Note: p.Note,
-		Presented: p.Presented, DecidedAfterMS: p.DecidedAfterMS,
+		Presented: p.Presented, DecidedAfterMS: p.DecidedAfterMS, Marks: marks,
 	}
 	if p.ClientID != "" {
 		side.ClientID = &p.ClientID
@@ -1349,7 +1424,7 @@ func repeated(ctx context.Context, tx *store.Tx, key string, side store.Decision
 	if newest.Verdict != side.Verdict || newest.DecidedBy != side.DecidedBy || newest.Cause != side.Cause ||
 		text(newest.Destination) != text(side.Destination) || text(newest.Note) != text(side.Note) ||
 		text(newest.ClientID) != text(side.ClientID) || text(newest.Playlist) != text(side.Playlist) ||
-		!sameMatch(newest.LikedMatch, side.LikedMatch) {
+		!sameMatch(newest.LikedMatch, side.LikedMatch) || !keepsMarks(newest.Marks, side.Marks) {
 		return nil, false, nil
 	}
 	made := []store.Decision{newest}
@@ -1379,6 +1454,17 @@ func text(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// keepsMarks says whether a decision naming marks after one that named held
+// leaves the item's marks as they are. nil names no marks, so it keeps them
+// whatever held named. A list repeats only a held list of the same marks,
+// because an empty list after nil clears the marks that the sightings carry.
+func keepsMarks(held, marks []string) bool {
+	if marks == nil {
+		return true
+	}
+	return held != nil && slices.Equal(held, marks)
 }
 
 func sameMatch(a, b *store.RuleMatch) bool {

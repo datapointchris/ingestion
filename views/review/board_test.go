@@ -391,3 +391,54 @@ func TestAPlaylistReadsTheFieldsThatYPLPrints(t *testing.T) {
 		}
 	}
 }
+
+// On the owner's words, M puts the psyche mark on the card and F sorts the part under fleet with
+// it. On an outsider's item, F stays the suggestion choice, which asks a rating and a fleet note.
+// The card and the snapshot show the part's guess, and how often the guess matched the newest sorts.
+func TestTheOwnersWordsSortByLabelBesideTheGuess(t *testing.T) {
+	answer := deck()
+	answer.Labels = []server.CaptureLabelView{
+		{Name: "fleet", Key: "f", Destination: "fleet-captures"}, {Name: "pattern", Key: "t", Destination: "patterns"},
+	}
+	answer.Marks = []server.CaptureMarkView{{Name: "psyche", Key: "m"}}
+	answer.GuessRecord = store.GuessRecord{Matched: 7, Sorts: 9}
+	title, pattern := "New garden watering schedule", "pattern"
+	part := server.ReviewItem{
+		Key: "memo/65dab419ce379dbc#2", Zone: store.Owner, Title: &title, Reason: route.CauseOwnersWords, QualityAnswer: json.RawMessage("null"),
+		MediaType: store.MediaTypeMemoTopic, Connectors: []string{"phone-memos"}, WaitingSinceTS: "2026-11-02T00:00:00.000Z", ChannelFields: []string{},
+		Part: &server.ReviewPart{
+			Capture: "memo/65dab419ce379dbc", N: 2, Guess: &server.ReviewPartGuess{Label: &pattern, Confidence: 0.82},
+			Mood: &server.ReviewMood{Valence: -0.1, Arousal: 0.2},
+		},
+	}
+	answer.Items = append(answer.Items, part)
+	service := &fakeService{answer: answer}
+	b := readBoard(t, service)
+	m := gotermboard.NewModel(b, gotermstyle.PaletteFor(nil))
+	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
+	if !m.MoveCursorTo(part.Key) {
+		t.Fatalf("the board draws no row for %s", part.Key)
+	}
+	if doc := b.document(part.Key); !strings.Contains(doc, `pattern 0\.82`) || !strings.Contains(doc, "guess matched** 7 of the last 9") {
+		t.Errorf("the part's card reads %q, want its guess and the guess's record", doc)
+	}
+	snap := b.Snapshot(time.Now())
+	if len(snap.LabelChoices) != 2 || snap.LabelChoices[0].Key != "F" || len(snap.MarkKeys) != 1 || snap.MarkKeys[0].Key != "M" || snap.GuessRecord != answer.GuessRecord {
+		t.Errorf("the snapshot binds %+v and %+v with the record %+v, want F, T and M with 7 of 9", snap.LabelChoices, snap.MarkKeys, snap.GuessRecord)
+	}
+	runKey(m, letter('M'))
+	runKey(m, letter('F'))
+	if len(service.placed) != 1 || service.placed[0].Label != "fleet" || service.placed[0].Choice != "" ||
+		service.placed[0].Marks == nil || !slices.Equal(*service.placed[0].Marks, []string{"psyche"}) {
+		t.Fatalf("M then F on %s placed %+v, want it sorted under fleet with the psyche mark", part.Key, service.placed)
+	}
+	if !m.MoveCursorTo("youtube/vida") {
+		t.Fatal("the board draws no row for youtube/vida")
+	}
+	runKey(m, letter('F'))
+	runKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	runKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(service.placed) != 2 || service.placed[1].Choice != route.ChoiceSuggestion || service.placed[1].Label != "" {
+		t.Errorf("F on an outsider's video placed %+v, want the suggestion choice", service.placed[1:])
+	}
+}

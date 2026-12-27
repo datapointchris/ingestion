@@ -87,7 +87,10 @@ Only a memo or a typed note passes the topics stage, and neither passes a qualit
 `audio-whisper` parses a memo's recording, one unit per segment of speech, in the heavy slot
 group. `markdown-sections` parses a note, one unit per heading. Each capture's scan then queues
 `topics`. That stage's answer splits the capture into runs of units, each with a guess at its
-label and its mood. serve lands each run as a topic, an item of the owner's under
+label and its mood, which its `topics` row keeps. Its prompt quotes, as examples, the parts that
+a person sorted whose text is most like the capture's, as DSPy's `KNNFewShot` picks its
+demonstrations. The claim reads them from `sorted_parts`, an FTS5 index by `bm25` over a bounded
+set of the capture's words. serve lands each run as a topic, an item of the owner's under
 `<capture key>#<n>` with the capture as its parent. Each topic takes a sighting from each of the capture's connectors, with
 that sighting's tags and context, and a parse of its units, and passes the line from its scan on.
 So a labeled capture's topic takes its label at the tag rung. The capture itself reads `split`
@@ -142,8 +145,8 @@ Docling, and the newest done parse otherwise.
   covers one scan, under one version of its kind, so a scan by new rules is judged again.
 - **The quality gate never reads the owner's own words.** It judges what an outsider wrote, so
   `store.Item.SkipsQualityGate` names each item in the owner's zone, and no scan queues its task.
-  Such an item has no guess to place it. Where no tag or rule places it, the item waits in review
-  as `owners-words`. A failed quality task stays `no-guess`, whatever the connector declares.
+  The topics stage guesses a part's label, but the guess never places the part or marks it. Where
+  no tag or rule places it, the item waits in review as `owners-words`. A failed quality task stays `no-guess`, whatever the connector declares.
 - **A rule that a person accepted is a row of `routing_rules`, and a hand-written one stays in
   the declaration set.** `AcceptRule` and `RetireRule` append a version through `PUT
   /api/v1/routing-rules/{name}` and its retire route, under `ingestion.routing-rules.write`. The
@@ -193,6 +196,16 @@ Docling, and the newest done parse otherwise.
   `ingestion.marks.write`, because a mark against a drop raises the trust that hides drops. A
   read decision of verdict `shelf` that no opening followed waits in review as `shelved`, and a
   learning sort that the gate did not pass as `learning-refused`.
+- **The owner's words sort by label, beside the topics stage's guess.** Review's choices place
+  only an outsider's item. On the owner's, each capture label of the set in force binds its
+  declared key in uppercase, and `route.ChooseLabel` places the item on the label's destination,
+  read as is. So the `fleet` label places a part on `fleet-captures`, while `suggestion` places an
+  outsider's item on the fleet side's default. Each mark's key toggles the mark, and the sort sends
+  it in the side decision's `marks`. That decision keeps the label in `sorted_label`, and on a
+  capture's part the guess in `guessed_label`, so a sort is a decision whose `guessed_label` is
+  set. The write that appends a person's side decision on a part replaces its `sorted_parts` row,
+  which the next split's prompt quotes. The card counts how often the guess matched the newest
+  sorts, and no `earnedtrust` family reads them.
 - **A choice may carry a person's rating from 1 to 5, with a reason.** The decision's write
   appends it to `ratings`. The score's mark replaces the choice's own word to the gate: its mark,
   or a placement's disagreement with the gate's drop. `route.BandOf` reads the score. 1 or 2

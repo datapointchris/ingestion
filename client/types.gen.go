@@ -338,12 +338,14 @@ type DecisionView struct {
 	DecidedTS      string     `json:"decided_ts"`
 	Destination    *string    `json:"destination"`
 	Gate           string     `json:"gate"`
+	GuessedLabel   *string    `json:"guessed_label"`
 	Lens           *string    `json:"lens"`
 	LikedMatch     *RuleMatch `json:"liked_match"`
 	Marks          *[]string  `json:"marks"`
 	Note           *string    `json:"note"`
 	Playlist       *string    `json:"playlist"`
 	Presented      *Presented `json:"presented"`
+	SortedLabel    *string    `json:"sorted_label"`
 	Verdict        string     `json:"verdict"`
 }
 
@@ -502,6 +504,12 @@ type GateTrustAnswer struct {
 	// Rule TrustRule is the ladder that every family climbs, as a reader shows it.
 	Rule          TrustRule `json:"rule"`
 	SchemaVersion int       `json:"schema_version"`
+}
+
+// GuessRecord GuessRecord is how often the topics stage's guess named the label that a person then sorted a part under: Matched of the Sorts newest parts sorted, each counted once by its newest sort.
+type GuessRecord struct {
+	Matched int `json:"matched"`
+	Sorts   int `json:"sorts"`
 }
 
 // HeartbeatRequest HeartbeatRequest extends a lease by LeaseSeconds from now.
@@ -797,6 +805,12 @@ type LeasedTask struct {
 	Destination   *string `json:"destination"`
 	DestinationID *string `json:"destination_id,omitempty"`
 
+	// Examples Examples are a topics task's: the parts that a person sorted under a
+	// capture label whose text is most like the capture's, at most
+	// TopicsExamples of them, the most like it first, as the claim read them.
+	// The split's guess learns from them. Every other task carries none.
+	Examples *[]SortedPart `json:"examples,omitempty"`
+
 	// FlowID FlowID is the flow of the task's item, a W3C trace id, which each call
 	// that the task makes for the item carries in its traceparent. A task
 	// that names no item carries none.
@@ -1017,15 +1031,17 @@ type ParseRef struct {
 	Version   string `json:"version"`
 }
 
-// PlaceRequest PlaceRequest places an item on Destination, one the set in force declares, or by Choice, one of review's placing choices, and names one of the two.
+// PlaceRequest PlaceRequest places an item on Destination, one the set in force declares, by Choice, one of review's placing choices, or by Label, a capture label of the set in force that sorts an item of the owner's own words, and names one of the three.
 type PlaceRequest struct {
-	Cause          *string `json:"cause,omitempty"`
-	Choice         *string `json:"choice,omitempty"`
-	DecidedAfterMs *int    `json:"decided_after_ms,omitempty"`
-	Destination    *string `json:"destination,omitempty"`
-	Login          *string `json:"login,omitempty"`
-	Note           *string `json:"note,omitempty"`
-	Playlist       *string `json:"playlist,omitempty"`
+	Cause          *string   `json:"cause,omitempty"`
+	Choice         *string   `json:"choice,omitempty"`
+	DecidedAfterMs *int      `json:"decided_after_ms,omitempty"`
+	Destination    *string   `json:"destination,omitempty"`
+	Label          *string   `json:"label,omitempty"`
+	Login          *string   `json:"login,omitempty"`
+	Marks          *[]string `json:"marks,omitempty"`
+	Note           *string   `json:"note,omitempty"`
+	Playlist       *string   `json:"playlist,omitempty"`
 
 	// Presented Presented is a review card as a person saw it when they decided: the sort and grouping in force, the card's rank under that sort and its position among the rows shown, how many rows were shown, the critique's recommendation and score, and when the card was drawn.
 	Presented *Presented `json:"presented,omitempty"`
@@ -1329,11 +1345,16 @@ type RetireRuleRequest struct {
 
 // ReviewAnswer ReviewAnswer is what GET /api/v1/review answers: schemas/review-list.schema.json.
 type ReviewAnswer struct {
-	Choices              *[]ReviewChoice      `json:"choices"`
-	Destinations         *[]ReviewDestination `json:"destinations"`
-	Items                *[]ReviewItem        `json:"items"`
-	SchemaVersion        int                  `json:"schema_version"`
-	WatchDefaultPlaylist *string              `json:"watch_default_playlist"`
+	Choices      *[]ReviewChoice      `json:"choices"`
+	Destinations *[]ReviewDestination `json:"destinations"`
+
+	// GuessRecord GuessRecord is how often the topics stage's guess named the label that a person then sorted a part under: Matched of the Sorts newest parts sorted, each counted once by its newest sort.
+	GuessRecord          GuessRecord         `json:"guess_record"`
+	Items                *[]ReviewItem       `json:"items"`
+	Labels               *[]CaptureLabelView `json:"labels"`
+	Marks                *[]CaptureMarkView  `json:"marks"`
+	SchemaVersion        int                 `json:"schema_version"`
+	WatchDefaultPlaylist *string             `json:"watch_default_playlist"`
 }
 
 // ReviewChoice ReviewChoice is one of review's choices under the set in force: the side and the destination it places an item on, each nil for archive and drop, whether its pick names a playlist, and why it places nothing where the set declares no destination it takes.
@@ -1417,6 +1438,11 @@ type ReviewItem struct {
 	LengthS *int `json:"length_s"`
 	Likes   *int `json:"likes"`
 
+	// Marks Marks is each capture mark of the set in force that the item carries,
+	// in the set's order: its newest decision's that names marks, else its
+	// sightings' tags.
+	Marks *[]string `json:"marks"`
+
 	// MediaType MediaType is the item's, and SourceTS when its artifact was made at its
 	// source, such as a video's upload, and null where the source gave none.
 	MediaType string `json:"media_type"`
@@ -1424,6 +1450,10 @@ type ReviewItem struct {
 	// NoteDraft NoteDraft is the note stage's newest done draft as the store keeps it,
 	// and null where none was drafted or the item waits as aimed-at-reader.
 	NoteDraft any `json:"note_draft"`
+
+	// Part Part is a capture's part with the topics stage's guess and mood, and
+	// nil on any other item.
+	Part *ReviewPart `json:"part"`
 
 	// QualityAnswer QualityAnswer is the quality gate's newest done answer as the store
 	// keeps it, and null where the gate gave none or the item waits as
@@ -1444,6 +1474,26 @@ type ReviewItem struct {
 	Views          *int              `json:"views"`
 	WaitingSinceTS string            `json:"waiting_since_ts"`
 	Zone           string            `json:"zone"`
+}
+
+// ReviewMood ReviewMood is how the owner felt while saying or writing a part: its valence, from -1 to 1, and its arousal, from 0, calm, to 1, intense.
+type ReviewMood struct {
+	Arousal float64 `json:"arousal"`
+	Valence float64 `json:"valence"`
+}
+
+// ReviewPart ReviewPart is a capture's part as its card shows it: the capture that the topics stage split it off, its number there, the stage's guess at its label and the mood that the stage read, each nil where the store holds none, as on a part split before the store kept them.
+type ReviewPart struct {
+	Capture string           `json:"capture"`
+	Guess   *ReviewPartGuess `json:"guess"`
+	Mood    *ReviewMood      `json:"mood"`
+	N       int              `json:"n"`
+}
+
+// ReviewPartGuess ReviewPartGuess is the label that the topics stage guessed the owner would sort a part under, nil where its prompt quoted no label, and how sure it was, from 0 to 1.
+type ReviewPartGuess struct {
+	Confidence float64 `json:"confidence"`
+	Label      *string `json:"label"`
 }
 
 // ReviewRule ReviewRule is the routing rule whose review share drew an item: its name, and the destination that a keep would place it on, which is nil where a block would drop it.
@@ -1571,6 +1621,12 @@ type SightingView struct {
 type SlotGroup struct {
 	Capabilities *[]string `json:"capabilities"`
 	Max          int       `json:"max"`
+}
+
+// SortedPart SortedPart is one capture's part that a person sorted under a capture label, as the topics stage quotes it as an example: the label, and the opening of the part's text, SortedPartTextChars characters at most.
+type SortedPart struct {
+	Label string `json:"label"`
+	Text  string `json:"text"`
 }
 
 // Span Span is the text one finding matched.

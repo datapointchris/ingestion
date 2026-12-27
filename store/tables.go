@@ -170,7 +170,12 @@ func quote(column string) string { return `"` + column + `"` }
 
 // unlogged names the tables the store keeps for itself, which the outbox never
 // ships. Every other table a schema file creates is declared in Tables.
-var unlogged = []string{"outbox_marks", "write_stamp", "output_replacements", "kind_reads", "hand_overs"}
+// sorted_parts is an FTS5 table, and the five after it are the tables that
+// FTS5 keeps its index in.
+var unlogged = []string{
+	"outbox_marks", "write_stamp", "output_replacements", "kind_reads", "hand_overs",
+	"sorted_parts", "sorted_parts_data", "sorted_parts_idx", "sorted_parts_content", "sorted_parts_docsize", "sorted_parts_config",
+}
 
 // guard makes the database refuse a write that would hide a version from the
 // outbox: a row stamped other than by the write in flight, which write_stamp
