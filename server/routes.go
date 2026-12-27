@@ -146,7 +146,7 @@ var (
 	}
 	RouteItemsPush = Route{
 		Pattern: "POST /api/v1/items", Scope: ScopeItemsPush, Repeat: RepeatKeyed,
-		Types: typesOf[PushAnswer]("pushItem", "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON").
+		Types: typesOf[PushAnswer]("pushItem", "Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON").
 			taking(reflect.TypeFor[PushRequest]()).takingBytes("A memo's recording, M4A, MP3 or WAV, which the route tells by its opening bytes whatever the Content-Type").
 			reading(reflect.TypeFor[MemoQuery]()).
 			readingHeader(CaptureContextHeader, "A memo's capture context, as base64 of its JSON object, because a memo's body is its recording. A JSON body carries its context in its context field").

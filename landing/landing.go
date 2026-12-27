@@ -169,54 +169,100 @@ type Landed struct {
 // transaction. An item takes the strictest zone of its sightings and its
 // parent.
 func (l *Lander) Land(ctx context.Context, a Arrival) (Landed, error) {
-	if err := l.check(a); err != nil {
+	p, err := l.Prepare(ctx, a)
+	if err != nil {
 		return Landed{}, err
+	}
+	landed, err := l.LandAll(ctx, []Prepared{p})
+	if err != nil {
+		return Landed{}, err
+	}
+	return landed[0], nil
+}
+
+// Prepared is an arrival whose bytes are on the volume, or hashed in place,
+// and whose key is settled, so it lands in a write that holds no file I/O.
+type Prepared struct {
+	arrival  Arrival
+	key      string
+	written  *Written
+	modified string
+}
+
+// Key is the key that the arrival lands under.
+func (p Prepared) Key() string { return p.key }
+
+// Prepare does what Land does before its write. It checks a, writes its bytes
+// to the volume or hashes its home, and settles its key. An item that already
+// holds bytes keeps them, so a's bytes are not written. A stop between Prepare
+// and the write leaves bytes that no row names, as a stopped Land does.
+func (l *Lander) Prepare(ctx context.Context, a Arrival) (Prepared, error) {
+	if err := l.check(a); err != nil {
+		return Prepared{}, err
 	}
 	if a.URL != "" {
 		canonical, err := itemkey.CanonicalURL(a.URL)
 		if err != nil {
-			return Landed{}, err
+			return Prepared{}, err
 		}
 		a.URL = canonical
 	}
 	key, err := linkKey(a)
 	if err != nil {
-		return Landed{}, err
+		return Prepared{}, err
 	}
-	var written *Written
-	var modified string
+	p := Prepared{arrival: a}
 	switch {
 	case a.Home != nil:
 		w, mod, err := l.hashHome(*a.Home)
 		if err != nil {
-			return Landed{}, err
+			return Prepared{}, err
 		}
-		written, modified = &w, mod
+		p.written, p.modified = &w, mod
 	case a.Body != nil:
 		holds := false
 		if key != "" {
 			item, found, err := l.store.ItemRow(ctx, key)
 			if err != nil {
-				return Landed{}, err
+				return Prepared{}, err
 			}
 			holds = found && item.BlobSHA256 != nil
 		}
 		if !holds {
 			w, err := l.blobs.Write(a.Body, "")
 			if err != nil {
-				return Landed{}, err
+				return Prepared{}, err
 			}
-			written = &w
+			p.written = &w
 		}
 	}
-	if key, err = bytesKey(key, a.Home != nil, written); err != nil {
-		return Landed{}, err
+	if p.key, err = bytesKey(key, a.Home != nil, p.written); err != nil {
+		return Prepared{}, err
 	}
-	var landed Landed
-	err = l.store.Update(ctx, func(tx *store.Tx) error {
-		var err error
-		landed, err = l.write(ctx, tx, a, key, written, modified)
-		return err
+	p.arrival.Body = nil
+	return p, nil
+}
+
+// LandPrepared lands p in the write tx, such as one that also keeps a keyed
+// request's answer.
+func (l *Lander) LandPrepared(ctx context.Context, tx *store.Tx, p Prepared) (Landed, error) {
+	return l.write(ctx, tx, p.arrival, p.key, p.written, p.modified)
+}
+
+// LandAll lands each of prepared in one write, in order, so a parent lands
+// before the children that name it.
+func (l *Lander) LandAll(ctx context.Context, prepared []Prepared) ([]Landed, error) {
+	var landed []Landed
+	err := l.store.Update(ctx, func(tx *store.Tx) error {
+		landed = make([]Landed, 0, len(prepared))
+		for _, p := range prepared {
+			one, err := l.LandPrepared(ctx, tx, p)
+			if err != nil {
+				return err
+			}
+			landed = append(landed, one)
+		}
+		return nil
 	})
 	return landed, err
 }

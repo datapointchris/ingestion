@@ -4,7 +4,11 @@
 package ingestionclient
 
 import (
+	"encoding/json"
+	"fmt"
 	"time"
+
+	"github.com/oapi-codegen/runtime"
 )
 
 // Defines values for MarkRequestMark.
@@ -19,6 +23,27 @@ func (e MarkRequestMark) Valid() bool {
 	case MarkRequestMarkLowQuality:
 		return true
 	case MarkRequestMarkRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RedditExportKind.
+const (
+	RedditExportKindRedditSaved  RedditExportKind = "reddit-saved"
+	RedditExportKindRedditThread RedditExportKind = "reddit-thread"
+	RedditExportKindRedditTop    RedditExportKind = "reddit-top"
+)
+
+// Valid indicates whether the value is a known member of the RedditExportKind enum.
+func (e RedditExportKind) Valid() bool {
+	switch e {
+	case RedditExportKindRedditSaved:
+		return true
+	case RedditExportKindRedditThread:
+		return true
+	case RedditExportKindRedditTop:
 		return true
 	default:
 		return false
@@ -1077,7 +1102,7 @@ type PushAnswer struct {
 	SchemaVersion int           `json:"schema_version"`
 }
 
-// PushRequest PushRequest is what POST /api/v1/items reads as JSON: a link, or a note that the person typed.
+// PushRequest PushRequest is what POST /api/v1/items reads as JSON: a link, a note that the person typed, or a Reddit thread that a client read under its own Reddit sign-in.
 type PushRequest struct {
 	// Connector Connector names the push connector that the item arrives through, one
 	// that the set in force declares.
@@ -1114,6 +1139,15 @@ type PushRequest struct {
 	// its source time.
 	RecordedAt *string `json:"recorded_at,omitempty"`
 
+	// RedditExport RedditExport is one Reddit thread, as the Reddit export bookmarklet
+	// writes it: a reddit-thread export, or another kind that carries one save
+	// and its thread. The save lands outside under reddit/<fullname>, as a
+	// dropped export lands it, and the label and marks land on its sighting
+	// alone. The export lands as its parent, which routes nothing of its own.
+	// A thread names no destination, recorded_at or title, because its label
+	// places it, its post dates it and Reddit titles it.
+	RedditExport *RedditExport `json:"reddit_export,omitempty"`
+
 	// Text Text is a note that the person typed, as markdown, which lands as the
 	// owner's under note/<hash>, one parse unit per heading.
 	Text *string `json:"text,omitempty"`
@@ -1123,8 +1157,8 @@ type PushRequest struct {
 	// no title, and an item that holds one keeps its own.
 	Title *string `json:"title,omitempty"`
 
-	// URL URL is the link, an http or https URL naming a host. A push names a url
-	// or a text, and never both.
+	// URL URL is the link, an http or https URL naming a host. A push names one
+	// of a url, a text and a reddit_export.
 	URL string `json:"url,omitempty"`
 }
 
@@ -1142,6 +1176,45 @@ type Rating struct {
 	Reason *string `json:"reason,omitempty"`
 	Score  int     `json:"score"`
 }
+
+// RedditExport Pushed is a Reddit export as a request's published schema describes it: the fields that Parse and Saves read.
+type RedditExport struct {
+	// Complete Complete is false where the export stopped partway, and no such export
+	// lands.
+	Complete bool `json:"complete"`
+
+	// Error Error is why an export stopped partway.
+	Error *string `json:"error,omitempty"`
+
+	// ExportedAt ExportedAt is when the export was written.
+	ExportedAt time.Time `json:"exported_at"`
+
+	// Fullname Fullname is the post of a reddit-thread export, such as t3_aq7ggd.
+	Fullname *string `json:"fullname,omitempty"`
+
+	// Items Items are a reddit-saved export's entries. Each holds a save as Reddit
+	// gave it under child, and its thread's listing under thread. The thread
+	// is null where Reddit refused it, and thread_error says how.
+	Items *[]any `json:"items,omitempty"`
+
+	// Kind Kind is the bookmarklet's mode: a saved list's page, a subreddit's top
+	// posts, or one thread.
+	Kind RedditExportKind `json:"kind"`
+
+	// Listing Listing is a reddit-thread export's thread, as Reddit's JSON for the
+	// thread's page gives it: the post's listing, then its comments'.
+	Listing any `json:"listing,omitempty"`
+
+	// Subreddits Subreddits are a reddit-top export's subreddits. Each holds its name,
+	// its listing of top posts as Reddit gave it, and each post's thread by
+	// fullname under threads.
+	Subreddits           *[]any         `json:"subreddits,omitempty"`
+	AdditionalProperties map[string]any `json:"-"`
+}
+
+// RedditExportKind Kind is the bookmarklet's mode: a saved list's page, a subreddit's top
+// posts, or one thread.
+type RedditExportKind string
 
 // Refusal Refusal is the body of every answer that refuses a request, as goapiauth's own refusals write it.
 type Refusal struct {
@@ -1922,3 +1995,168 @@ type HeartbeatTaskJSONRequestBody = HeartbeatRequest
 
 // ReportTaskJSONRequestBody defines body for ReportTask for application/json ContentType.
 type ReportTaskJSONRequestBody = ReportRequest
+
+// Getter for additional properties for RedditExport. Returns the specified
+// element and whether it was found
+func (a RedditExport) Get(fieldName string) (value any, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for RedditExport
+func (a *RedditExport) Set(fieldName string, value any) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]any)
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for RedditExport to handle AdditionalProperties
+func (a *RedditExport) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["complete"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Complete)
+		if err != nil {
+			return fmt.Errorf("error reading 'complete': %w", err)
+		}
+		delete(object, "complete")
+	}
+
+	if raw, found := object["error"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Error)
+		if err != nil {
+			return fmt.Errorf("error reading 'error': %w", err)
+		}
+		delete(object, "error")
+	}
+
+	if raw, found := object["exported_at"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.ExportedAt)
+		if err != nil {
+			return fmt.Errorf("error reading 'exported_at': %w", err)
+		}
+		delete(object, "exported_at")
+	}
+
+	if raw, found := object["fullname"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Fullname)
+		if err != nil {
+			return fmt.Errorf("error reading 'fullname': %w", err)
+		}
+		delete(object, "fullname")
+	}
+
+	if raw, found := object["items"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Items)
+		if err != nil {
+			return fmt.Errorf("error reading 'items': %w", err)
+		}
+		delete(object, "items")
+	}
+
+	if raw, found := object["kind"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Kind)
+		if err != nil {
+			return fmt.Errorf("error reading 'kind': %w", err)
+		}
+		delete(object, "kind")
+	}
+
+	if raw, found := object["listing"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Listing)
+		if err != nil {
+			return fmt.Errorf("error reading 'listing': %w", err)
+		}
+		delete(object, "listing")
+	}
+
+	if raw, found := object["subreddits"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Subreddits)
+		if err != nil {
+			return fmt.Errorf("error reading 'subreddits': %w", err)
+		}
+		delete(object, "subreddits")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]any)
+		for fieldName, fieldBuf := range object {
+			var fieldVal any
+			err := runtime.JSONUnmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for RedditExport to handle AdditionalProperties
+func (a RedditExport) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["complete"], err = runtime.JSONMarshal(a.Complete)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'complete': %w", err)
+	}
+
+	if a.Error != nil {
+		object["error"], err = runtime.JSONMarshal(a.Error)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'error': %w", err)
+		}
+	}
+
+	object["exported_at"], err = runtime.JSONMarshal(a.ExportedAt)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'exported_at': %w", err)
+	}
+
+	if a.Fullname != nil {
+		object["fullname"], err = runtime.JSONMarshal(a.Fullname)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'fullname': %w", err)
+		}
+	}
+
+	if a.Items != nil {
+		object["items"], err = runtime.JSONMarshal(a.Items)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'items': %w", err)
+		}
+	}
+
+	object["kind"], err = runtime.JSONMarshal(a.Kind)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'kind': %w", err)
+	}
+
+	object["listing"], err = runtime.JSONMarshal(a.Listing)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'listing': %w", err)
+	}
+
+	if a.Subreddits != nil {
+		object["subreddits"], err = runtime.JSONMarshal(a.Subreddits)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'subreddits': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = runtime.JSONMarshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return runtime.JSONMarshal(object)
+}

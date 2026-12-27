@@ -3405,12 +3405,16 @@
           },
           "url": {
             "type": "string",
-            "description": "URL is the link, an http or https URL naming a host. A push names a url\nor a text, and never both.",
+            "description": "URL is the link, an http or https URL naming a host. A push names one\nof a url, a text and a reddit_export.",
             "x-go-type-skip-optional-pointer": true
           },
           "text": {
             "type": "string",
             "description": "Text is a note that the person typed, as markdown, which lands as the\nowner's under note/\u003chash\u003e, one parse unit per heading."
+          },
+          "reddit_export": {
+            "$ref": "#/components/schemas/RedditExport",
+            "description": "RedditExport is one Reddit thread, as the Reddit export bookmarklet\nwrites it: a reddit-thread export, or another kind that carries one save\nand its thread. The save lands outside under reddit/\u003cfullname\u003e, as a\ndropped export lands it, and the label and marks land on its sighting\nalone. The export lands as its parent, which routes nothing of its own.\nA thread names no destination, recorded_at or title, because its label\nplaces it, its post dates it and Reddit titles it."
           },
           "label": {
             "type": "string",
@@ -3449,7 +3453,7 @@
         "required": [
           "connector"
         ],
-        "description": "PushRequest is what POST /api/v1/items reads as JSON: a link, or a note that the person typed."
+        "description": "PushRequest is what POST /api/v1/items reads as JSON: a link, a note that the person typed, or a Reddit thread that a client read under its own Reddit sign-in."
       },
       "PushedItem": {
         "properties": {
@@ -3491,6 +3495,57 @@
           "score"
         ],
         "description": "Rating is a person's score of the item, sent with a placement, an archive or a drop: 1 garbage, 2 weak, 3 okay, 4 good, 5 great, and why in their own words."
+      },
+      "RedditExport": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "reddit-saved",
+              "reddit-top",
+              "reddit-thread"
+            ],
+            "description": "Kind is the bookmarklet's mode: a saved list's page, a subreddit's top\nposts, or one thread."
+          },
+          "exported_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ExportedAt is when the export was written."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "Complete is false where the export stopped partway, and no such export\nlands."
+          },
+          "error": {
+            "type": "string",
+            "description": "Error is why an export stopped partway."
+          },
+          "fullname": {
+            "type": "string",
+            "description": "Fullname is the post of a reddit-thread export, such as t3_aq7ggd."
+          },
+          "listing": {
+            "description": "Listing is a reddit-thread export's thread, as Reddit's JSON for the\nthread's page gives it: the post's listing, then its comments'."
+          },
+          "items": {
+            "items": true,
+            "type": "array",
+            "description": "Items are a reddit-saved export's entries. Each holds a save as Reddit\ngave it under child, and its thread's listing under thread. The thread\nis null where Reddit refused it, and thread_error says how."
+          },
+          "subreddits": {
+            "items": true,
+            "type": "array",
+            "description": "Subreddits are a reddit-top export's subreddits. Each holds its name,\nits listing of top posts as Reddit gave it, and each post's thread by\nfullname under threads."
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "kind",
+          "exported_at",
+          "complete"
+        ],
+        "description": "Pushed is a Reddit export as a request's published schema describes it: the fields that Parse and Saves read."
       },
       "Refusal": {
         "properties": {
@@ -6588,7 +6643,7 @@
                 }
               }
             },
-            "description": "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON"
+            "description": "Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON"
           },
           "201": {
             "content": {
@@ -6598,7 +6653,7 @@
                 }
               }
             },
-            "description": "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON"
+            "description": "Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON"
           },
           "default": {
             "content": {
@@ -6611,7 +6666,7 @@
             "description": "The refusal every answer other than a 2xx carries"
           }
         },
-        "summary": "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON",
+        "summary": "Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON",
         "x-ingestion-repeat": "keyed",
         "x-ingestion-scope": "ingestion.items.push"
       }
