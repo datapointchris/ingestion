@@ -9,7 +9,9 @@
 -- on every other decision. liked_match is the match that an archive's
 -- channel like implies, as JSON in a routing rule's match shape: the
 -- connector that sighted the item, the field that holds the channel's id, and
--- the id. It is null on every other decision.
+-- the id. It is null on every other decision. marks is the JSON list of
+-- capture marks that the decision names, and null on a decision that names
+-- none. An empty list clears the marks that the item's sightings carry.
 
 CREATE TABLE IF NOT EXISTS decisions (
     item_key         TEXT NOT NULL REFERENCES items (key),
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS decisions (
     decided_after_ms INTEGER,
     playlist         TEXT,
     liked_match      TEXT,
+    marks            TEXT,
     decided_ts       TEXT NOT NULL,
     PRIMARY KEY (item_key, gate, sequence)
 );

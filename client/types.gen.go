@@ -73,9 +73,9 @@ type CaptureLabel struct {
 	// Key Key is the one letter that picks the label in a client's menu.
 	Key string `json:"key"`
 
-	// List List names the content library list that the declaration set assigns
-	// to a capture placed here, and is empty for none. The label list serves
-	// it, and no hand-over reads it.
+	// List List names the content library list that an item placed here goes on,
+	// as route.ListOf reads it, and is empty for the list that the
+	// destination's name gives.
 	List *string `json:"list,omitempty"`
 	Name string  `json:"name"`
 }
@@ -120,9 +120,8 @@ type CaptureLabelsAnswer struct {
 type CaptureMark struct {
 	Key string `json:"key"`
 
-	// List List names the content library list that the declaration set assigns
-	// to a marked capture, and is empty for none. The label list serves it,
-	// and no hand-over reads it.
+	// List List names the content library list that a placed item carrying the
+	// mark goes on, beside its destination's own, and is empty for none.
 	List *string `json:"list,omitempty"`
 	Name string  `json:"name"`
 }
@@ -341,6 +340,7 @@ type DecisionView struct {
 	Gate           string     `json:"gate"`
 	Lens           *string    `json:"lens"`
 	LikedMatch     *RuleMatch `json:"liked_match"`
+	Marks          *[]string  `json:"marks"`
 	Note           *string    `json:"note"`
 	Playlist       *string    `json:"playlist"`
 	Presented      *Presented `json:"presented"`

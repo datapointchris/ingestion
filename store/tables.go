@@ -75,7 +75,7 @@ var Tables = []Table{
 		Writes: Appends,
 	},
 	{Name: "replays", Key: []string{"id"}, Stamp: []string{"requested_ts"}, Writes: Appends},
-	{Name: "decisions", Key: []string{"item_key", "gate", "sequence"}, Stamp: []string{"decided_ts"}, JSON: []string{"presented", "liked_match"}, Writes: Appends},
+	{Name: "decisions", Key: []string{"item_key", "gate", "sequence"}, Stamp: []string{"decided_ts"}, JSON: []string{"presented", "liked_match", "marks"}, Writes: Appends},
 	{
 		Name: "deliveries", Key: []string{"item_key", "destination"}, Stamp: []string{"updated_ts"},
 		Writes: Upserts,

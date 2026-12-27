@@ -174,9 +174,9 @@ type CaptureLabel struct {
 	// Key is the one letter that picks the label in a client's menu.
 	Key  string `json:"key" yaml:"key"`
 	Help string `json:"help" yaml:"help"`
-	// List names the content library list that the declaration set assigns
-	// to a capture placed here, and is empty for none. The label list serves
-	// it, and no hand-over reads it.
+	// List names the content library list that an item placed here goes on,
+	// as route.ListOf reads it, and is empty for the list that the
+	// destination's name gives.
 	List string `json:"list,omitempty" yaml:"list"`
 }
 
@@ -185,9 +185,8 @@ type CaptureLabel struct {
 type CaptureMark struct {
 	Name string `json:"name" yaml:"name"`
 	Key  string `json:"key" yaml:"key"`
-	// List names the content library list that the declaration set assigns
-	// to a marked capture, and is empty for none. The label list serves it,
-	// and no hand-over reads it.
+	// List names the content library list that a placed item carrying the
+	// mark goes on, beside its destination's own, and is empty for none.
 	List string `json:"list,omitempty" yaml:"list"`
 }
 
@@ -230,6 +229,15 @@ func (s Set) SideDefault(side string) (Destination, bool) {
 		}
 	}
 	return Destination{}, false
+}
+
+// MarkNames is the name of each mark that s declares, in its order.
+func (s Set) MarkNames() []string {
+	names := make([]string, len(s.Marks))
+	for i, m := range s.Marks {
+		names[i] = m.Name
+	}
+	return names
 }
 
 // Tagged is the destination that tag places an item on, as one of its tags or
@@ -485,6 +493,11 @@ func Validate(s Set, roots []string) []Invalid {
 		marks[m.Name] = true
 		if destination, places := tagged[m.Name]; places {
 			problems = append(problems, fmt.Sprintf("%s is a tag or a label that places an item on %s, and a mark places nothing", m.Name, destination))
+		}
+		for _, c := range s.Connectors {
+			if slices.Contains(c.Tags, m.Name) {
+				problems = append(problems, fmt.Sprintf("connector %s tags each item it sights %s, which would give every one the mark", c.Name, m.Name))
+			}
 		}
 		if other, taken := keys[m.Key]; taken {
 			problems = append(problems, fmt.Sprintf("key %s already picks %s", m.Key, other))

@@ -16,6 +16,7 @@ import (
 
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
+	"github.com/datapointchris/ingestion/handover"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -131,6 +132,107 @@ func TestACaptureLandsWithItsLabelMarksAndContext(t *testing.T) {
 	if n := p.count(t, `SELECT count(*) FROM sightings WHERE item_key LIKE 'memo/%' AND connector = 'desk-capture'
 		AND tags = '["pattern","psyche"]' AND context = ?`, context); n != 1 {
 		t.Errorf("%d memo sightings hold the query's label and mark and the header's context, want 1", n)
+	}
+}
+
+// Each typed note's label and marks against the destination that places its
+// part and the library's lists that the part's hand-over takes it onto, as a
+// note. Each note splits into one part, which takes the note's label and
+// marks as its tags. The label's destination gives its capture label's list,
+// and each declared mark adds its own. A part under a label that the set does
+// not declare waits in review, so nothing hands it over.
+func TestEachCaptureLabelAndMarkTakesItsDestinationAndLists(t *testing.T) {
+	dir := exampleSetWith(t, captureDestinations)
+	if err := os.WriteFile(filepath.Join(dir, connectors.ConnectorsDir, "desk-capture.yml"), []byte(deskCaptureConnector), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := newGatedPipeline(t, dir)
+	library := newStandInLibrary(t, p.provider)
+	phone := phoneClient(t, p)
+	rows := []struct {
+		name        string
+		label       string
+		marks       []string
+		destination string
+		lists       []string
+	}{
+		{
+			name: "A placed pattern reaches the library's patterns list as a note", label: "pattern",
+			destination: "patterns", lists: []string{"patterns"},
+		},
+		{
+			name: "The psyche mark adds the psyche list and keeps the home list", label: "pattern", marks: []string{"psyche"},
+			destination: "patterns", lists: []string{"patterns", "psyche"},
+		},
+		{
+			name: "A link takes the articles list that its label names", label: "link",
+			destination: "life-articles", lists: []string{"articles"},
+		},
+		{
+			name: "A marked link takes the articles and psyche lists", label: "link", marks: []string{"psyche"},
+			destination: "life-articles", lists: []string{"articles", "psyche"},
+		},
+		{name: "An undeclared label waits in review and is handed over to no list", label: "someday", marks: []string{"psyche"}},
+	}
+	keys := make([]string, len(rows))
+	for i, row := range rows {
+		note := map[string]any{"connector": "desk-capture", "text": "# A pattern\nNoticed it again.", "label": row.label}
+		if row.marks != nil {
+			note["marks"] = row.marks
+		}
+		body, err := json.Marshal(note)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, raw := send(t, phone, http.MethodPost, p.api.URL+"/api/v1/items", fmt.Sprintf("row-%d", i), body)
+		if status != http.StatusCreated {
+			t.Fatalf("%s: the note's push answered %d %s, want 201", row.name, status, raw)
+		}
+		keys[i] = pushedKey(t, raw)
+	}
+	parsers, err := extract.NewRegistry(extract.MarkdownSections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed, scanned := p.parse(t, parsers), p.scanFindingNothing(t); parsed != len(rows) || scanned != len(rows) {
+		t.Fatalf("%d parses and %d scans ran, want each note's", parsed, scanned)
+	}
+	stand := newStandInDispatch(t, p.provider)
+	stand.answer = func(string) map[string]any {
+		return map[string]any{"topics": []any{map[string]any{
+			"first_unit": 1, "last_unit": 1, "title": "A pattern", "idea": "Noticed it again.",
+			"guess": map[string]any{"label": "pattern", "confidence": 0.9}, "mood": map[string]any{"valence": 0, "arousal": 0.2},
+		}}}
+	}
+	p.run(t, p.modelHandler(t, stand.models(t), topics.Capability))
+	if scanned := p.scanFindingNothing(t); scanned != len(rows) {
+		t.Fatalf("%d scans ran, want each note's part", scanned)
+	}
+	p.run(t, p.handOverSender(t, library))
+
+	for i, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			part := keys[i] + "#1"
+			_, side, _ := p.decisions(t, part)
+			held, handed := library.held(part)
+			if _, whole := library.held(keys[i]); whole {
+				t.Errorf("the library holds the whole note %s, want only its part", keys[i])
+			}
+			if row.destination == "" {
+				if !inReview(t, p, part, route.CauseOwnersWords) || handed {
+					t.Errorf("the part holds %q, and the library holds it %v, want it waiting in review as owners-words and held nowhere",
+						decisionLines(t, p, part), handed)
+				}
+				return
+			}
+			if side.DecidedBy != route.ByTag || side.Destination == nil || *side.Destination != row.destination {
+				t.Errorf("the part's side places it on %v by %s, want %s by its tag", side.Destination, side.DecidedBy, row.destination)
+			}
+			if !handed || held.Type != handover.TypeNote || held.Outcome != store.OutcomePlaced || !slices.Equal(held.Lists, row.lists) {
+				t.Errorf("the library holds %s as %s, want a placed note on %q", part, jsonOf(held), row.lists)
+			}
+			p.holdDecisionRecordsToSchema(t, part)
+		})
 	}
 }
 

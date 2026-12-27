@@ -20,7 +20,7 @@ func Reconcile(ctx context.Context, tx *store.Tx, r store.ItemRecords, moved boo
 	if err != nil || (!handed && !moved) {
 		return err
 	}
-	digest, err := Digest(r, placedOnIn(ctx, tx))
+	digest, err := Digest(r, setInForce(ctx, tx))
 	if err != nil || (handed && held.Digest == digest) {
 		return err
 	}
@@ -57,7 +57,7 @@ func Queue(ctx context.Context, tx *store.Tx, past Past, after string, limit int
 	if err != nil {
 		return nil, after, false, err
 	}
-	placedOn := placedOnIn(ctx, tx)
+	declared := setInForce(ctx, tx)
 	last = after
 	for _, key := range keys {
 		last = key
@@ -68,7 +68,7 @@ func Queue(ctx context.Context, tx *store.Tx, past Past, after string, limit int
 		if !Finished(r) {
 			continue
 		}
-		digest, err := Digest(r, placedOn)
+		digest, err := Digest(r, declared)
 		if err != nil {
 			return queued, last, false, err
 		}
@@ -91,21 +91,18 @@ func Queue(ctx context.Context, tx *store.Tx, past Past, after string, limit int
 	return queued, last, len(keys) < page, nil
 }
 
-// placedOnIn reads each placement's destination in the set in force, read
-// once on its first call. A set that does not read names none.
-func placedOnIn(ctx context.Context, src connectors.AppliedSource) PlacedOn {
+// setInForce reads the set in force from src on its first call that reads
+// one, and keeps it. A call whose read fails answers false.
+func setInForce(ctx context.Context, src connectors.AppliedSource) SetInForce {
 	var set *connectors.Set
-	return func(side store.Decision) (connectors.Destination, bool) {
+	return func() (connectors.Set, bool) {
 		if set == nil {
 			read, err := connectors.AppliedSet(ctx, src)
 			if err != nil {
-				return connectors.Destination{}, false
+				return connectors.Set{}, false
 			}
 			set = &read
 		}
-		if side.Destination != nil {
-			return set.Destination(*side.Destination)
-		}
-		return set.SideDefault(side.Verdict)
+		return *set, true
 	}
 }
