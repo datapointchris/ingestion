@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/datapointchris/ingestion/schemas/capture-labels.schema.json",
   "title": "The capture labels and marks",
-  "description": "What GET /api/v1/captures/labels answers: each label that a push may carry, from each destination's capture_label in destinations.yml, and each mark from its marks. A capture client, review's card and the native app build their choices from it. A push names a label by its name. A label that the set in force declares places the capture on its destination at the tag rung, and an undeclared one lands its capture to wait in review.",
+  "description": "What GET /api/v1/captures/labels answers: each label that a push may carry, from each destination's capture_label in destinations.yml, and each mark from its marks. A capture client builds its menu from it. A push names a label by its name. A label that the set in force declares places the capture on its destination at the tag rung, and an undeclared one lands its capture to wait in review.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "commit", "labels", "marks"],
@@ -22,7 +22,7 @@
           "help": {"description": "The menu's one line on what the label is for.", "type": "string"},
           "destination": {"description": "The destination that the label places a capture on. A link pushed under the label names it as the push's destination, so the placement is the person's.", "type": "string"},
           "side": {"description": "The side that the destination takes. Absent where it takes neither.", "enum": ["personal", "fleet"]},
-          "list": {"description": "The content library's list that a capture placed here goes on. Absent where it goes on none.", "type": "string"}
+          "list": {"description": "The content library list that the label's capture_label declares. Absent where it declares none.", "type": "string"}
         }
       }
     },
@@ -36,7 +36,7 @@
         "properties": {
           "name": {"description": "The word that a push sends as a mark, which lands as a tag on the capture's sighting.", "type": "string"},
           "key": {"description": "The one letter that toggles the mark in a client's menu.", "type": "string", "pattern": "^[a-z]$"},
-          "list": {"description": "The content library's list that a marked capture also goes on. Absent where it goes on none.", "type": "string"}
+          "list": {"description": "The content library list that the mark declares. Absent where it declares none.", "type": "string"}
         }
       }
     }

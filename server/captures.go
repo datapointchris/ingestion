@@ -31,8 +31,8 @@ type CaptureLabelView struct {
 	// Side is the side that the destination takes, and absent where it takes
 	// neither.
 	Side string `json:"side,omitempty"`
-	// List is the content library's list that a capture placed here goes on,
-	// and absent where it goes on none.
+	// List is the content library list that the label's capture_label
+	// declares, and absent where it declares none.
 	List string `json:"list,omitempty"`
 }
 
@@ -41,8 +41,8 @@ type CaptureMarkView struct {
 	Name string `json:"name"`
 	// Key is the one letter that toggles the mark in a client's menu.
 	Key string `json:"key"`
-	// List is the content library's list that a marked capture also goes on,
-	// and absent where it goes on none.
+	// List is the content library list that the mark declares, and absent
+	// where it declares none.
 	List string `json:"list,omitempty"`
 }
 

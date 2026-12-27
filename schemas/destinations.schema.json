@@ -11,7 +11,7 @@
   },
   "$defs": {
     "menu_key": {"description": "The one lowercase letter that picks the entry in a capture client's menu. No two labels or marks share one.", "type": "string", "pattern": "^[a-z]$"},
-    "library_list": {"description": "The content library's list that the capture goes on, such as patterns.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "library_list": {"description": "A content library list that the set assigns to a capture, such as patterns. ingestion stores it and serves it in the label list.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
     "capture_label": {
       "description": "The label that a capture client offers for this destination. A push lands the label's name as a tag on the capture's sighting, so the name places the capture here as one of the destination's tags would, and no other destination's tag may be the name.",
       "type": "object",

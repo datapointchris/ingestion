@@ -70,7 +70,7 @@
           },
           "list": {
             "type": "string",
-            "description": "List names the content library's list that a capture placed here goes\non, and is empty for none."
+            "description": "List names the content library list that the declaration set assigns\nto a capture placed here, and is empty for none. The label list serves\nit, and no hand-over reads it."
           }
         },
         "additionalProperties": false,
@@ -105,7 +105,7 @@
           },
           "list": {
             "type": "string",
-            "description": "List is the content library's list that a capture placed here goes on,\nand absent where it goes on none."
+            "description": "List is the content library list that the label's capture_label\ndeclares, and absent where it declares none."
           }
         },
         "additionalProperties": false,
@@ -182,7 +182,7 @@
           },
           "list": {
             "type": "string",
-            "description": "List names the content library's list that a marked capture also goes\non, and is empty for none."
+            "description": "List names the content library list that the declaration set assigns\nto a marked capture, and is empty for none. The label list serves it,\nand no hand-over reads it."
           }
         },
         "additionalProperties": false,
@@ -204,7 +204,7 @@
           },
           "list": {
             "type": "string",
-            "description": "List is the content library's list that a marked capture also goes on,\nand absent where it goes on none."
+            "description": "List is the content library list that the mark declares, and absent\nwhere it declares none."
           }
         },
         "additionalProperties": false,

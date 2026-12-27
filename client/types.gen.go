@@ -73,8 +73,9 @@ type CaptureLabel struct {
 	// Key Key is the one letter that picks the label in a client's menu.
 	Key string `json:"key"`
 
-	// List List names the content library's list that a capture placed here goes
-	// on, and is empty for none.
+	// List List names the content library list that the declaration set assigns
+	// to a capture placed here, and is empty for none. The label list serves
+	// it, and no hand-over reads it.
 	List *string `json:"list,omitempty"`
 	Name string  `json:"name"`
 }
@@ -90,8 +91,8 @@ type CaptureLabelView struct {
 	// Key Key is the one letter that picks the label in a client's menu.
 	Key string `json:"key"`
 
-	// List List is the content library's list that a capture placed here goes on,
-	// and absent where it goes on none.
+	// List List is the content library list that the label's capture_label
+	// declares, and absent where it declares none.
 	List *string `json:"list,omitempty"`
 
 	// Name Name is the word that a push sends as its label.
@@ -119,8 +120,9 @@ type CaptureLabelsAnswer struct {
 type CaptureMark struct {
 	Key string `json:"key"`
 
-	// List List names the content library's list that a marked capture also goes
-	// on, and is empty for none.
+	// List List names the content library list that the declaration set assigns
+	// to a marked capture, and is empty for none. The label list serves it,
+	// and no hand-over reads it.
 	List *string `json:"list,omitempty"`
 	Name string  `json:"name"`
 }
@@ -130,8 +132,8 @@ type CaptureMarkView struct {
 	// Key Key is the one letter that toggles the mark in a client's menu.
 	Key string `json:"key"`
 
-	// List List is the content library's list that a marked capture also goes on,
-	// and absent where it goes on none.
+	// List List is the content library list that the mark declares, and absent
+	// where it declares none.
 	List *string `json:"list,omitempty"`
 	Name string  `json:"name"`
 }

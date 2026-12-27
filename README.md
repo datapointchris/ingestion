@@ -386,8 +386,9 @@ marks:
   label as a tag on the capture's sighting, so the tag rung places it before any model reads it.
   No other destination's tag may be the name. A push-only destination, and one whose deliverer
   adds to a playlist, offers no label.
-- **`key` is the one letter that picks the label in a client's menu**, `help` its one line, and
-  `list` the content library's list that a capture placed here goes on.
+- **`key` is the one letter that picks the label in a client's menu**, and `help` is its one
+  line. `list` names the content library list that the set assigns to a capture placed here. The
+  label list serves it, and no hand-over reads it.
 - **A mark is a word added beside the label.** `marks:` sits beside `destinations:` in the same
   file. A mark lands as one more tag and places nothing, so no tag or label may be its name. No
   two labels or marks share a key.
