@@ -38,8 +38,10 @@
 package route
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -1123,7 +1125,43 @@ func reconcileDelivery(ctx context.Context, tx *store.Tx, set connectors.Set, it
 			return false, err
 		}
 	}
+	if connectors.FilesCaptures(due.Destination.Deliverer) {
+		if snapshot.Text, snapshot.Context, err = captureOf(ctx, tx, item.Key); err != nil {
+			return false, err
+		}
+	}
 	return tx.QueueDelivery(ctx, item.Key, snapshot, due.Destination.Name, due.Destination.Deliverer)
+}
+
+// captureOf is the words of the capture under key, as its reading parse
+// joins them, and the newest context that a sighting of it carried. The words
+// are nil where no parse is done, and the context where no sighting carried one.
+func captureOf(ctx context.Context, tx *store.Tx, key string) (*string, json.RawMessage, error) {
+	var text *string
+	switch parse, err := tx.Parse(ctx, key, store.ParsePick{}); {
+	case err == nil:
+		joined := parse.Text()
+		text = &joined
+	case !errors.Is(err, store.ErrNoParse):
+		return nil, nil, fmt.Errorf("read the words of the capture %s: %w", key, err)
+	}
+	sightings, err := tx.Sightings(ctx, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	var newest *store.Sighting
+	for i, s := range sightings {
+		if len(s.Context) == 0 || bytes.Equal(s.Context, []byte("null")) {
+			continue
+		}
+		if newest == nil || s.LastSeenTS > newest.LastSeenTS {
+			newest = &sightings[i]
+		}
+	}
+	if newest == nil {
+		return text, nil, nil
+	}
+	return text, newest.Context, nil
 }
 
 // chapterInBook is where the chapter under key sits in the record book: at

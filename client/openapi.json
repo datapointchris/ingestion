@@ -2524,6 +2524,14 @@
             "$ref": "#/components/schemas/ChapterInBook",
             "description": "Chapter is where a book's chapter sits in its book's record, and absent\nfor every other item."
           },
+          "text": {
+            "type": "string",
+            "description": "Text is the item's reading parse, joined, and absent for a deliverer\nthat files no capture's words."
+          },
+          "context": {
+            "type": "object",
+            "description": "Context is the newest moment that a sighting of the item carried, a\nJSON object as its capturing client sent it. It is absent for a\ndeliverer that files no capture's words, and where no sighting carried\none."
+          },
           "chapters": {
             "items": {
               "$ref": "#/components/schemas/ChapterOutline"

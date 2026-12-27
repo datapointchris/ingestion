@@ -281,6 +281,14 @@ Docling, and the newest done parse otherwise.
   copy. The `deliveries` row is that guard. It keeps the title, URL and source time that the item
   had when the delivery was first queued, and every attempt sends those, so a retry repeats the
   first request.
+- **A capture for fleet files as a row of fleet's inbox, under a client of its own.** The
+  `fleet-captures` deliverer takes only the owner's words. Its registration sets `Captures`, so
+  its delivery keeps the item's reading parse, joined, and the newest context of its sightings.
+  Every attempt sends both, with one `Idempotency-Key` that hashes the item's key. It posts
+  fleet's `CaptureRequest` as `fleet-svc-ingestion-captures`, and fleet files the row as the
+  context's `desk`. ingestion imports no fleet package, because fleet's repo is private. So
+  `deliver/testdata/fleet-capture-request.schema.json` copies the schema, and a test holds the
+  copy to fleet's checkout.
 - **A deliverer that writes an item by its file reads its root in serve.** Its registration's
   `FilePath` names the items it writes by file, as learning names a PDF. serve reads `root` from
   its `[deliver.<name>]` table, as one of `[serve.homes]`. The deliverer takes such an item only

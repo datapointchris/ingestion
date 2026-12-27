@@ -368,7 +368,7 @@
         "destination": {"description": "One the destinations file names.", "type": "string"},
         "destination_id": {"description": "The id of the destination's record that holds the item, or that a refusal names.", "type": ["string", "null"]},
         "outcome": {
-          "description": "delivered-to-existing is a record that the destination held before the write, as its answer to that write said: one under no key that took the item's key, or, for learning-resources, one that the key already named. A retry whose first answer was lost reads delivered-to-existing under learning-resources, and delivered under ypl-watch. refused is a destination's answer naming an existing record that conflicts with the item, kept with that record's id and never retried.",
+          "description": "delivered-to-existing is a record that the destination held before the write, as its answer to that write said: one under no key that took the item's key, or, for learning-resources, one that the key already named. A retry whose first answer was lost reads delivered-to-existing under learning-resources and fleet-captures, and delivered under ypl-watch. refused is a destination's answer naming an existing record that conflicts with the item, kept with that record's id and never retried.",
           "enum": ["pending", "delivered", "delivered-to-existing", "refused"]
         },
         "attempts": {"description": "How many writes of the item the destination answered or failed.", "type": "integer", "minimum": 0},
@@ -386,7 +386,9 @@
         "last_error": {"description": "The destination's answer to the last write that failed, what a refusal names, or why the delivery was withdrawn.", "type": ["string", "null"]},
         "title": {"description": "The item's title when the delivery was first queued, which every attempt sends.", "type": ["string", "null"]},
         "url": {"description": "The item's URL when the delivery was first queued, which every attempt sends.", "type": ["string", "null"]},
-        "path": {"description": "For a deliverer that writes an item by its file, the path of the item's live home below the root that the deliverer's config names, when the delivery was first queued, which every attempt sends. Null for every other deliverer. Absent from a record shipped before the store kept it.", "type": ["string", "null"]}
+        "path": {"description": "For a deliverer that writes an item by its file, the path of the item's live home below the root that the deliverer's config names, when the delivery was first queued, which every attempt sends. Null for every other deliverer. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
+        "text": {"description": "For a deliverer that files a capture's words, such as fleet-captures, the item's reading parse joined when the delivery was first queued, which every attempt sends. Null for every other deliverer. Absent from a record shipped before the store kept it.", "type": ["string", "null"]},
+        "context": {"description": "For a deliverer that files a capture's words, the newest moment that a sighting of the item carried when the delivery was first queued, which every attempt sends: the context that a capturing client sent beside its push. Null for every other deliverer, and where no sighting carried one. Absent from a record shipped before the store kept it.", "type": ["object", "null"]}
       }
     },
     "tasks": {

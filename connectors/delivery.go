@@ -21,12 +21,15 @@ import (
 // person's sort picked, and refuses a delivery without one. Describes says
 // it writes a chapter's description onto the record that the chapter's
 // delivery settled on, once the book's chapter-descriptions stage answers.
+// Captures says it files each item as a person's capture, so its delivery
+// keeps the item's words and the moment they were captured in.
 type Writes struct {
 	Takes     func(store.Item) error
 	FilePath  func(store.Item) bool
 	Chapters  bool
 	Playlist  bool
 	Describes bool
+	Captures  bool
 }
 
 // deliverers holds what each deliverer that this build registers writes, by
@@ -57,6 +60,10 @@ func RegisterDeliverer(name string, w Writes) {
 // placement by destination carries a playlist, so only the watch choice places
 // an item on such a deliverer's destination.
 func TakesPlaylist(name string) bool { return deliverers[name].Playlist }
+
+// FilesCaptures says whether the deliverer called name files each item as a
+// person's capture, which reads the item's words and its capture's context.
+func FilesCaptures(name string) bool { return deliverers[name].Captures }
 
 // Describes says whether the deliverer called name writes a chapter's
 // description onto its delivered record.

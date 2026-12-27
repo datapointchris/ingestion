@@ -173,6 +173,14 @@ api = "https://learning.example.com"
 client_id = "learning-svc-ingestion"
 root = "books"
 
+# This one files each capture of the person's own words as a row of fleet's
+# inbox, as the desk that the capture's context names. It calls fleet as a
+# client that holds the scope fleet.inbox.capture, which fleet's captures
+# route admits as the one service that files a desk's captures.
+[deliver.fleet-captures]
+api = "https://fleet.example.com"
+client_id = "fleet-svc-ingestion-captures"
+
 # A table for each source whose stages the worker runs, named for the source.
 # It takes api, client_id, token_command and issuer as a [deliver.<name>]
 # table does. This one reads YouTube through ypl, as a client that holds the
@@ -2156,6 +2164,16 @@ posts a video, which holds no bytes, as type `video` with its URL. It posts any 
 web link as type `article`, with its URL. `ypl-watch` adds a video to the playlist that its watch
 picked, through ypl, as the section on review's choices tells.
 
+`fleet-captures` files a capture as a row of fleet's inbox, through fleet's
+`/api/v1/inbox/captures`. It takes only the owner's own words: a typed note, or a topic of a memo.
+The body is fleet's `CaptureRequest`. It sends the capture's text, its reading parse joined, beside
+each field of the context that the capturing client pushed with it, such as `intent`, `now`,
+`desk` and `screen_sha256`. Its `at` is the item's source time. fleet files the row as the
+context's `desk`, and refuses a context that names none. Every attempt sends the same
+`Idempotency-Key`, which hashes the item's key, so a retry files no second row. A memo split into
+topics files one row per topic. The delivery keeps the text and the context as first queued, so a
+retry sends the same body.
+
 A book's chapter takes its book's placement, so it goes where its book goes. `learning-resources`
 posts it as type `chapter`, `part_of` the resource that its book's delivery settled on. It sends
 the chapter's title, its key as `source_key`, and its PDF and printed pages. A chapter whose
@@ -2330,10 +2348,12 @@ delivery  none: no destination in the set in force is default_for_side personal,
   already holds the video reads `delivered` too.
 - **`delivered-to-existing`**: the app held a record of the same URL or file path under no key,
   and gave it this key. Under `learning-resources`, a record that the key already names reads
-  `delivered-to-existing` too, because learning answers both the same way.
+  `delivered-to-existing` too, because learning answers both the same way. Under
+  `fleet-captures`, it is the row that the same key and body filed before.
 - **`refused`**: the app holds a record that conflicts, such as one of the same URL or file path
   under another key, or a directory that holds the file. The delivery names that record, and is
-  never tried again.
+  never tried again. Under `fleet-captures`, fleet holds another body under the item's key, and
+  its answer names no row.
 - **`pending`**: the app failed, timed out or answered in part. The task tries again after a wait
   that doubles with each attempt, up to a cap that `deliver/deliver.go` sets. An answer that the
   same request cannot mend, such as a refused token or an invalid body, fails the task instead.
@@ -2341,7 +2361,7 @@ delivery  none: no destination in the set in force is default_for_side personal,
 - **`delivery  none:`** marks an item read as is that no deliverer takes. Its side has no default,
   its destination names no deliverer or is not declared, or the deliverer cannot take the item.
   `learning-resources` takes a PDF, a book's chapter and any item with a web link. It cannot take any other item, or a PDF with
-  no live home below its root. An apply that changes any of these queues each such item. A chapter
+  no live home below its root. `fleet-captures` takes only an item in the owner's zone. An apply that changes any of these queues each such item. A chapter
   also reads `none:` while its book's delivery has not settled, and for good where the app refused
   its book.
 
