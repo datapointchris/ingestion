@@ -16,11 +16,13 @@ package redditexport
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/datapointchris/ingestion/connectors"
@@ -83,29 +85,47 @@ const FieldSubreddit = "subreddit"
 
 // Export is one export. Which fields are set depends on Kind.
 type Export struct {
-	Kind         string    `json:"kind"`
-	Exporter     string    `json:"exporter"`
-	ExportedAt   time.Time `json:"exported_at"`
-	ExportedFrom string    `json:"exported_from"`
-	Complete     bool      `json:"complete"`
-	Error        string    `json:"error,omitempty"`
+	// Kind is the bookmarklet's mode: a saved list's page, a subreddit's top
+	// posts, or one thread.
+	Kind string `json:"kind" jsonschema:"enum=reddit-saved,enum=reddit-top,enum=reddit-thread"`
+	// Exporter names what wrote the export, such as the bookmarklet's version.
+	Exporter string `json:"exporter,omitempty"`
+	// ExportedAt is when the export was written.
+	ExportedAt time.Time `json:"exported_at"`
+	// ExportedFrom is the page that the export was written from.
+	ExportedFrom string `json:"exported_from,omitempty"`
+	// Complete is false where the export stopped partway, and no such export
+	// lands.
+	Complete bool `json:"complete"`
+	// Error is why an export stopped partway.
+	Error string `json:"error,omitempty"`
 	// Machine is the box that stored the export.
 	Machine string `json:"machine,omitempty"`
 	// Part places a stored part within the file it was split from.
 	Part *Part `json:"part,omitempty"`
 
-	User      string            `json:"user,omitempty"`
-	Requested int               `json:"requested,omitempty"`
-	Items     []json.RawMessage `json:"items,omitempty"`
+	// User is the Reddit user whose saved list a reddit-saved export read.
+	User string `json:"user,omitempty"`
+	// Requested is how many saves a reddit-saved export asked Reddit for.
+	Requested int `json:"requested,omitempty"`
+	// Items are a reddit-saved export's entries, each a save as Reddit gave it
+	// under child, and its thread's listing under thread, null where Reddit
+	// refused it and thread_error says how.
+	Items []json.RawMessage `json:"items,omitempty"`
 	// FirstPosition is the saved-list position of Items[0] where a part
 	// starts partway down the list.
 	FirstPosition int `json:"first_position,omitempty"`
 
-	Period     string      `json:"period,omitempty"`
+	// Period is the span of a reddit-top export's top posts, such as month.
+	Period string `json:"period,omitempty"`
+	// Subreddits are a reddit-top export's subreddits.
 	Subreddits []Subreddit `json:"subreddits,omitempty"`
 
-	Fullname string          `json:"fullname,omitempty"`
-	Listing  json.RawMessage `json:"listing,omitempty"`
+	// Fullname is the post of a reddit-thread export, such as t3_aq7ggd.
+	Fullname string `json:"fullname,omitempty"`
+	// Listing is a reddit-thread export's thread, as Reddit's JSON for the
+	// thread's page gives it: the post's listing, then its comments'.
+	Listing json.RawMessage `json:"listing,omitempty"`
 }
 
 // Part places a stored part within the file it was split from.
@@ -123,6 +143,7 @@ type Subreddit struct {
 	Threads   map[string]json.RawMessage `json:"threads"`
 }
 
+// listing is a page of Reddit's things, as Reddit's JSON gives one.
 type listing struct {
 	Data struct {
 		Children []json.RawMessage `json:"children"`
@@ -277,6 +298,67 @@ func (e Export) Saves() ([]Save, error) {
 	return out, nil
 }
 
+// OneThread is the one save that raw carries, with its thread, as a push of
+// one thread sends it. It refuses, with connectors.Refused, a file that is not
+// a whole export, and an export that carries no save, more than one, or a save
+// whose thread it lacks, naming which.
+func OneThread(raw []byte) (Save, error) {
+	e, err := Parse(raw)
+	if err == nil && !e.Complete {
+		err = fmt.Errorf("the %s export did not finish: %s", e.Kind, cmp.Or(e.Error, "it names no error"))
+	}
+	var saves []Save
+	if err == nil {
+		saves, err = e.Saves()
+	}
+	switch {
+	case err != nil:
+	case len(saves) == 0:
+		err = fmt.Errorf("the %s export carries no save, and a push carries one thread", e.Kind)
+	case len(saves) > 1:
+		err = fmt.Errorf("the %s export carries %d saves, and a push carries one thread", e.Kind, len(saves))
+	default:
+		var entry saved
+		if err = json.Unmarshal(saves[0].Bytes, &entry); err == nil {
+			if thread := bytes.TrimSpace(entry.Thread); len(thread) == 0 || bytes.Equal(thread, []byte("null")) {
+				err = fmt.Errorf("the save %s carries no thread: %s", saves[0].Fullname, cmp.Or(entry.ThreadError, "the export holds none"))
+			}
+		}
+		if err == nil {
+			_, err = saves[0].Key()
+		}
+	}
+	if err != nil {
+		return Save{}, connectors.Refused(err)
+	}
+	return saves[0], nil
+}
+
+// Sent is a Reddit export, as the bookmarklet writes it, that a request
+// carries whole, such as a push's reddit_export. It keeps its bytes as sent,
+// so the export's item holds what a drop of the same file holds.
+type Sent struct {
+	Export
+	raw []byte
+}
+
+// UnmarshalJSON keeps raw as sent, and reads the export from it.
+func (s *Sent) UnmarshalJSON(raw []byte) error {
+	s.raw = bytes.Clone(raw)
+	return json.Unmarshal(raw, &s.Export)
+}
+
+// MarshalJSON writes the bytes as sent, or the export where none were read.
+func (s Sent) MarshalJSON() ([]byte, error) {
+	if s.raw != nil {
+		return s.raw, nil
+	}
+	return json.Marshal(s.Export)
+}
+
+// Bytes is the export as sent.
+func (s Sent) Bytes() []byte { return s.raw }
+
 // Drop is one stored export, as a connector delivers it.
 type Drop struct {
 	// Connector names the connector that delivered the export.
@@ -285,7 +367,10 @@ type Drop struct {
 	Name string
 	// Tags are the connector's tags for the export and every save in it.
 	Tags []string
-	Raw  []byte
+	// SaveTags are tags that each save takes beside Tags and the export does
+	// not, such as a push's label, which places the save and not its export.
+	SaveTags []string
+	Raw      []byte
 }
 
 // Landed is what one export's landing wrote: the export's own item, then
@@ -295,61 +380,99 @@ type Landed struct {
 	Saves  []landing.Landed
 }
 
+// Prepared is an export whose bytes, and each save's, are on the volume, so it
+// lands in a write that holds no file I/O.
+type Prepared struct {
+	export landing.Prepared
+	saves  []landing.Prepared
+}
+
 // Land lands d as an item of its own, keyed by its bytes, then each save it
-// carries as that item's child under reddit/<fullname>. A save's sighting
-// records the export's key as its cursor, which names the drop it came in,
-// and its subreddit under FieldSubreddit. A save's source time is when its
-// thing was posted. Every arrival takes Zone. A save
-// that an earlier export landed keeps that export as its parent, and its first
-// bytes.
+// carries as that item's child under reddit/<fullname>, all in one write. A
+// save's sighting records the export's key as its cursor, which names the
+// drop it came in, and its subreddit under FieldSubreddit. A save's source
+// time is when its thing was posted. Every arrival takes Zone. A save that an
+// earlier export landed keeps that export as its parent, and its first bytes.
 //
 // Land refuses a file that is not a whole export before it writes anything,
-// and marks that refusal with connectors.Refused. An export whose complete is
-// false is refused naming the bookmarklet's error, so a fetch that failed
-// partway is exported again rather than taken for this month's saves.
+// as Prepare does.
 func Land(ctx context.Context, l *landing.Lander, d Drop) (Landed, error) {
+	p, err := Prepare(ctx, l, d)
+	if err != nil {
+		return Landed{}, err
+	}
+	landed, err := l.LandAll(ctx, append([]landing.Prepared{p.export}, p.saves...))
+	if err != nil {
+		return Landed{}, fmt.Errorf("land the export: %w", err)
+	}
+	return Landed{Export: landed[0], Saves: landed[1:]}, nil
+}
+
+// Prepare reads d, and writes its bytes and each save's to the volume for
+// LandIn. It refuses a file that is not a whole export before it writes
+// anything, and marks that refusal with connectors.Refused. An export whose
+// complete is false is refused naming the bookmarklet's error, so a fetch that
+// failed partway is exported again rather than taken for this month's saves.
+func Prepare(ctx context.Context, l *landing.Lander, d Drop) (Prepared, error) {
 	e, err := Parse(d.Raw)
 	if err != nil {
-		return Landed{}, connectors.Refused(err)
+		return Prepared{}, connectors.Refused(err)
 	}
 	if !e.Complete {
 		reason := e.Error
 		if reason == "" {
 			reason = "it names no error"
 		}
-		return Landed{}, connectors.Refused(fmt.Errorf("the %s export did not finish, so export again and drop the new file: %s", e.Kind, reason))
+		return Prepared{}, connectors.Refused(fmt.Errorf("the %s export did not finish, so export again and drop the new file: %s", e.Kind, reason))
 	}
 	saves, err := e.Saves()
 	if err != nil {
-		return Landed{}, connectors.Refused(err)
+		return Prepared{}, connectors.Refused(err)
 	}
 	keys := make([]string, len(saves))
 	for i, s := range saves {
 		if keys[i], err = s.Key(); err != nil {
-			return Landed{}, connectors.Refused(err)
+			return Prepared{}, connectors.Refused(err)
 		}
 	}
-	var out Landed
-	out.Export, err = l.Land(ctx, landing.Arrival{
+	var out Prepared
+	out.export, err = l.Prepare(ctx, landing.Arrival{
 		Connector: d.Connector, Zone: Zone, MediaType: MediaTypeExport,
 		ExternalKey: d.Name, Tags: d.Tags, Body: bytes.NewReader(d.Raw),
 	})
 	if err != nil {
-		return out, fmt.Errorf("land the export: %w", err)
+		return Prepared{}, fmt.Errorf("keep the export's bytes: %w", err)
 	}
+	saveTags := append(slices.Clone(d.Tags), d.SaveTags...)
 	for i, s := range saves {
-		key := keys[i]
 		var fields map[string]string
 		if s.Subreddit != "" {
 			fields = map[string]string{FieldSubreddit: s.Subreddit}
 		}
-		landed, err := l.Land(ctx, landing.Arrival{
-			Connector: d.Connector, Zone: Zone, Key: key, MediaType: MediaTypeSave,
-			ExternalKey: s.Fullname, Tags: d.Tags, Fields: fields, CursorPosition: out.Export.Key, Title: s.Title, URL: s.URL,
-			SourceTime: s.Created, Parent: out.Export.Key, Body: bytes.NewReader(s.Bytes),
+		prepared, err := l.Prepare(ctx, landing.Arrival{
+			Connector: d.Connector, Zone: Zone, Key: keys[i], MediaType: MediaTypeSave,
+			ExternalKey: s.Fullname, Tags: saveTags, Fields: fields, CursorPosition: out.export.Key(), Title: s.Title, URL: s.URL,
+			SourceTime: s.Created, Parent: out.export.Key(), Body: bytes.NewReader(s.Bytes),
 		})
 		if err != nil {
-			return out, fmt.Errorf("land %s: %w", key, err)
+			return Prepared{}, fmt.Errorf("keep %s's bytes: %w", keys[i], err)
+		}
+		out.saves = append(out.saves, prepared)
+	}
+	return out, nil
+}
+
+// LandIn lands p in the write tx: the export's item, then each save's.
+func (p Prepared) LandIn(ctx context.Context, l *landing.Lander, tx *store.Tx) (Landed, error) {
+	var out Landed
+	var err error
+	if out.Export, err = l.LandPrepared(ctx, tx, p.export); err != nil {
+		return Landed{}, fmt.Errorf("land the export: %w", err)
+	}
+	for _, s := range p.saves {
+		landed, err := l.LandPrepared(ctx, tx, s)
+		if err != nil {
+			return Landed{}, fmt.Errorf("land %s: %w", s.Key(), err)
 		}
 		out.Saves = append(out.Saves, landed)
 	}

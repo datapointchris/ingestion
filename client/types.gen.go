@@ -25,6 +25,27 @@ func (e MarkRequestMark) Valid() bool {
 	}
 }
 
+// Defines values for RedditExportKind.
+const (
+	RedditExportKindRedditSaved  RedditExportKind = "reddit-saved"
+	RedditExportKindRedditThread RedditExportKind = "reddit-thread"
+	RedditExportKindRedditTop    RedditExportKind = "reddit-top"
+)
+
+// Valid indicates whether the value is a known member of the RedditExportKind enum.
+func (e RedditExportKind) Valid() bool {
+	switch e {
+	case RedditExportKindRedditSaved:
+		return true
+	case RedditExportKindRedditThread:
+		return true
+	case RedditExportKindRedditTop:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RoutingRuleRequestAction.
 const (
 	RoutingRuleRequestActionBlock RoutingRuleRequestAction = "block"
@@ -1077,7 +1098,7 @@ type PushAnswer struct {
 	SchemaVersion int           `json:"schema_version"`
 }
 
-// PushRequest PushRequest is what POST /api/v1/items reads as JSON: a link, or a note that the person typed.
+// PushRequest PushRequest is what POST /api/v1/items reads as JSON: a link, a note that the person typed, or a Reddit thread that a client read under its own Reddit sign-in.
 type PushRequest struct {
 	// Connector Connector names the push connector that the item arrives through, one
 	// that the set in force declares.
@@ -1114,6 +1135,15 @@ type PushRequest struct {
 	// its source time.
 	RecordedAt *string `json:"recorded_at,omitempty"`
 
+	// RedditExport RedditExport is one Reddit thread, as the Reddit export bookmarklet
+	// writes it: a reddit-thread export, or another kind that carries one save
+	// and its thread. The save lands outside under reddit/<fullname>, as a
+	// dropped export lands it, and the label and marks land on its sighting
+	// alone. The export lands as its parent, which routes nothing of its own.
+	// A thread names no destination, recorded_at or title, because its label
+	// places it, its post dates it and Reddit titles it.
+	RedditExport *RedditExport `json:"reddit_export,omitempty"`
+
 	// Text Text is a note that the person typed, as markdown, which lands as the
 	// owner's under note/<hash>, one parse unit per heading.
 	Text *string `json:"text,omitempty"`
@@ -1123,8 +1153,8 @@ type PushRequest struct {
 	// no title, and an item that holds one keeps its own.
 	Title *string `json:"title,omitempty"`
 
-	// URL URL is the link, an http or https URL naming a host. A push names a url
-	// or a text, and never both.
+	// URL URL is the link, an http or https URL naming a host. A push names one
+	// of a url, a text and a reddit_export.
 	URL string `json:"url,omitempty"`
 }
 
@@ -1141,6 +1171,89 @@ type PushedItem struct {
 type Rating struct {
 	Reason *string `json:"reason,omitempty"`
 	Score  int     `json:"score"`
+}
+
+// RedditExport Sent is a Reddit export, as the bookmarklet writes it, that a request carries whole, such as a push's reddit_export.
+type RedditExport struct {
+	// Complete Complete is false where the export stopped partway, and no such export
+	// lands.
+	Complete bool `json:"complete"`
+
+	// Error Error is why an export stopped partway.
+	Error *string `json:"error,omitempty"`
+
+	// ExportedAt ExportedAt is when the export was written.
+	ExportedAt time.Time `json:"exported_at"`
+
+	// ExportedFrom ExportedFrom is the page that the export was written from.
+	ExportedFrom *string `json:"exported_from,omitempty"`
+
+	// Exporter Exporter names what wrote the export, such as the bookmarklet's version.
+	Exporter *string `json:"exporter,omitempty"`
+
+	// FirstPosition FirstPosition is the saved-list position of Items[0] where a part
+	// starts partway down the list.
+	FirstPosition *int `json:"first_position,omitempty"`
+
+	// Fullname Fullname is the post of a reddit-thread export, such as t3_aq7ggd.
+	Fullname *string `json:"fullname,omitempty"`
+
+	// Items Items are a reddit-saved export's entries, each a save as Reddit gave it
+	// under child, and its thread's listing under thread, null where Reddit
+	// refused it and thread_error says how.
+	Items *[]any `json:"items,omitempty"`
+
+	// Kind Kind is the bookmarklet's mode: a saved list's page, a subreddit's top
+	// posts, or one thread.
+	Kind RedditExportKind `json:"kind"`
+
+	// Listing Listing is a reddit-thread export's thread, as Reddit's JSON for the
+	// thread's page gives it: the post's listing, then its comments'.
+	Listing any `json:"listing,omitempty"`
+
+	// Machine Machine is the box that stored the export.
+	Machine *string `json:"machine,omitempty"`
+
+	// Part Part places a stored part within the file it was split from.
+	Part *RedditExportPart `json:"part,omitempty"`
+
+	// Period Period is the span of a reddit-top export's top posts, such as month.
+	Period *string `json:"period,omitempty"`
+
+	// Requested Requested is how many saves a reddit-saved export asked Reddit for.
+	Requested *int `json:"requested,omitempty"`
+
+	// Subreddits Subreddits are a reddit-top export's subreddits.
+	Subreddits *[]RedditSubreddit `json:"subreddits,omitempty"`
+
+	// User User is the Reddit user whose saved list a reddit-saved export read.
+	User *string `json:"user,omitempty"`
+}
+
+// RedditExportKind Kind is the bookmarklet's mode: a saved list's page, a subreddit's top
+// posts, or one thread.
+type RedditExportKind string
+
+// RedditExportPart Part places a stored part within the file it was split from.
+type RedditExportPart struct {
+	Index int `json:"index"`
+	Of    int `json:"of"`
+}
+
+// RedditListing defines model for RedditListing.
+type RedditListing struct {
+	Data struct {
+		Children []any `json:"children"`
+	} `json:"data"`
+}
+
+// RedditSubreddit Subreddit is one subreddit's top posts and each post's thread, by fullname.
+type RedditSubreddit struct {
+	FirstRank *int            `json:"first_rank,omitempty"`
+	Limit     int             `json:"limit"`
+	Listing   RedditListing   `json:"listing"`
+	Name      string          `json:"name"`
+	Threads   *map[string]any `json:"threads"`
 }
 
 // Refusal Refusal is the body of every answer that refuses a request, as goapiauth's own refusals write it.

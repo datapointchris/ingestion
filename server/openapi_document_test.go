@@ -19,6 +19,7 @@ import (
 	"github.com/invopop/jsonschema"
 
 	"github.com/datapointchris/ingestion/gatetrust"
+	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/schemas"
 )
 
@@ -51,9 +52,21 @@ func TestOpenAPIDocumentIsCurrent(t *testing.T) {
 	}
 }
 
-// qualifiedNames gives a schema name to each type whose Go name another reflected type shares.
-// Reflecting two types under one name fails until one of them is listed here.
-var qualifiedNames = map[reflect.Type]string{}
+// qualifiedNames gives a schema name to each type whose Go name another reflected type shares, or
+// that says too little outside its package, as redditexport's names do. Reflecting two types
+// under one name fails until one of them is listed here.
+var qualifiedNames = map[reflect.Type]string{
+	reflect.TypeFor[redditexport.Sent]():      "RedditExport",
+	reflect.TypeFor[redditexport.Part]():      "RedditExportPart",
+	reflect.TypeFor[redditexport.Subreddit](): "RedditSubreddit",
+	redditListing(): "RedditListing",
+}
+
+// redditListing is the type of a page of Reddit's things, which redditexport keeps to itself.
+func redditListing() reflect.Type {
+	field, _ := reflect.TypeFor[redditexport.Subreddit]().FieldByName("Listing")
+	return field.Type
+}
 
 // publishedBodyChecks names the published schema that a handler checks a request body against,
 // by the schema name of the body's type. The document lays that schema's constraints over the

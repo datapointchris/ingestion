@@ -250,13 +250,21 @@ Docling, and the newest done parse otherwise.
   feed's bytes.
 - **The push route tells a memo from a link by the body's opening.** An iPhone Shortcut sends a
   file's bytes under a Content-Type that it does not choose. So the route reads the first bytes.
-  It reads a `{` as JSON: a link's `url`, or a typed note's `text`. `server.SniffMemo` reads an
+  It reads a `{` as JSON: a link's `url`, a typed note's `text`, or a Reddit thread's
+  `reddit_export`. `server.SniffMemo` reads an
   M4A, MP3 or WAV header as a memo. Any other body
   answers 415 `media_not_read` before anything is stored. A memo's key, `memo/<hash>`, hashes the
   caller and the `Idempotency-Key`, so a retry lands on the first attempt's item. The route
   streams the recording to the blob volume, and fingerprints the connector and the recording
   alone. So a re-share replays, however it spells `recorded_at`. A note's key, `note/<hash>`,
   hashes the same pair, and the note lands as the owner's `text/markdown`.
+- **A pushed Reddit thread lands as a drop of its export lands, in the push's one write.**
+  Reddit answers a thread's JSON only to a signed-in page, so a client reads the thread and
+  pushes the bookmarklet's export whole as `reddit_export`. `redditexport.OneThread` refuses an
+  export that carries other than one save with its thread. `redditexport.Prepare` puts the
+  export's bytes and the save's on the volume, and `Prepared.LandIn` lands both in the write that
+  keeps the answer under its key. The label and the marks land on the save's sighting alone, so
+  the export routes nothing.
 - **A capture's label rides as a tag, and the declaration set owns the labels.** Every push may
   carry a label, marks and a context. The label and each mark land as tags on the sighting, so
   `connectors.Set.Tagged` matches a label against each destination's `capture_label` name, and
