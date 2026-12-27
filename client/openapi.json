@@ -70,7 +70,7 @@
           },
           "list": {
             "type": "string",
-            "description": "List names the content library list that the declaration set assigns\nto a capture placed here, and is empty for none. The label list serves\nit, and no hand-over reads it."
+            "description": "List names the content library list that an item placed here goes on,\nas route.ListOf reads it, and is empty for the list that the\ndestination's name gives."
           }
         },
         "additionalProperties": false,
@@ -182,7 +182,7 @@
           },
           "list": {
             "type": "string",
-            "description": "List names the content library list that the declaration set assigns\nto a marked capture, and is empty for none. The label list serves it,\nand no hand-over reads it."
+            "description": "List names the content library list that a placed item carrying the\nmark goes on, beside its destination's own, and is empty for none."
           }
         },
         "additionalProperties": false,
@@ -910,6 +910,19 @@
               }
             ]
           },
+          "marks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "client_id": {
             "anyOf": [
               {
@@ -957,6 +970,7 @@
           "lens",
           "playlist",
           "liked_match",
+          "marks",
           "client_id",
           "presented",
           "decided_after_ms",

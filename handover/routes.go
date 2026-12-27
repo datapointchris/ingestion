@@ -89,13 +89,13 @@ func body(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Log
 		server.Refuse(w, http.StatusUnprocessableEntity, server.CodeInvalidQuery, "task %s hands over no item", task.ID)
 		return
 	}
-	placedOn := placedOnIn(r.Context(), st)
+	declared := setInForce(r.Context(), st)
 	started := false
 	err = st.ReadHandOver(r.Context(), *task.ItemKey, func(read store.HandOverRead) error {
 		if !Finished(read.Records) {
 			return errNotFinished
 		}
-		head, parse := HeadOf(read.Records, placedOn)
+		head, parse := HeadOf(read.Records, declared)
 		head.Revision = max(read.Revision, 1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

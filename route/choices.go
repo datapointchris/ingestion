@@ -49,9 +49,13 @@ const (
 )
 
 // ListOf is the content library's list that an item placed on d goes on, and false where it goes
-// on none. It reads d by its name, as the articles and psyche choices name their destinations. A
-// dropped or archived item goes on none whatever its destination.
+// on none. It is the list that d's capture label names. Where d names none, it reads d by its name,
+// as the articles and psyche choices name their destinations. A dropped or archived item goes on
+// none whatever its destination.
 func ListOf(d connectors.Destination) (string, bool) {
+	if label := d.CaptureLabel; label != nil && label.List != "" {
+		return label.List, true
+	}
 	switch d.Name {
 	case ArticlesDestination:
 		return ListArticles, true

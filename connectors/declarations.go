@@ -174,9 +174,9 @@ type CaptureLabel struct {
 	// Key is the one letter that picks the label in a client's menu.
 	Key  string `json:"key" yaml:"key"`
 	Help string `json:"help" yaml:"help"`
-	// List names the content library list that the declaration set assigns
-	// to a capture placed here, and is empty for none. The label list serves
-	// it, and no hand-over reads it.
+	// List names the content library list that an item placed here goes on,
+	// as route.ListOf reads it, and is empty for the list that the
+	// destination's name gives.
 	List string `json:"list,omitempty" yaml:"list"`
 }
 
@@ -185,9 +185,8 @@ type CaptureLabel struct {
 type CaptureMark struct {
 	Name string `json:"name" yaml:"name"`
 	Key  string `json:"key" yaml:"key"`
-	// List names the content library list that the declaration set assigns
-	// to a marked capture, and is empty for none. The label list serves it,
-	// and no hand-over reads it.
+	// List names the content library list that a placed item carrying the
+	// mark goes on, beside its destination's own, and is empty for none.
 	List string `json:"list,omitempty" yaml:"list"`
 }
 

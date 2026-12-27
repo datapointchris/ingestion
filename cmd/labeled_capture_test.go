@@ -3,16 +3,19 @@ package cmd
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
+	"github.com/datapointchris/ingestion/handover"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
@@ -146,5 +149,111 @@ func TestATypedPatternCaptureLandsPlaced(t *testing.T) {
 	if n := p.count(t, `SELECT count(*) FROM sightings WHERE item_key LIKE 'memo/%' AND connector = 'desk-capture'
 		AND tags = '["pattern","psyche"]' AND context = ?`, context); n != 1 {
 		t.Errorf("%d memo sightings hold the query's label and mark and the header's context, want 1", n)
+	}
+}
+
+// Each typed note's label and marks against the destination that places it
+// and the library's lists that its hand-over takes it onto, as a note. The
+// label's destination gives its capture label's list, and each declared mark
+// adds its own. A person's decision that names marks takes the place of the
+// push's, as review's mark toggle writes one. A note under a label that the
+// set does not declare waits in review, so nothing hands it over.
+func TestEachCaptureLabelAndMarkTakesItsDestinationAndLists(t *testing.T) {
+	dir := exampleSetWith(t, captureDestinations)
+	if err := os.WriteFile(filepath.Join(dir, connectors.ConnectorsDir, "desk-capture.yml"), []byte(deskCaptureConnector), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := newGatedPipeline(t, dir)
+	library := newStandInLibrary(t, p.provider)
+	phone := phoneClient(t, p)
+	rows := []struct {
+		name        string
+		label       string
+		marks       []string
+		personMarks []string
+		destination string
+		lists       []string
+	}{
+		{
+			name: "A placed pattern reaches the library's patterns list as a note", label: "pattern",
+			destination: "patterns", lists: []string{"patterns"},
+		},
+		{
+			name: "The psyche mark adds the psyche list and keeps the home list", label: "pattern", marks: []string{"psyche"},
+			destination: "patterns", lists: []string{"patterns", "psyche"},
+		},
+		{
+			name: "A link takes the articles list that its label names", label: "link",
+			destination: "life-articles", lists: []string{"articles"},
+		},
+		{
+			name: "A marked link takes the articles and psyche lists", label: "link", marks: []string{"psyche"},
+			destination: "life-articles", lists: []string{"articles", "psyche"},
+		},
+		{
+			name: "A person's decision with no marks takes the push's psyche list away", label: "pattern", marks: []string{"psyche"},
+			personMarks: []string{}, destination: "patterns", lists: []string{"patterns"},
+		},
+		{
+			name: "A person's decision that marks psyche adds the psyche list", label: "pattern",
+			personMarks: []string{"psyche"}, destination: "patterns", lists: []string{"patterns", "psyche"},
+		},
+		{name: "An undeclared label waits in review and is handed over to no list", label: "someday", marks: []string{"psyche"}},
+	}
+	keys := make([]string, len(rows))
+	for i, row := range rows {
+		note := map[string]any{"connector": "desk-capture", "text": "# A pattern\nNoticed it again.", "label": row.label}
+		if row.marks != nil {
+			note["marks"] = row.marks
+		}
+		body, err := json.Marshal(note)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, raw := send(t, phone, http.MethodPost, p.api.URL+"/api/v1/items", fmt.Sprintf("row-%d", i), body)
+		if status != http.StatusCreated {
+			t.Fatalf("%s: the note's push answered %d %s, want 201", row.name, status, raw)
+		}
+		keys[i] = pushedKey(t, raw)
+	}
+	p.parse(t, extract.Builtin())
+	p.scanFindingNothing(t)
+	for i, row := range rows {
+		if row.personMarks == nil {
+			continue
+		}
+		if err := p.st.Update(t.Context(), func(tx *store.Tx) error {
+			_, err := tx.AddDecision(t.Context(), store.Decision{
+				ItemKey: keys[i], Gate: store.GateSide, Verdict: connectors.SidePersonal, DecidedBy: "person:a-person",
+				Cause: "unstated", Destination: &row.destination, Marks: row.personMarks,
+			})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.run(t, p.handOverSender(t, library))
+
+	for i, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			_, side, _ := p.decisions(t, keys[i])
+			held, handed := library.held(keys[i])
+			if row.destination == "" {
+				if side.Verdict != route.VerdictReview || handed {
+					t.Errorf("the note's side is %s, and the library holds it %v, want it waiting in review and held nowhere", side.Verdict, handed)
+				}
+				return
+			}
+			if side.Destination == nil || *side.Destination != row.destination {
+				t.Errorf("the note's side places it on %v, want %s", side.Destination, row.destination)
+			}
+			if !handed || held.Type != handover.TypeNote || held.Outcome != store.OutcomePlaced || !slices.Equal(held.Lists, row.lists) {
+				t.Errorf("the library holds %s as %s, want a placed note on %q", keys[i], jsonOf(held), row.lists)
+			}
+			if row.personMarks != nil && !slices.Equal(side.Marks, row.personMarks) {
+				t.Errorf("the person's decision reads marks %q, want %q", side.Marks, row.personMarks)
+			}
+			p.holdDecisionRecordsToSchema(t, keys[i])
+		})
 	}
 }

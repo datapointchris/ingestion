@@ -433,6 +433,10 @@ type Decision struct {
 	// LikedMatch is the match that an archive's channel like implies, on its
 	// side decision, and nil on every other decision.
 	LikedMatch *RuleMatch `json:"liked_match"`
+	// Marks is each capture mark that a person's choice in review gave the
+	// item, such as psyche, and nil on a decision that says nothing of
+	// marks. An empty list clears every mark that the item's sightings carry.
+	Marks []string `json:"marks"`
 	// Presented is the card as the person saw it when they decided, and
 	// DecidedAfterMS how long after it was drawn they decided. Both are nil
 	// on a decision that no card preceded, such as a rule's or a command's.

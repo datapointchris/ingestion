@@ -384,6 +384,7 @@ type DecisionView struct {
 	Lens           *string          `json:"lens"`
 	Playlist       *string          `json:"playlist"`
 	LikedMatch     *store.RuleMatch `json:"liked_match"`
+	Marks          []string         `json:"marks"`
 	ClientID       *string          `json:"client_id"`
 	Presented      *store.Presented `json:"presented"`
 	DecidedAfterMS *int64           `json:"decided_after_ms"`
@@ -815,7 +816,7 @@ type SectionView struct {
 func decisionView(d store.Decision) DecisionView {
 	return DecisionView{
 		Gate: d.Gate, Verdict: d.Verdict, DecidedBy: d.DecidedBy, Confidence: d.Confidence, Cause: d.Cause,
-		Destination: d.Destination, Note: d.Note, Lens: d.Lens, Playlist: d.Playlist, LikedMatch: d.LikedMatch, ClientID: d.ClientID,
+		Destination: d.Destination, Note: d.Note, Lens: d.Lens, Playlist: d.Playlist, LikedMatch: d.LikedMatch, Marks: d.Marks, ClientID: d.ClientID,
 		Presented: d.Presented, DecidedAfterMS: d.DecidedAfterMS, DecidedTS: d.DecidedTS,
 	}
 }

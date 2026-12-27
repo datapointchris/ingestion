@@ -55,6 +55,7 @@ type standInLibrary struct {
 // heldHandOver is what the stand-in reads of a hand-over it took.
 type heldHandOver struct {
 	Revision     int                `json:"revision"`
+	Type         string             `json:"type"`
 	Outcome      string             `json:"outcome"`
 	OutcomeCause string             `json:"outcome_cause"`
 	Lists        []string           `json:"lists"`

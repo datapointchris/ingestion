@@ -130,6 +130,7 @@ const (
 	TypeArticle      = "article"
 	TypeDocument     = "document"
 	TypeMemo         = "memo"
+	TypeNote         = "note"
 	TypeRecording    = "recording"
 	TypeRedditPost   = "reddit-post"
 	TypeVideo        = "video"
@@ -149,11 +150,14 @@ func Finished(r store.ItemRecords) bool {
 	return false
 }
 
-// typeOf is the content library's type of item.
+// typeOf is the content library's type of item. A typed note and each of its
+// parts are notes by their key, whatever media type a part takes.
 func typeOf(item store.Item) string {
 	switch {
 	case strings.HasPrefix(item.Key, itemkey.Week+"/"):
 		return TypeWeeklyUpdate
+	case strings.HasPrefix(item.Key, itemkey.Note+"/"):
+		return TypeNote
 	case item.MediaType == ypl.MediaTypeVideo:
 		return TypeVideo
 	case item.MediaType == redditexport.MediaTypeSave:
@@ -168,15 +172,13 @@ func typeOf(item store.Item) string {
 	return TypeDocument
 }
 
-// PlacedOn is the destination in the set in force that a side decision places
-// its item on: the one it names, else its side's default. It answers false
-// where the set declares neither.
-type PlacedOn func(side store.Decision) (connectors.Destination, bool)
+// SetInForce reads the declaration set in force, and false where none reads.
+type SetInForce func() (connectors.Set, bool)
 
 // HeadOf is r's head at revision 0, with the reading parse that its body
-// carries, and nil where r holds no done parse. placedOn names the
-// destination of the decision that placed it.
-func HeadOf(r store.ItemRecords, placedOn PlacedOn) (Head, *store.Output) {
+// carries, and nil where r holds no done parse. declared gives the
+// destinations and marks that its lists come from.
+func HeadOf(r store.ItemRecords, declared SetInForce) (Head, *store.Output) {
 	outcome, decided := r.Outcome()
 	h := Head{
 		Key: r.Item.Key, Type: typeOf(r.Item), Title: r.Item.Title, URL: r.Item.URL,
@@ -184,7 +186,7 @@ func HeadOf(r store.ItemRecords, placedOn PlacedOn) (Head, *store.Output) {
 		Flow: r.Item.FlowID, Outcome: outcome, Liked: likedOf(r, outcome, decided), Zone: r.Item.Zone,
 		ScanCleared: store.ScanCleared(r.Item, r.Outputs), Original: originalOf(r),
 		Annotations: append(critiquesOf(r.Outputs), textNotReadOf(r)...),
-		Note:        noteOf(r.Decisions), Tags: tagsOf(r.Sightings), Lists: listsOf(outcome, decided, placedOn),
+		Note:        noteOf(r.Decisions), Tags: tagsOf(r.Sightings), Lists: listsOf(r, outcome, decided, declared),
 	}
 	if decided != nil {
 		h.OutcomeCause = causeWords(decided.Cause)
@@ -200,8 +202,8 @@ func HeadOf(r store.ItemRecords, placedOn PlacedOn) (Head, *store.Output) {
 
 // Digest names what a hand-over of r sends: its head and the parse whose text
 // it carries. Two reads that digest alike send the same body.
-func Digest(r store.ItemRecords, placedOn PlacedOn) (string, error) {
-	h, parse := HeadOf(r, placedOn)
+func Digest(r store.ItemRecords, declared SetInForce) (string, error) {
+	h, parse := HeadOf(r, declared)
 	var ref struct {
 		Head  Head    `json:"head"`
 		Parse *string `json:"parse"`
@@ -397,18 +399,58 @@ func tagsOf(sightings []store.Sighting) []string {
 	return tags
 }
 
-// listsOf is the list that a placed item goes on, by the destination that its
-// placement places it on, and none for any other outcome.
-func listsOf(outcome string, decided *store.Decision, placedOn PlacedOn) []string {
-	if outcome != store.OutcomePlaced || decided == nil || placedOn == nil {
+// listsOf is each list that a placed item goes on: its destination's, as
+// route.ListOf reads it, then the list of each declared mark that the item
+// carries, in the order the set declares them. Any other outcome goes on none.
+func listsOf(r store.ItemRecords, outcome string, decided *store.Decision, declared SetInForce) []string {
+	if outcome != store.OutcomePlaced || decided == nil || declared == nil {
 		return nil
 	}
-	destination, ok := placedOn(*decided)
+	set, ok := declared()
 	if !ok {
 		return nil
 	}
-	if list, ok := route.ListOf(destination); ok {
-		return []string{list}
+	var lists []string
+	if destination, ok := placedOn(set, *decided); ok {
+		if list, ok := route.ListOf(destination); ok {
+			lists = append(lists, list)
+		}
 	}
-	return nil
+	marks := marksOf(r)
+	for _, mark := range set.Marks {
+		if mark.List != "" && slices.Contains(marks, mark.Name) && !slices.Contains(lists, mark.List) {
+			lists = append(lists, mark.List)
+		}
+	}
+	return lists
+}
+
+// placedOn is the destination in set that a side decision places its item on:
+// the one it names, else its side's default, and false where set declares
+// neither.
+func placedOn(set connectors.Set, side store.Decision) (connectors.Destination, bool) {
+	if side.Destination != nil {
+		return set.Destination(*side.Destination)
+	}
+	return set.SideDefault(side.Verdict)
+}
+
+// marksOf is the words that may name the item's marks: those of the newest
+// decision that names marks, as a person's choice in review writes them, and
+// otherwise each tag that a sighting carries, which holds a push's marks.
+func marksOf(r store.ItemRecords) []string {
+	var newest *store.Decision
+	for i := range r.Decisions {
+		d := &r.Decisions[i]
+		if d.Marks == nil {
+			continue
+		}
+		if newest == nil || d.DecidedTS > newest.DecidedTS || (d.DecidedTS == newest.DecidedTS && d.Sequence > newest.Sequence) {
+			newest = d
+		}
+	}
+	if newest != nil {
+		return newest.Marks
+	}
+	return tagsOf(r.Sightings)
 }

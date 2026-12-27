@@ -421,11 +421,17 @@ marks:
   No other destination's tag may be the name. A push-only destination, and one whose deliverer
   adds to a playlist, offers no label.
 - **`key` is the one letter that picks the label in a client's menu**, and `help` is its one
-  line. `list` names the content library list that the set assigns to a capture placed here. The
-  label list serves it, and no hand-over reads it.
+  line. `list` names the content library list that an item placed here goes on, and the hand-over
+  puts it there. A destination that names no `list` keeps the list its name gives: `life-articles`
+  goes on `articles`, and `psyche` on `psyche`.
 - **A mark is a word added beside the label.** `marks:` sits beside `destinations:` in the same
   file. A mark lands as one more tag and places nothing, so no tag or label may be its name. No
   two labels or marks share a key.
+- **A placed item that carries a mark goes on the mark's `list` too**, beside its destination's
+  list. So a pattern marked psyche goes on `patterns` and on `psyche`. The hand-over reads an
+  item's marks from its sightings' tags. Where a decision names marks, as review's mark toggle
+  writes them, the newest such decision's marks take their place, so a person can clear a mark
+  that a push carried. A dropped or archived item goes on no list, marked or not.
 - **`GET /api/v1/captures/labels` answers each label and mark of the set in force**, with each
   label's destination and side. A capture client builds its menu from it, so a new label is one
   declaration line. It answers `schemas/capture-labels.schema.json`.
