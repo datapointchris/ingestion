@@ -546,6 +546,9 @@ The tab button's test drives the Chromium-family browser that `INGESTION_TEST_BR
 headless on a scratch profile, and skips without it. The browser starts the test binary itself as
 the native messaging host.
 
+The take's scenario, whose name carries `Recorded`, records a generated tone through the ffmpeg on
+PATH, and skips without one. `release/install-tools <dir> ffmpeg` installs the pinned build.
+
 ## Releasing
 
 A push to `main` runs `release.yml`. It validates through `validate.yml`, then go-semantic-release
