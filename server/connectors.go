@@ -74,6 +74,7 @@ type DeclarationsAnswer struct {
 	Connectors    int    `json:"connectors"`
 	RoutingRules  int    `json:"routing_rules"`
 	Destinations  int    `json:"destinations"`
+	Marks         int    `json:"marks"`
 }
 
 // invalidDeclarations is the refusal of a set holding invalid declarations,
@@ -244,6 +245,7 @@ func ConnectorRoutes(cfg ConnectorConfig) Routes {
 		r.Handle(RouteConnectorRelease, h.release)
 		r.Handle(RouteConnectorDrops, h.drop)
 		r.Handle(RouteItemsPush, h.push)
+		r.Handle(RouteCaptureLabels, h.captureLabels)
 	}
 }
 
@@ -294,7 +296,8 @@ func (h connectorHandlers) apply(w http.ResponseWriter, r *http.Request) {
 	}
 	if !applied.Unchanged {
 		h.cfg.Log.Info("applied declarations", "commit", applied.Commit, "by", applied.AppliedBy,
-			"connectors", len(set.Connectors), "routing_rules", len(set.RoutingRules), "destinations", len(set.Destinations))
+			"connectors", len(set.Connectors), "routing_rules", len(set.RoutingRules), "destinations", len(set.Destinations),
+			"marks", len(set.Marks))
 		if h.cfg.Scheduler != nil {
 			h.cfg.Scheduler.Wake()
 		}
@@ -302,7 +305,7 @@ func (h connectorHandlers) apply(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, DeclarationsAnswer{
 		SchemaVersion: 1, Commit: applied.Commit, AppliedTS: applied.AppliedTS, AppliedBy: applied.AppliedBy,
 		Unchanged: applied.Unchanged, Connectors: len(set.Connectors), RoutingRules: len(set.RoutingRules),
-		Destinations: len(set.Destinations),
+		Destinations: len(set.Destinations), Marks: len(set.Marks),
 	})
 }
 

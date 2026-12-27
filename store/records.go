@@ -160,6 +160,10 @@ const (
 // route sniffs, audio-whisper transcribes, and SplitsIntoTopics reads.
 var MemoMediaTypes = []string{MediaTypeAudioMP4, MediaTypeAudioMPEG, MediaTypeAudioWAV}
 
+// MediaTypeMarkdown is a markdown document's media type, as a note that a
+// person typed lands. extract's markdown-sections parses it.
+const MediaTypeMarkdown = "text/markdown"
+
 // SplitsIntoTopics says whether the item is a memo, a recording of the
 // owner's own words, which the topics stage splits into one child per topic.
 // A memo passes no quality gate, and routes nothing of its own once it is
@@ -197,6 +201,11 @@ type Sighting struct {
 	// an arrival that changed them, or by a refresh that read them, changed or
 	// not. It is nil where no read has taken any.
 	MetricsReadTS *string `json:"metrics_read_ts"`
+	// Context is the moment that a person's capture was made in, as the
+	// capturing client sent it, a JSON object kept whole: such as the window
+	// and the directory that had focus. It reads as JSON null where no arrival
+	// sent one, and the newest arrival that sends one replaces it.
+	Context json.RawMessage `json:"context"`
 }
 
 // Blob is landed bytes, written once.
@@ -804,8 +813,8 @@ type Cursor struct {
 	UpdatedTS  string  `json:"updated_ts"`
 }
 
-// Declarations is one applied set of connectors, routing rules and
-// destinations, each declaration as its JSON.
+// Declarations is one applied set of connectors, routing rules,
+// destinations and capture marks, each declaration as its JSON.
 type Declarations struct {
 	Commit       string            `json:"commit"`
 	AppliedTS    string            `json:"applied_ts"`
@@ -813,6 +822,7 @@ type Declarations struct {
 	Connectors   []json.RawMessage `json:"connectors"`
 	RoutingRules []json.RawMessage `json:"routing_rules"`
 	Destinations []json.RawMessage `json:"destinations"`
+	Marks        []json.RawMessage `json:"marks"`
 }
 
 // The keyed routes, as a KeyedRequest's Route names each. KeyedRoutes lists

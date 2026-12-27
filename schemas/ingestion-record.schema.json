@@ -31,9 +31,9 @@
   ],
   "$defs": {
     "item_key": {
-      "description": "An item's key, which names the artifact: reddit/<fullname>, youtube/<video id>, url/<16 hex>, file/<16 hex>, memo/<16 hex> or week/<series>-<ISO week>, and <parent key>#<n> for a child.",
+      "description": "An item's key, which names the artifact: reddit/<fullname>, youtube/<video id>, url/<16 hex>, file/<16 hex>, memo/<16 hex>, note/<16 hex> or week/<series>-<ISO week>, and <parent key>#<n> for a child.",
       "type": "string",
-      "pattern": "^(reddit|youtube|url|file|memo|week)/[A-Za-z0-9_-]+(#[0-9]+)*$"
+      "pattern": "^(reddit|youtube|url|file|memo|note|week)/[A-Za-z0-9_-]+(#[0-9]+)*$"
     },
     "zone": {
       "description": "Who wrote the content: outside for an outsider, owner for the owner. The strictest wins, and outside is stricter.",
@@ -129,7 +129,8 @@
         "written_ts": {"description": "When the store last wrote the row, on an arrival or on a refresh of its metrics. The row's stamp is written_ts, or last_seen_ts where written_ts is null. Null or absent on a row written before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "metrics_read_ts": {"description": "When the metrics were last taken from the source, by an arrival that changed them or by a refresh that read them, changed or not. Null where no read stamped them, and absent from a record shipped before the store kept it.", "anyOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
         "external_key": {"description": "The connector's own key for the artifact, such as a canonical URL or a post's id.", "type": "string"},
-        "fields": {"description": "Values the connector read from the source's payload, by name, such as a Reddit save's subreddit, which a routing rule matches.", "type": "object", "additionalProperties": {"type": "string"}}
+        "fields": {"description": "Values the connector read from the source's payload, by name, such as a Reddit save's subreddit, which a routing rule matches.", "type": "object", "additionalProperties": {"type": "string"}},
+        "context": {"description": "The moment that a person's capture was made in, as the capturing client sent it beside the push, kept whole: such as the window, the pane and the directory that had focus, and the commands run there. The person's own client wrote it. The newest push that landed with one replaced it. A retry that replays its Idempotency-Key leaves it as it was. Null where no push sent one, and absent from a record shipped before the store kept it.", "type": ["object", "null"]}
       }
     },
     "blobs": {
@@ -465,7 +466,8 @@
         "applied_by": {"description": "The login that applied the set.", "type": "string"},
         "connectors": {"type": "array", "items": {"$ref": "connector.schema.json"}},
         "routing_rules": {"type": "array", "items": {"$ref": "routing-rules.schema.json#/$defs/rule"}},
-        "destinations": {"type": "array", "items": {"$ref": "destinations.schema.json#/$defs/destination"}}
+        "destinations": {"type": "array", "items": {"$ref": "destinations.schema.json#/$defs/destination"}},
+        "marks": {"description": "Each mark that a person may add to a capture, as destinations.yml declares it. Absent from a record shipped before the store kept it.", "type": "array", "items": {"$ref": "destinations.schema.json#/$defs/mark"}}
       }
     },
     "keyed_requests": {

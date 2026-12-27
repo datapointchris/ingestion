@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/datapointchris/ingestion/schemas/declarations.schema.json",
   "title": "A set of declarations to apply",
-  "description": "What PUT /api/v1/declarations reads, and what `ingestion connectors apply` sends from a directory: every connector, routing rule and destination, applied whole under the commit they came from.",
+  "description": "What PUT /api/v1/declarations reads, and what `ingestion connectors apply` sends from a directory: every connector, routing rule, destination and capture mark, applied whole under the commit they came from.",
   "type": "object",
   "additionalProperties": false,
   "required": ["commit", "replaces", "connectors"],
@@ -11,6 +11,7 @@
     "replaces": {"description": "The commit the caller saw in force, and null where it saw no set. Where another commit is in force, the service refuses the apply with 409 declarations_moved, unless this commit is the one in force already.", "type": ["string", "null"], "maxLength": 200},
     "connectors": {"type": "array", "items": {"$ref": "connector.schema.json"}},
     "routing_rules": {"type": ["array", "null"], "items": {"$ref": "routing-rules.schema.json#/$defs/rule"}},
-    "destinations": {"type": ["array", "null"], "items": {"$ref": "destinations.schema.json#/$defs/destination"}}
+    "destinations": {"type": ["array", "null"], "items": {"$ref": "destinations.schema.json#/$defs/destination"}},
+    "marks": {"type": ["array", "null"], "items": {"$ref": "destinations.schema.json#/$defs/mark"}}
   }
 }

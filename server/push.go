@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -17,6 +20,7 @@ import (
 	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/route"
+	"github.com/datapointchris/ingestion/schemas"
 	"github.com/datapointchris/ingestion/store"
 )
 
@@ -139,15 +143,37 @@ type LinkExtractors interface {
 	PageMediaType() (string, bool)
 }
 
-// PushRequest is what POST /api/v1/items reads as a link.
+// PushRequest is what POST /api/v1/items reads as JSON: a link, or a note
+// that the person typed.
 type PushRequest struct {
-	// Connector names the push connector that the link arrives through, one
+	// Connector names the push connector that the item arrives through, one
 	// that the set in force declares.
 	Connector string `json:"connector"`
-	// URL is the link, an http or https URL naming a host.
-	URL string `json:"url"`
-	// Destination is where the person places the item, one that the set in
-	// force declares. Empty leaves the item to the gates.
+	// URL is the link, an http or https URL naming a host. A push names a url
+	// or a text, and never both.
+	URL string `json:"url,omitempty"`
+	// Text is a note that the person typed, as markdown, which lands as the
+	// owner's under note/<hash>, one parse unit per heading.
+	Text string `json:"text,omitempty"`
+	// Label is the capture label that the person picked, as GET
+	// /api/v1/captures/labels names each. It lands as a tag on the item's
+	// sighting, so a label that the set in force declares places the item. An
+	// undeclared label lands too, and its item waits in review.
+	Label string `json:"label,omitempty"`
+	// Marks are the marks that the person added, each of which lands as a
+	// tag on the sighting.
+	Marks []string `json:"marks,omitempty"`
+	// Context is the moment that the capture was made in, a JSON object that
+	// the sighting keeps whole, such as the window and the directory that had
+	// focus.
+	Context json.RawMessage `json:"context,omitempty" jsonschema:"type=object"`
+	// RecordedAt is when a note was written, as an RFC 3339 time, and becomes
+	// its item's source time. A link names none, because its page's time is
+	// its source time.
+	RecordedAt string `json:"recorded_at,omitempty"`
+	// Destination is where the person places a link, one that the set in
+	// force declares. Empty leaves the item to the gates. A note names none,
+	// because its label places it.
 	Destination string `json:"destination,omitempty"`
 	// Login is the person that a service's push acts for, which a push that
 	// names its destination needs, because the placement is that person's. A
@@ -161,9 +187,10 @@ type PushRequest struct {
 
 // push lands what the body carries, which it tells apart by the body's
 // leading bytes rather than its Content-Type: a JSON object is a link, which
-// lands outside, and a memo's audio lands as the owner's. Any other body
-// answers 415 and stores nothing. It answers schemas/push.schema.json, and is
-// keyed as a drop is.
+// lands outside, or a typed note, and a memo's audio lands as the owner's.
+// Any other body answers 415 and stores nothing. Each may carry a label,
+// marks and the capture's context. It answers schemas/push.schema.json, and
+// is keyed as a drop is.
 func (h connectorHandlers) push(w http.ResponseWriter, r *http.Request) {
 	body := bufio.NewReaderSize(http.MaxBytesReader(w, r.Body, MaxMemoBytes), sniffBytes)
 	head, err := body.Peek(sniffBytes)
@@ -200,15 +227,32 @@ func (h connectorHandlers) push(w http.ResponseWriter, r *http.Request) {
 // that names its destination is the person's placement, written in the
 // landing's write, so no gate and no model stage reads the item. A push's
 // title fills an item that holds no title, whether the push lands it or the
-// service held it. A held item's push queues no parse.
+// service held it. A held item's push queues no parse. A body that names a
+// text instead is a note, which pushNote lands.
 func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw io.Reader) {
 	key := RequestKey(r)
 	var body PushRequest
 	if !decodeFrom(w, raw, &body) {
 		return
 	}
-	if body.Connector == "" || body.URL == "" {
-		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a push names its connector and its url")
+	if body.Connector == "" || (body.URL == "") == (strings.TrimSpace(body.Text) == "") {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a push names its connector, and its url or its text but not both")
+		return
+	}
+	captured, err := captureOf(body.Label, body.Marks)
+	if err == nil {
+		captured.context, err = contextObject(body.Context)
+	}
+	if err != nil {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "%v, so nothing was stored", err)
+		return
+	}
+	if body.URL == "" {
+		h.pushNote(w, r, body, captured)
+		return
+	}
+	if body.RecordedAt != "" {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "recorded_at dates a note, and a link's source time is its page's, so nothing was stored")
 		return
 	}
 	link, err := itemkey.CanonicalURL(body.URL)
@@ -253,9 +297,10 @@ func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw 
 	}
 	caller := CallerOf(r)
 	title := strings.TrimSpace(body.Title)
-	parts := []string{store.KeyedRoutePushes, c.Name, link, body.Destination}
+	// A push with no label, marks or title keeps the fingerprint that its key
+	// stored before a push carried them.
+	parts := append([]string{store.KeyedRoutePushes, c.Name, link, body.Destination}, captured.fingerprintParts()...)
 	if title != "" {
-		// A push with no title keeps the fingerprint that its key stored.
 		parts = append(parts, title)
 	}
 	fingerprint := fingerprintOf(parts...)
@@ -270,7 +315,8 @@ func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw 
 			return err
 		}
 		landed, err := h.cfg.Lander.LandIn(r.Context(), tx, landing.Arrival{
-			Connector: c.Name, Zone: store.Outside, Key: itemKey, MediaType: mediaType, URL: landAt, Tags: c.Tags, Title: title,
+			Connector: c.Name, Zone: store.Outside, Key: itemKey, MediaType: mediaType, URL: landAt, Tags: captured.tags(c.Tags), Title: title,
+			Context: captured.context,
 		})
 		if err != nil {
 			return err
@@ -318,26 +364,33 @@ func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw 
 // out, so a re-share that spells the time another way still replays. Landing
 // streams the audio to the blob volume under its SHA-256, and queues its
 // transcript. The query's recorded_at, an RFC 3339 time, is the item's source
-// time, and without it the landing time stands. A memo past MaxMemoBytes
-// answers 413.
+// time, and without it the landing time stands. The query's label and each
+// mark land as tags, and the fingerprint names them, so a retry that changes
+// them answers 409. The CaptureContextHeader carries the capture's context.
+// A memo past MaxMemoBytes answers 413.
 func (h connectorHandlers) pushMemo(w http.ResponseWriter, r *http.Request, body io.Reader, mediaType string) {
 	query, ok := readQuery[MemoQuery](w, r)
 	if !ok {
 		return
 	}
-	name, recordedAt := query.Connector, query.RecordedAt
+	name := query.Connector
 	if name == "" {
 		Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "a memo names its push connector in the query, as ?connector=phone, so nothing was stored")
 		return
 	}
-	var recorded time.Time
-	if recordedAt != "" {
-		var err error
-		if recorded, err = time.Parse(time.RFC3339, recordedAt); err != nil {
-			Refuse(w, http.StatusBadRequest, CodeInvalidQuery,
-				"recorded_at is an RFC 3339 time, such as 2026-11-27T14:02:11-05:00, not %q, so nothing was stored", recordedAt)
-			return
-		}
+	recorded, err := recordedTime(query.RecordedAt)
+	if err != nil {
+		Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "%v, so nothing was stored", err)
+		return
+	}
+	captured, err := captureOf(query.Label, query.Mark)
+	if err != nil {
+		Refuse(w, http.StatusBadRequest, CodeInvalidQuery, "%v, so nothing was stored", err)
+		return
+	}
+	if captured.context, err = headerContext(r.Header.Get(CaptureContextHeader)); err != nil {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "%v, so nothing was stored", err)
+		return
 	}
 	c, ok := h.pushConnector(w, r, name)
 	if !ok {
@@ -358,13 +411,15 @@ func (h connectorHandlers) pushMemo(w http.ResponseWriter, r *http.Request, body
 			read.refuse(w)
 			return "", false
 		}
-		return fingerprintOf(store.KeyedRoutePushes, c.Name, mediaType, hex.EncodeToString(hashed.Sum(nil))), true
+		parts := append([]string{store.KeyedRoutePushes, c.Name, mediaType, hex.EncodeToString(hashed.Sum(nil))}, captured.fingerprintParts()...)
+		return fingerprintOf(parts...), true
 	}
 	answer, ok := h.landKeyed(w, r, keyedLanding{
 		route: store.KeyedRoutePushes, connector: c, fingerprint: fingerprint,
 		land: func() ([]landing.Landed, string, bool) {
 			landed, err := h.cfg.Lander.Land(r.Context(), landing.Arrival{
-				Connector: c.Name, Zone: store.Owner, Key: itemKey, MediaType: mediaType, Body: audio, SourceTime: recorded, Tags: c.Tags,
+				Connector: c.Name, Zone: store.Owner, Key: itemKey, MediaType: mediaType, Body: audio, SourceTime: recorded,
+				Tags: captured.tags(c.Tags), Context: captured.context,
 			})
 			switch {
 			case read.err != nil:
@@ -382,7 +437,157 @@ func (h connectorHandlers) pushMemo(w http.ResponseWriter, r *http.Request, body
 		return
 	}
 	h.cfg.Log.Info("landed a memo", "connector", c.Name, "item", itemKey, "created", answer.Items[0].Created, "media_type", mediaType,
-		"bytes", read.n, "sha256", hex.EncodeToString(hashed.Sum(nil)))
+		"bytes", read.n, "sha256", hex.EncodeToString(hashed.Sum(nil)), "label", captured.label, "marks", captured.marks)
+}
+
+// pushNote lands body's text, a note that the person typed, as the owner's
+// markdown under itemkey.FromNote of the caller and the Idempotency-Key, so a
+// retry lands on the first attempt's item. markdown-sections parses it, one
+// unit per heading. The body's label and marks land as tags, and a declared
+// label places the note at the tag rung. The fingerprint names the text, the
+// label and the marks, and leaves recorded_at out, as a memo's does. A note
+// that names a destination answers 400, because its label places it.
+func (h connectorHandlers) pushNote(w http.ResponseWriter, r *http.Request, body PushRequest, captured capture) {
+	if body.Destination != "" {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a note is placed by its label and names no destination, so nothing was stored")
+		return
+	}
+	recorded, err := recordedTime(body.RecordedAt)
+	if err != nil {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "%v, so nothing was stored", err)
+		return
+	}
+	c, ok := h.pushConnector(w, r, body.Connector)
+	if !ok {
+		return
+	}
+	itemKey, err := itemkey.FromNote(CallerOf(r), RequestKey(r))
+	if err != nil {
+		h.internal(w, r, "key the note", err)
+		return
+	}
+	text := sha256.Sum256([]byte(body.Text))
+	title := strings.TrimSpace(body.Title)
+	parts := append([]string{store.KeyedRoutePushes, c.Name, store.MediaTypeMarkdown, hex.EncodeToString(text[:])}, captured.fingerprintParts()...)
+	if title != "" {
+		parts = append(parts, title)
+	}
+	fingerprint := fingerprintOf(parts...)
+	answer, ok := h.landKeyed(w, r, keyedLanding{
+		route: store.KeyedRoutePushes, connector: c, fingerprint: func() (string, bool) { return fingerprint, true },
+		land: func() ([]landing.Landed, string, bool) {
+			landed, err := h.cfg.Lander.Land(r.Context(), landing.Arrival{
+				Connector: c.Name, Zone: store.Owner, Key: itemKey, MediaType: store.MediaTypeMarkdown, Body: strings.NewReader(body.Text),
+				SourceTime: recorded, Tags: captured.tags(c.Tags), Context: captured.context, Title: title,
+			})
+			if err != nil {
+				h.internal(w, r, "land the note", err)
+				return nil, "", false
+			}
+			return []landing.Landed{landed}, fingerprint, true
+		},
+	})
+	if !ok {
+		return
+	}
+	h.cfg.Log.Info("landed a note", "connector", c.Name, "item", itemKey, "created", answer.Items[0].Created,
+		"bytes", len(body.Text), "label", captured.label, "marks", captured.marks)
+}
+
+// CaptureContextHeader carries a memo's capture context, as base64 of its
+// JSON object, because a memo's body is its recording.
+const CaptureContextHeader = "Capture-Context"
+
+// capture is what a push carries about the moment it was captured in: the
+// label that the person picked, the marks they added, and the context.
+type capture struct {
+	label   string
+	marks   []string
+	context json.RawMessage
+}
+
+// captureOf is the capture that label and marks name, and an error where the
+// label or a mark is no tag.
+func captureOf(label string, marks []string) (capture, error) {
+	tag, err := schemas.Compiled("connector.schema.json#/$defs/tag")
+	if err != nil {
+		return capture{}, err
+	}
+	if label != "" && len(schemas.Problems(tag, label)) > 0 {
+		return capture{}, fmt.Errorf("label %q is no tag: a tag is lowercase letters, digits, and . _ : -", label)
+	}
+	for _, mark := range marks {
+		if len(schemas.Problems(tag, mark)) > 0 {
+			return capture{}, fmt.Errorf("mark %q is no tag: a tag is lowercase letters, digits, and . _ : -", mark)
+		}
+	}
+	return capture{label: label, marks: slices.Compact(slices.Sorted(slices.Values(marks)))}, nil
+}
+
+// contextObject is raw compacted, and nil where raw is empty or null. It is
+// an error where raw is no JSON object.
+func contextObject(raw json.RawMessage) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &object); err != nil || object == nil {
+		return nil, errors.New("a capture's context is a JSON object")
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, trimmed); err != nil {
+		return nil, err
+	}
+	return compact.Bytes(), nil
+}
+
+// tags is the connector's tags, with the label and each mark beside them.
+func (c capture) tags(connector []string) []string {
+	out := slices.Clone(connector)
+	if c.label != "" {
+		out = append(out, c.label)
+	}
+	return append(out, c.marks...)
+}
+
+// fingerprintParts names the label and the marks in a keyed push's
+// fingerprint, and nothing where the push carries neither, so a push that
+// carries none keeps the fingerprint that its key stored before a push could.
+func (c capture) fingerprintParts() []string {
+	if c.label == "" && len(c.marks) == 0 {
+		return nil
+	}
+	return []string{"label=" + c.label, "marks=" + strings.Join(c.marks, ",")}
+}
+
+// headerContext is the capture context that a CaptureContextHeader's value
+// names, as base64 of a JSON object, and nil where the value is empty.
+func headerContext(value string) (json.RawMessage, error) {
+	if value = strings.TrimSpace(value); value == "" {
+		return nil, nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(value)
+	if err == nil {
+		var context json.RawMessage
+		if context, err = contextObject(raw); err == nil {
+			return context, nil
+		}
+	}
+	return nil, fmt.Errorf("%s is base64 of a JSON object: %w", CaptureContextHeader, err)
+}
+
+// recordedTime is the RFC 3339 time that recordedAt names, and the zero time
+// where it names none.
+func recordedTime(recordedAt string) (time.Time, error) {
+	if recordedAt == "" {
+		return time.Time{}, nil
+	}
+	recorded, err := time.Parse(time.RFC3339, recordedAt)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("recorded_at is an RFC 3339 time, such as 2026-11-27T14:02:11-05:00, not %q", recordedAt)
+	}
+	return recorded, nil
 }
 
 // memoBody reads a memo's body, and counts what it read. It keeps the first

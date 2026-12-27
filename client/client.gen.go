@@ -93,6 +93,11 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/blobs/unpaired (the `ListUnpairedBlobs` operationId).
 	ListUnpairedBlobs(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListCaptureLabels Each capture label and mark that the set in force declares, which a push may carry
+	//
+	// Corresponds with GET /api/v1/captures/labels (the `ListCaptureLabels` operationId).
+	ListCaptureLabels(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListConnectors Each connector in the set in force
 	//
 	// Corresponds with GET /api/v1/connectors (the `ListConnectors` operationId).
@@ -156,14 +161,14 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/items (the `ListItems` operationId).
 	ListItems(ctx context.Context, params *ListItemsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PushItemWithBody Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItemWithBody Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /api/v1/items (the `PushItem` operationId).
 	PushItemWithBody(ctx context.Context, params *PushItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PushItem Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItem Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -376,6 +381,21 @@ func (c *Client) ListUnpairedBlobs(ctx context.Context, reqEditors ...RequestEdi
 	return c.Client.Do(req)
 }
 
+// ListCaptureLabels Each capture label and mark that the set in force declares, which a push may carry
+//
+// Corresponds with GET /api/v1/captures/labels (the `ListCaptureLabels` operationId).
+func (c *Client) ListCaptureLabels(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListCaptureLabelsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListConnectors Each connector in the set in force
 //
 // Corresponds with GET /api/v1/connectors (the `ListConnectors` operationId).
@@ -549,7 +569,7 @@ func (c *Client) ListItems(ctx context.Context, params *ListItemsParams, reqEdit
 	return c.Client.Do(req)
 }
 
-// PushItemWithBody Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+// PushItemWithBody Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 //
 // Takes any type of body and a specified content type.
 //
@@ -566,7 +586,7 @@ func (c *Client) PushItemWithBody(ctx context.Context, params *PushItemParams, c
 	return c.Client.Do(req)
 }
 
-// PushItem Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+// PushItem Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1100,6 +1120,33 @@ func NewListUnpairedBlobsRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListCaptureLabelsRequest constructs an http.Request for the ListCaptureLabels method
+func NewListCaptureLabelsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/captures/labels"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListConnectorsRequest constructs an http.Request for the ListConnectors method
 func NewListConnectorsRequest(server string) (*http.Request, error) {
 	var err error
@@ -1543,6 +1590,30 @@ func NewPushItemRequestWithBody(server string, params *PushItemParams, contentTy
 
 		}
 
+		if params.Label != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "label", *params.Label, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Mark != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "mark", *params.Mark, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -1566,6 +1637,17 @@ func NewPushItemRequestWithBody(server string, params *PushItemParams, contentTy
 		}
 
 		req.Header.Set("Idempotency-Key", headerParam0)
+
+		if params.CaptureContext != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "Capture-Context", *params.CaptureContext, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Capture-Context", headerParam1)
+		}
 
 	}
 
@@ -2553,6 +2635,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/blobs/unpaired (the `ListUnpairedBlobs` operationId).
 	ListUnpairedBlobsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListUnpairedBlobsResponse, error)
 
+	// ListCaptureLabelsWithResponse Each capture label and mark that the set in force declares, which a push may carry
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/captures/labels (the `ListCaptureLabels` operationId).
+	ListCaptureLabelsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListCaptureLabelsResponse, error)
+
 	// ListConnectorsWithResponse Each connector in the set in force
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -2630,14 +2719,14 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/items (the `ListItems` operationId).
 	ListItemsWithResponse(ctx context.Context, params *ListItemsParams, reqEditors ...RequestEditorFn) (*ListItemsResponse, error)
 
-	// PushItemWithBodyWithResponse Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItemWithBodyWithResponse Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v1/items (the `PushItem` operationId).
 	PushItemWithBodyWithResponse(ctx context.Context, params *PushItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PushItemResponse, error)
 
-	// PushItemWithResponse Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+	// PushItemWithResponse Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -2902,6 +2991,59 @@ func (r ListUnpairedBlobsResponse) Bytes() []byte {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListUnpairedBlobsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListCaptureLabelsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CaptureLabelsAnswer
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Refusal
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListCaptureLabelsResponse) GetJSON200() *CaptureLabelsAnswer {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListCaptureLabelsResponse) GetJSONDefault() *Refusal {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListCaptureLabelsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListCaptureLabelsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListCaptureLabelsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// Bytes is a convenience method to retrieve the raw bytes from the HTTP response
+func (r ListCaptureLabelsResponse) Bytes() []byte {
+	return r.Body
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListCaptureLabelsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -4546,6 +4688,19 @@ func (c *ClientWithResponses) ListUnpairedBlobsWithResponse(ctx context.Context,
 	return ParseListUnpairedBlobsResponse(rsp)
 }
 
+// ListCaptureLabelsWithResponse Each capture label and mark that the set in force declares, which a push may carry
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/captures/labels (the `ListCaptureLabels` operationId).
+func (c *ClientWithResponses) ListCaptureLabelsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListCaptureLabelsResponse, error) {
+	rsp, err := c.ListCaptureLabels(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListCaptureLabelsResponse(rsp)
+}
+
 // ListConnectorsWithResponse Each connector in the set in force
 //
 // Returns a wrapper object for the known response body format(s).
@@ -4689,7 +4844,7 @@ func (c *ClientWithResponses) ListItemsWithResponse(ctx context.Context, params 
 	return ParseListItemsResponse(rsp)
 }
 
-// PushItemWithBodyWithResponse Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+// PushItemWithBodyWithResponse Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -4702,7 +4857,7 @@ func (c *ClientWithResponses) PushItemWithBodyWithResponse(ctx context.Context, 
 	return ParsePushItemResponse(rsp)
 }
 
-// PushItemWithResponse Land a link through a push connector. A memo's audio lands here too, as its body rather than JSON
+// PushItemWithResponse Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -5121,6 +5276,39 @@ func ParseListUnpairedBlobsResponse(rsp *http.Response) (*ListUnpairedBlobsRespo
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest UnpairedAnswer
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Refusal
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListCaptureLabelsResponse parses an HTTP response from a ListCaptureLabelsWithResponse call
+func ParseListCaptureLabelsResponse(rsp *http.Response) (*ListCaptureLabelsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListCaptureLabelsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CaptureLabelsAnswer
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

@@ -3,9 +3,10 @@
 // one item. A caller never prepares the input this package hashes.
 //
 // The keys are reddit/<fullname>, youtube/<video id>, url/<16 hex>, file/<16
-// hex>, memo/<16 hex> and week/<series>-<ISO week>, and <parent key>#<n> for
-// a child. A url key is the first 16 hex of the SHA-256 of the canonical URL,
-// a file key of the bytes, and a memo key of its caller and Idempotency-Key.
+// hex>, memo/<16 hex>, note/<16 hex> and week/<series>-<ISO week>, and
+// <parent key>#<n> for a child. A url key is the first 16 hex of the SHA-256
+// of the canonical URL, a file key of the bytes, and a memo or note key of its
+// caller and Idempotency-Key.
 // A week key names one item that collects what a series published in one ISO
 // week, such as week/claude-code-releases-2026-W48.
 package itemkey
@@ -30,8 +31,14 @@ const (
 	URL     = "url"
 	File    = "file"
 	Memo    = "memo"
+	Note    = "note"
 	Week    = "week"
 )
+
+// Kinds is every kind of key. The item_key patterns in
+// schemas/ingestion-record.schema.json and schemas/suggestion.schema.json each
+// name the same kinds, and a test holds both to this list.
+var Kinds = []string{Reddit, YouTube, URL, File, Memo, Note, Week}
 
 // ErrNotAKey is input that is neither a key nor a URL.
 var ErrNotAKey = errors.New("not an item key or a URL")
@@ -86,7 +93,7 @@ func Check(key string) error {
 		if !videoPattern.MatchString(id) {
 			return fmt.Errorf("a youtube key names an 11-character video id, not %q", id)
 		}
-	case URL, File, Memo:
+	case URL, File, Memo, Note:
 		if !hashPattern.MatchString(id) {
 			return fmt.Errorf("a %s key names 16 lowercase hex, not %q", kind, id)
 		}
@@ -95,7 +102,8 @@ func Check(key string) error {
 			return fmt.Errorf("a week key names a series and an ISO week, such as claude-code-releases-2026-W48, not %q", id)
 		}
 	default:
-		return fmt.Errorf("a key's kind is reddit, youtube, url, file, memo or week, not %q", kind)
+		last := len(Kinds) - 1
+		return fmt.Errorf("a key's kind is %s or %s, not %q", strings.Join(Kinds[:last], ", "), Kinds[last], kind)
 	}
 	return nil
 }
@@ -182,6 +190,16 @@ func FromMemo(caller, idempotencyKey string) (string, error) {
 	}
 	// A NUL cannot sit in either, so no two pairs join to one input.
 	return Memo + "/" + shortHash(caller+"\x00"+idempotencyKey), nil
+}
+
+// FromNote is the key of a note that a person typed, from the caller that
+// sent it and the Idempotency-Key it sent, so a retry lands on the first
+// attempt's item.
+func FromNote(caller, idempotencyKey string) (string, error) {
+	if caller == "" || idempotencyKey == "" {
+		return "", errors.New("a note's key needs its caller and its Idempotency-Key")
+	}
+	return Note + "/" + shortHash(caller+"\x00"+idempotencyKey), nil
 }
 
 // Child is the key of parent's nth child, from 1.

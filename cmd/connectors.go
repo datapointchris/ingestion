@@ -214,8 +214,8 @@ func runConnectorsApply(cmd *cobra.Command, args []string) error {
 		_, err = printStripped(w, "%s is already in force, so nothing changed.\n", shortCommit(answer.Commit))
 		return err
 	}
-	_, err = printStripped(w, "Applied %s: %d connectors, %d routing rules, %d destinations.\n",
-		shortCommit(answer.Commit), answer.Connectors, answer.RoutingRules, answer.Destinations)
+	_, err = printStripped(w, "Applied %s: %d connectors, %d routing rules, %d destinations, %d marks.\n",
+		shortCommit(answer.Commit), answer.Connectors, answer.RoutingRules, answer.Destinations, answer.Marks)
 	return err
 }
 

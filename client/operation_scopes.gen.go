@@ -10,6 +10,7 @@ const (
 	DropItemScope            = "ingestion.review.place"
 	HeartbeatTaskScope       = "ingestion.tasks.claim"
 	HoldConnectorScope       = "ingestion.connectors.hold"
+	ListCaptureLabelsScope   = "ingestion.items.push"
 	ListConnectorsScope      = "ingestion.connectors.read"
 	ListGateTrustScope       = "ingestion.items.read"
 	ListItemsScope           = "ingestion.items.read"
