@@ -983,6 +983,9 @@
           },
           "destinations": {
             "type": "integer"
+          },
+          "marks": {
+            "type": "integer"
           }
         },
         "additionalProperties": false,
@@ -995,7 +998,8 @@
           "unchanged",
           "connectors",
           "routing_rules",
-          "destinations"
+          "destinations",
+          "marks"
         ],
         "description": "DeclarationsAnswer is what an apply answers: schemas/declarations-applied.schema.json."
       },

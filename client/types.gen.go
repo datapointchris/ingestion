@@ -351,6 +351,7 @@ type DeclarationsAnswer struct {
 	Commit        string `json:"commit"`
 	Connectors    int    `json:"connectors"`
 	Destinations  int    `json:"destinations"`
+	Marks         int    `json:"marks"`
 	RoutingRules  int    `json:"routing_rules"`
 	SchemaVersion int    `json:"schema_version"`
 	Unchanged     bool   `json:"unchanged"`
