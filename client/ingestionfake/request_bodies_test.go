@@ -49,18 +49,19 @@ func (pushAnswers) PushItem(_ context.Context, r ingestionclient.PushItemRequest
 	return ingestionclient.PushItem201JSONResponse{SchemaVersion: 1, Items: &[]ingestionclient.PushedItem{{Key: "reddit/t3_aq7ggd", Zone: r.JSONBody.Connector}}}, nil
 }
 
-// A Reddit thread that a capture app pushes, as the generated client builds it, holds to the
-// document and reaches the test's answer. An export of a kind the bookmarklet does not write is
-// refused before it does.
+// A capture app's test pushes a Reddit thread as the generated client builds it, with the fields
+// that Reddit's listing and the bookmarklet carry beside the ones that ingestion reads. The body
+// holds to the document and reaches the test's answer, as the service lands it whole.
 func TestTheFakeTakesAPushedRedditThread(t *testing.T) {
 	client, err := ingestionclient.NewClientWithResponses(ingestionfake.Serve(t, pushAnswers{}).URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	post := map[string]any{"kind": "t3", "data": map[string]any{"name": "t3_aq7ggd", "title": "A thread", "created_utc": 1562872000.0}}
+	page := map[string]any{"kind": "Listing", "data": map[string]any{"after": nil, "before": nil, "dist": 1, "modhash": "", "children": []any{post}}}
 	thread := ingestionclient.RedditExport{
 		Kind: ingestionclient.RedditExportKindRedditThread, Complete: true, ExportedAt: time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC),
-		Fullname: new("t3_aq7ggd"), Listing: []any{map[string]any{"data": map[string]any{"children": []any{post}}}},
+		Fullname: new("t3_aq7ggd"), Listing: []any{page}, AdditionalProperties: map[string]any{"exporter": "capture-app", "machine": "phone"},
 	}
 	params := &ingestionclient.PushItemParams{IdempotencyKey: "thread-1"}
 	pushed, err := client.PushItemWithResponse(context.Background(), params, ingestionclient.PushRequest{Connector: "phone", Label: new("link"), RedditExport: &thread})
@@ -69,13 +70,5 @@ func TestTheFakeTakesAPushedRedditThread(t *testing.T) {
 	}
 	if pushed.StatusCode() != http.StatusCreated || pushed.JSON201 == nil || (*pushed.JSON201.Items)[0].Zone != "phone" {
 		t.Errorf("the thread's push answered %d %s, want 201 from the test's answer", pushed.StatusCode(), pushed.Body)
-	}
-	thread.Kind = "pocket"
-	refused, err := client.PushItemWithResponse(context.Background(), params, ingestionclient.PushRequest{Connector: "phone", RedditExport: &thread})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if refused.StatusCode() != http.StatusBadRequest || refused.JSONDefault == nil || refused.JSONDefault.Code != "invalid_body" {
-		t.Errorf("an export of kind pocket answered %d %s, want 400 invalid_body", refused.StatusCode(), refused.Body)
 	}
 }

@@ -3507,18 +3507,10 @@
             ],
             "description": "Kind is the bookmarklet's mode: a saved list's page, a subreddit's top\nposts, or one thread."
           },
-          "exporter": {
-            "type": "string",
-            "description": "Exporter names what wrote the export, such as the bookmarklet's version."
-          },
           "exported_at": {
             "type": "string",
             "format": "date-time",
             "description": "ExportedAt is when the export was written."
-          },
-          "exported_from": {
-            "type": "string",
-            "description": "ExportedFrom is the page that the export was written from."
           },
           "complete": {
             "type": "boolean",
@@ -3528,133 +3520,32 @@
             "type": "string",
             "description": "Error is why an export stopped partway."
           },
-          "machine": {
-            "type": "string",
-            "description": "Machine is the box that stored the export."
-          },
-          "part": {
-            "$ref": "#/components/schemas/RedditExportPart",
-            "description": "Part places a stored part within the file it was split from."
-          },
-          "user": {
-            "type": "string",
-            "description": "User is the Reddit user whose saved list a reddit-saved export read."
-          },
-          "requested": {
-            "type": "integer",
-            "description": "Requested is how many saves a reddit-saved export asked Reddit for."
-          },
-          "items": {
-            "items": true,
-            "type": "array",
-            "description": "Items are a reddit-saved export's entries, each a save as Reddit gave it\nunder child, and its thread's listing under thread, null where Reddit\nrefused it and thread_error says how."
-          },
-          "first_position": {
-            "type": "integer",
-            "description": "FirstPosition is the saved-list position of Items[0] where a part\nstarts partway down the list."
-          },
-          "period": {
-            "type": "string",
-            "description": "Period is the span of a reddit-top export's top posts, such as month."
-          },
-          "subreddits": {
-            "items": {
-              "$ref": "#/components/schemas/RedditSubreddit"
-            },
-            "type": "array",
-            "description": "Subreddits are a reddit-top export's subreddits."
-          },
           "fullname": {
             "type": "string",
             "description": "Fullname is the post of a reddit-thread export, such as t3_aq7ggd."
           },
           "listing": {
             "description": "Listing is a reddit-thread export's thread, as Reddit's JSON for the\nthread's page gives it: the post's listing, then its comments'."
+          },
+          "items": {
+            "items": true,
+            "type": "array",
+            "description": "Items are a reddit-saved export's entries. Each holds a save as Reddit\ngave it under child, and its thread's listing under thread. The thread\nis null where Reddit refused it, and thread_error says how."
+          },
+          "subreddits": {
+            "items": true,
+            "type": "array",
+            "description": "Subreddits are a reddit-top export's subreddits. Each holds its name,\nits listing of top posts as Reddit gave it, and each post's thread by\nfullname under threads."
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "kind",
           "exported_at",
           "complete"
         ],
-        "description": "Sent is a Reddit export, as the bookmarklet writes it, that a request carries whole, such as a push's reddit_export."
-      },
-      "RedditExportPart": {
-        "properties": {
-          "index": {
-            "type": "integer"
-          },
-          "of": {
-            "type": "integer"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "index",
-          "of"
-        ],
-        "description": "Part places a stored part within the file it was split from."
-      },
-      "RedditListing": {
-        "properties": {
-          "data": {
-            "properties": {
-              "children": {
-                "items": true,
-                "type": "array"
-              }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "required": [
-              "children"
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "data"
-        ]
-      },
-      "RedditSubreddit": {
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "limit": {
-            "type": "integer"
-          },
-          "first_rank": {
-            "type": "integer"
-          },
-          "listing": {
-            "$ref": "#/components/schemas/RedditListing"
-          },
-          "threads": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "limit",
-          "listing",
-          "threads"
-        ],
-        "description": "Subreddit is one subreddit's top posts and each post's thread, by fullname."
+        "description": "Pushed is a Reddit export as a request's published schema describes it: the fields that Parse and Saves read."
       },
       "Refusal": {
         "properties": {

@@ -263,8 +263,11 @@ Docling, and the newest done parse otherwise.
   pushes the bookmarklet's export whole as `reddit_export`. `redditexport.OneThread` refuses an
   export that carries other than one save with its thread. `redditexport.Prepare` puts the
   export's bytes and the save's on the volume, and `Prepared.LandIn` lands both in the write that
-  keeps the answer under its key. The label and the marks land on the save's sighting alone, so
-  the export routes nothing.
+  keeps the answer under its key. The label, the marks and the context land on the save's
+  sighting alone, so the export routes nothing. A save keeps its first bytes, so a thread whose
+  held save carries none answers 409 `save_held_without_thread` rather than drop the thread.
+  `redditexport.Sent` carries the export as sent. Its published schema is `redditexport.Pushed`,
+  which names what the route reads and leaves the rest open.
 - **A capture's label rides as a tag, and the declaration set owns the labels.** Every push may
   carry a label, marks and a context. The label and each mark land as tags on the sighting, so
   `connectors.Set.Tagged` matches a label against each destination's `capture_label` name, and

@@ -542,7 +542,8 @@ newest task past its parse failed.
   same item. A connector whose `format` names a registered handler gives the file to it, and any
   other lands the file as one item. A file that the handler refuses answers 422 and lands nothing.
   A drop that stops partway, such as on a full volume, answers 500, and dropping the file again
-  lands the rest. A Reddit export lands whole in one write, so its drop never stops partway.
+  lands the rest. A Reddit export's items land in one write, so a stopped drop lands none of
+  them, and dropping the file again lands it whole.
 - **A push connector takes a link, a typed note, a Reddit thread or a memo that a person pushes.** `POST /api/v1/items` reads
   `{"connector": "<name>", "url": "<link>", "destination": "<name>"}` under an `Idempotency-Key`,
   and answers as a drop does. The link lands as an `outside` item under its key, and the
@@ -579,11 +580,16 @@ newest task past its parse failed.
     the client reads the thread under its own Reddit sign-in. The route lands the export as a
     drop of it lands, in one write that also keeps the answer under the key. The export lands as
     an item keyed by its bytes, and its save lands outside under `reddit/<fullname>` as the
-    export's child. The answer names the save, then the export. The label and the marks land on
-    the save's sighting alone, so the label places the thread at the tag rung, and the export
-    routes nothing. A second share of a thread lands no second save, and the save keeps the first
-    share's bytes. A thread names no `destination`, `recorded_at` or `title`, because its label
-    places it, its post dates it and Reddit titles it. Another export under one key answers 409.
+    export's child. The answer names the save, then the export. The label, the marks and the
+    context land on the save's sighting alone, so the label places the thread at the tag rung,
+    and the export routes nothing. A second share of a thread lands no second save, and the save
+    keeps the first share's bytes. So when an earlier export landed the save with no thread, as
+    the bookmarklet writes a thread that Reddit refused, the push answers 409
+    `save_held_without_thread` and stores nothing. A thread names no `destination`,
+    `recorded_at` or `title`, because its label places it, its post dates it and Reddit titles
+    it. Another export under one key answers 409. The published `RedditExport` names the fields
+    that the route reads, and takes every other field beside them, because the export lands as
+    sent.
   - **Every push may carry a `label`, `marks` and a `context`.** A JSON body names them as
     fields. A memo names `label` and each `mark` in its query, as `?label=pattern&mark=psyche`,
     and its context in the `Capture-Context` header, as base64 of the context's JSON. The label
@@ -635,7 +641,8 @@ newest task past its parse failed.
     of the set in force. It answers 422 `destination_not_declared` for a destination that the set
     does not declare. It answers 422 `invalid_reddit_export` for an export that is not a whole
     bookmarklet export, that stopped partway, or that carries no save, more than one, or a save
-    whose thread Reddit refused, and its message names which.
+    whose thread Reddit refused, and its message names which. It answers 409
+    `save_held_without_thread` for a thread whose save the store holds with no thread.
 - **A connector's first fill runs the first of its items to reach a model stage, and holds the
   rest there.** `show` prints that item and its tokens by stage. `ingestion connectors release
   <name>` sends `POST /api/v1/connectors/<name>/release`, which queues every model task the fill

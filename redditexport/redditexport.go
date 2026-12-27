@@ -68,6 +68,10 @@ const (
 	KindThread = "reddit-thread"
 )
 
+// Kinds are the kinds that Parse reads, which the push's published schema
+// names too.
+var Kinds = []string{KindSaved, KindTop, KindThread}
+
 // Accepts says what file Format takes and what writes it. The drop command's
 // help lists it, and Parse's refusal of a file that is not one names it.
 const Accepts = "the JSON object that the Reddit export bookmarklet writes, of kind " +
@@ -85,47 +89,29 @@ const FieldSubreddit = "subreddit"
 
 // Export is one export. Which fields are set depends on Kind.
 type Export struct {
-	// Kind is the bookmarklet's mode: a saved list's page, a subreddit's top
-	// posts, or one thread.
-	Kind string `json:"kind" jsonschema:"enum=reddit-saved,enum=reddit-top,enum=reddit-thread"`
-	// Exporter names what wrote the export, such as the bookmarklet's version.
-	Exporter string `json:"exporter,omitempty"`
-	// ExportedAt is when the export was written.
-	ExportedAt time.Time `json:"exported_at"`
-	// ExportedFrom is the page that the export was written from.
-	ExportedFrom string `json:"exported_from,omitempty"`
-	// Complete is false where the export stopped partway, and no such export
-	// lands.
-	Complete bool `json:"complete"`
-	// Error is why an export stopped partway.
-	Error string `json:"error,omitempty"`
+	Kind         string    `json:"kind"`
+	Exporter     string    `json:"exporter"`
+	ExportedAt   time.Time `json:"exported_at"`
+	ExportedFrom string    `json:"exported_from"`
+	Complete     bool      `json:"complete"`
+	Error        string    `json:"error,omitempty"`
 	// Machine is the box that stored the export.
 	Machine string `json:"machine,omitempty"`
 	// Part places a stored part within the file it was split from.
 	Part *Part `json:"part,omitempty"`
 
-	// User is the Reddit user whose saved list a reddit-saved export read.
-	User string `json:"user,omitempty"`
-	// Requested is how many saves a reddit-saved export asked Reddit for.
-	Requested int `json:"requested,omitempty"`
-	// Items are a reddit-saved export's entries, each a save as Reddit gave it
-	// under child, and its thread's listing under thread, null where Reddit
-	// refused it and thread_error says how.
-	Items []json.RawMessage `json:"items,omitempty"`
+	User      string            `json:"user,omitempty"`
+	Requested int               `json:"requested,omitempty"`
+	Items     []json.RawMessage `json:"items,omitempty"`
 	// FirstPosition is the saved-list position of Items[0] where a part
 	// starts partway down the list.
 	FirstPosition int `json:"first_position,omitempty"`
 
-	// Period is the span of a reddit-top export's top posts, such as month.
-	Period string `json:"period,omitempty"`
-	// Subreddits are a reddit-top export's subreddits.
+	Period     string      `json:"period,omitempty"`
 	Subreddits []Subreddit `json:"subreddits,omitempty"`
 
-	// Fullname is the post of a reddit-thread export, such as t3_aq7ggd.
-	Fullname string `json:"fullname,omitempty"`
-	// Listing is a reddit-thread export's thread, as Reddit's JSON for the
-	// thread's page gives it: the post's listing, then its comments'.
-	Listing json.RawMessage `json:"listing,omitempty"`
+	Fullname string          `json:"fullname,omitempty"`
+	Listing  json.RawMessage `json:"listing,omitempty"`
 }
 
 // Part places a stored part within the file it was split from.
@@ -143,7 +129,6 @@ type Subreddit struct {
 	Threads   map[string]json.RawMessage `json:"threads"`
 }
 
-// listing is a page of Reddit's things, as Reddit's JSON gives one.
 type listing struct {
 	Data struct {
 		Children []json.RawMessage `json:"children"`
@@ -201,9 +186,7 @@ func Parse(raw []byte) (Export, error) {
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return e, fmt.Errorf("not a Reddit export: expected %s: %w", Accepts, err)
 	}
-	switch e.Kind {
-	case KindSaved, KindTop, KindThread:
-	default:
+	if !slices.Contains(Kinds, e.Kind) {
 		return e, fmt.Errorf("not a Reddit export: kind %q is not %s, %s or %s", e.Kind, KindSaved, KindTop, KindThread)
 	}
 	if e.ExportedAt.IsZero() {
@@ -318,11 +301,11 @@ func OneThread(raw []byte) (Save, error) {
 	case len(saves) > 1:
 		err = fmt.Errorf("the %s export carries %d saves, and a push carries one thread", e.Kind, len(saves))
 	default:
-		var entry saved
-		if err = json.Unmarshal(saves[0].Bytes, &entry); err == nil {
-			if thread := bytes.TrimSpace(entry.Thread); len(thread) == 0 || bytes.Equal(thread, []byte("null")) {
-				err = fmt.Errorf("the save %s carries no thread: %s", saves[0].Fullname, cmp.Or(entry.ThreadError, "the export holds none"))
-			}
+		var carries bool
+		if carries, err = CarriesThread(saves[0].Bytes); err == nil && !carries {
+			var entry saved
+			_ = json.Unmarshal(saves[0].Bytes, &entry)
+			err = fmt.Errorf("the save %s carries no thread: %s", saves[0].Fullname, cmp.Or(entry.ThreadError, "the export holds none"))
 		}
 		if err == nil {
 			_, err = saves[0].Key()
@@ -334,30 +317,68 @@ func OneThread(raw []byte) (Save, error) {
 	return saves[0], nil
 }
 
-// Sent is a Reddit export, as the bookmarklet writes it, that a request
-// carries whole, such as a push's reddit_export. It keeps its bytes as sent,
-// so the export's item holds what a drop of the same file holds.
-type Sent struct {
-	Export
-	raw []byte
+// CarriesThread says whether a save's bytes, as Save.Bytes holds them, carry
+// its thread's listing. A save whose thread Reddit refused holds a null one.
+func CarriesThread(save []byte) (bool, error) {
+	var entry saved
+	if err := json.Unmarshal(save, &entry); err != nil {
+		return false, err
+	}
+	thread := bytes.TrimSpace(entry.Thread)
+	return len(thread) > 0 && !bytes.Equal(thread, []byte("null")), nil
 }
 
-// UnmarshalJSON keeps raw as sent, and reads the export from it.
+// Sent is a Reddit export that a request carries whole, such as a push's
+// reddit_export. It keeps its bytes as sent, so the export's item holds what
+// a drop of the same file holds, and Parse reads it as it reads a dropped
+// file. Its published schema is Pushed's.
+type Sent struct{ raw []byte }
+
+// UnmarshalJSON keeps raw as sent.
 func (s *Sent) UnmarshalJSON(raw []byte) error {
 	s.raw = bytes.Clone(raw)
-	return json.Unmarshal(raw, &s.Export)
+	return nil
 }
 
-// MarshalJSON writes the bytes as sent, or the export where none were read.
-func (s Sent) MarshalJSON() ([]byte, error) {
-	if s.raw != nil {
-		return s.raw, nil
-	}
-	return json.Marshal(s.Export)
-}
+// MarshalJSON writes the bytes as sent.
+func (s Sent) MarshalJSON() ([]byte, error) { return s.raw, nil }
 
 // Bytes is the export as sent.
 func (s Sent) Bytes() []byte { return s.raw }
+
+// JSONSchemaAlias names the type whose schema a request's export is published
+// under.
+func (Sent) JSONSchemaAlias() any { return Pushed{} }
+
+// Pushed is a Reddit export as a request's published schema describes it: the
+// fields that Parse and Saves read. Reddit's own JSON inside it stays open,
+// and so does every other field that the bookmarklet or a store writes,
+// because the export lands as sent.
+type Pushed struct {
+	// Kind is the bookmarklet's mode: a saved list's page, a subreddit's top
+	// posts, or one thread.
+	Kind string `json:"kind"`
+	// ExportedAt is when the export was written.
+	ExportedAt time.Time `json:"exported_at"`
+	// Complete is false where the export stopped partway, and no such export
+	// lands.
+	Complete bool `json:"complete"`
+	// Error is why an export stopped partway.
+	Error string `json:"error,omitempty"`
+	// Fullname is the post of a reddit-thread export, such as t3_aq7ggd.
+	Fullname string `json:"fullname,omitempty"`
+	// Listing is a reddit-thread export's thread, as Reddit's JSON for the
+	// thread's page gives it: the post's listing, then its comments'.
+	Listing json.RawMessage `json:"listing,omitempty"`
+	// Items are a reddit-saved export's entries. Each holds a save as Reddit
+	// gave it under child, and its thread's listing under thread. The thread
+	// is null where Reddit refused it, and thread_error says how.
+	Items []json.RawMessage `json:"items,omitempty"`
+	// Subreddits are a reddit-top export's subreddits. Each holds its name,
+	// its listing of top posts as Reddit gave it, and each post's thread by
+	// fullname under threads.
+	Subreddits []json.RawMessage `json:"subreddits,omitempty"`
+}
 
 // Drop is one stored export, as a connector delivers it.
 type Drop struct {
@@ -370,7 +391,10 @@ type Drop struct {
 	// SaveTags are tags that each save takes beside Tags and the export does
 	// not, such as a push's label, which places the save and not its export.
 	SaveTags []string
-	Raw      []byte
+	// SaveContext is the moment that a person's capture of the export was made
+	// in, a JSON object that each save's sighting keeps whole.
+	SaveContext json.RawMessage
+	Raw         []byte
 }
 
 // Landed is what one export's landing wrote: the export's own item, then
@@ -452,7 +476,7 @@ func Prepare(ctx context.Context, l *landing.Lander, d Drop) (Prepared, error) {
 		prepared, err := l.Prepare(ctx, landing.Arrival{
 			Connector: d.Connector, Zone: Zone, Key: keys[i], MediaType: MediaTypeSave,
 			ExternalKey: s.Fullname, Tags: saveTags, Fields: fields, CursorPosition: out.export.Key(), Title: s.Title, URL: s.URL,
-			SourceTime: s.Created, Parent: out.export.Key(), Body: bytes.NewReader(s.Bytes),
+			SourceTime: s.Created, Parent: out.export.Key(), Body: bytes.NewReader(s.Bytes), Context: d.SaveContext,
 		})
 		if err != nil {
 			return Prepared{}, fmt.Errorf("keep %s's bytes: %w", keys[i], err)

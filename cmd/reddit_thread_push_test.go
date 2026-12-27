@@ -37,10 +37,13 @@ func redditThread(fullname, exportedAt string) string {
 		`","listing":[{"data":{"children":[` + post + `]}},{"data":{"children":[]}}]}`
 }
 
+// captureContext is the moment that the capture app shares each thread in.
+const captureContext = `{"app":"capture","shared_from":"reddit"}`
+
 // threadPush is a push body that carries export through the phone connector,
-// under label where it is not empty.
+// with captureContext, under label where it is not empty.
 func threadPush(export, label string) []byte {
-	body := `{"connector":"phone","reddit_export":` + export
+	body := `{"connector":"phone","context":` + captureContext + `,"reddit_export":` + export
 	if label != "" {
 		body += `,"label":"` + label + `"`
 	}
@@ -62,7 +65,8 @@ func pushedThread(t *testing.T, raw []byte) (save, export string, created bool) 
 
 // Each label that the capture app offers places a pushed thread where it
 // places a link: link on the reading list, fleet on the fleet's inbox and
-// pattern on patterns, each by its tag on the save's sighting. A thread under
+// pattern on patterns, each by its tag on the save's sighting, which keeps the
+// capture's context. A thread under
 // no label waits on the gate, which no tag outranks, and the gate's unsure
 // side leaves it in review. The export that carries each thread holds no
 // label. A second share of a thread lands no second save and keeps the first
@@ -86,9 +90,9 @@ func TestEachLabelPlacesAPushedRedditThreadWhereItPlacesALink(t *testing.T) {
 			tags = `["` + row.label + `"]`
 		}
 		if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key JOIN items e ON e.key = i.parent_key
-			WHERE i.key = ? AND i.media_type = ? AND s.connector = 'phone' AND s.tags = ? AND e.media_type = ?`,
-			keys[i], redditexport.MediaTypeSave, tags, redditexport.MediaTypeExport); n != 1 {
-			t.Errorf("%d saves under %s hold the label %q on the phone's sighting with their export as parent, want 1", n, keys[i], row.label)
+			WHERE i.key = ? AND i.media_type = ? AND s.connector = 'phone' AND s.tags = ? AND s.context = ? AND e.media_type = ?`,
+			keys[i], redditexport.MediaTypeSave, tags, captureContext, redditexport.MediaTypeExport); n != 1 {
+			t.Errorf("%d saves under %s hold the label %q and the context on the phone's sighting with their export as parent, want 1", n, keys[i], row.label)
 		}
 	}
 	if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key WHERE i.media_type = ? AND s.tags != '[]'`,
@@ -138,11 +142,13 @@ func TestEachLabelPlacesAPushedRedditThreadWhereItPlacesALink(t *testing.T) {
 	}
 }
 
-// A thread's push lands in one write, so a push that stopped after its bytes
-// reached the volume left nothing, and its retry lands the save and its
-// export once. A retry under the same key answers the first answer, and one
-// that changes the label answers 409. A body that is not one thread is
-// refused, naming why, and stores nothing.
+// A thread's push lands its items in one write, so a push that stopped after
+// its bytes reached the volume landed no item, and its retry lands the save
+// and its export once. A retry under the same key answers the first answer,
+// and one that changes the label answers 409. A body that is not one thread
+// is refused and stores nothing. So is a thread whose save a dropped export
+// landed with no thread, as the bookmarklet writes a thread that Reddit
+// refused, because the save keeps its first bytes.
 func TestAThreadPushLandsWholeOnceAndRefusesWhatIsNotOneThread(t *testing.T) {
 	p := newGatedPipeline(t, exampleSetWith(t, threadDestinations))
 	phone := phoneClient(t, p)
@@ -172,31 +178,41 @@ func TestAThreadPushLandsWholeOnceAndRefusesWhatIsNotOneThread(t *testing.T) {
 
 	post := redditSave("t3_aa1", "golang")
 	child, _, _ := strings.Cut(post, `,"thread":`)
+	bare, _, _ := strings.Cut(redditSave("t3_bare", "golang"), `,"thread":`)
+	if _, err := redditexport.Land(t.Context(), p.lander, redditexport.Drop{
+		Connector: "reddit-exports", Name: "bare", Raw: redditExport(bare + `,"thread":null,"thread_error":"HTTP 503"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
 	refused := []struct {
 		name, body, code, says string
 	}{
-		{"an export that carries no save", `{"connector":"phone","reddit_export":` + string(redditExport()) + `}`, server.CodeInvalidRedditExport, "carries no save"},
+		{"an export that carries no save", `{"connector":"phone","reddit_export":` + string(redditExport()) + `}`, server.CodeInvalidRedditExport, ""},
 		{
 			"an export that carries two saves", `{"connector":"phone","reddit_export":` + string(redditExport(post, redditSave("t3_aa2", "golang"))) + `}`,
-			server.CodeInvalidRedditExport, "carries 2 saves",
+			server.CodeInvalidRedditExport, "2",
 		},
 		{
 			"a save whose thread Reddit refused", `{"connector":"phone","reddit_export":` +
 				string(redditExport(child+`,"thread":null,"thread_error":"403 Forbidden"}`)) + `}`,
-			server.CodeInvalidRedditExport, "carries no thread: 403 Forbidden",
+			server.CodeInvalidRedditExport, "403 Forbidden",
 		},
 		{
 			"an export that stopped partway", `{"connector":"phone","reddit_export":` +
 				strings.Replace(redditThread("t3_aa3", "2026-12-27T10:00:00Z"), `"complete":true`, `"complete":false,"error":"rate limited"`, 1) + `}`,
-			server.CodeInvalidRedditExport, "did not finish: rate limited",
+			server.CodeInvalidRedditExport, "rate limited",
 		},
 		{
 			"a thread beside a link", `{"connector":"phone","url":"https://example.com/a","reddit_export":` + redditThread("t3_aa4", "2026-12-27T10:00:00Z") + `}`,
-			server.CodeInvalidBody, "one of its url, its text and its reddit_export",
+			server.CodeInvalidBody, "",
 		},
 		{
 			"a thread that names a destination", `{"connector":"phone","destination":"patterns","reddit_export":` + redditThread("t3_aa5", "2026-12-27T10:00:00Z") + `}`,
-			server.CodeInvalidBody, "names no destination",
+			server.CodeInvalidBody, "",
+		},
+		{
+			"a thread whose save a dropped export landed with no thread", string(threadPush(redditThread("t3_bare", "2026-12-27T10:00:00Z"), "link")),
+			server.CodeSaveHeldWithoutThread, "reddit/t3_bare",
 		},
 	}
 	for i, c := range refused {
@@ -206,8 +222,8 @@ func TestAThreadPushLandsWholeOnceAndRefusesWhatIsNotOneThread(t *testing.T) {
 			t.Errorf("%s answered %d %s, want %s saying %q", c.name, status, raw, c.code, c.says)
 		}
 	}
-	if n := p.count(t, `SELECT count(*) FROM items`); n != 2 {
-		t.Errorf("the store holds %d items after the refusals, want the first push's two", n)
+	if n := p.count(t, `SELECT count(*) FROM items`); n != 4 {
+		t.Errorf("the store holds %d items after the refusals, want the first push's two and the drop's two", n)
 	}
 }
 

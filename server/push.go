@@ -48,6 +48,11 @@ const (
 	// bookmarklet export, or that carries no save, more than one, or a save
 	// whose thread it lacks, so the push stores nothing.
 	CodeInvalidRedditExport = "invalid_reddit_export"
+	// CodeSaveHeldWithoutThread is a thread whose save the store holds from an
+	// earlier export that carried no thread. A save keeps the bytes that it
+	// first landed with, so the push stores nothing rather than drop the
+	// thread.
+	CodeSaveHeldWithoutThread = "save_held_without_thread"
 )
 
 // MaxMemoBytes bounds one pushed memo's body, and a body past it answers 413.
@@ -526,11 +531,14 @@ func (h connectorHandlers) pushNote(w http.ResponseWriter, r *http.Request, body
 // lands a dropped export: the export as an item keyed by its bytes, and its
 // save under reddit/<fullname> as the export's child, both outside. The label
 // and marks land as tags on the save's sighting, so the tag rung places the
-// thread, and the export takes the connector's tags alone. The bytes reach
-// the volume first. Then one write lands both items and keeps the answer
-// under the request's key, so a retry after a stop finds nothing or the whole
-// answer. A second share of a thread that the store holds keeps the first
-// share's bytes. An export that redditexport refuses answers 422.
+// thread, and the export takes the connector's tags alone. The save's
+// sighting keeps the capture's context. The bytes reach the volume first.
+// Then one write lands both items and keeps the answer under the request's
+// key, so a retry after a stop finds no item or the whole answer. A second
+// share of a thread that the store holds keeps the first share's bytes. A
+// share whose held save carries no thread answers 409, because the save would
+// keep those bytes and drop the thread. An export that redditexport refuses
+// answers 422.
 func (h connectorHandlers) pushThread(w http.ResponseWriter, r *http.Request, body PushRequest, captured capture) {
 	if body.Destination != "" || body.RecordedAt != "" || strings.TrimSpace(body.Title) != "" {
 		Refuse(w, http.StatusBadRequest, CodeInvalidBody,
@@ -559,8 +567,18 @@ func (h connectorHandlers) pushThread(w http.ResponseWriter, r *http.Request, bo
 		h.answerReplay(w, prior, fingerprint)
 		return
 	}
+	saveKey, _ := save.Key()
+	switch held, err := h.heldSaveCarriesThread(r, saveKey); {
+	case err != nil:
+		h.internal(w, r, "read the held save", err)
+		return
+	case !held:
+		Refuse(w, http.StatusConflict, CodeSaveHeldWithoutThread,
+			"the store holds %s from an earlier export that carried no thread, and a save keeps the bytes it first landed with, so nothing was stored", saveKey)
+		return
+	}
 	prepared, err := redditexport.Prepare(r.Context(), h.cfg.Lander, redditexport.Drop{
-		Connector: c.Name, Name: save.Fullname, Tags: c.Tags, SaveTags: captured.tags(nil), Raw: raw,
+		Connector: c.Name, Name: save.Fullname, Tags: c.Tags, SaveTags: captured.tags(nil), SaveContext: captured.context, Raw: raw,
 	})
 	if err != nil {
 		h.internal(w, r, "keep the thread's bytes", err)
@@ -604,6 +622,25 @@ func (h connectorHandlers) pushThread(w http.ResponseWriter, r *http.Request, bo
 	h.cfg.Log.Info("landed a Reddit thread", "connector", c.Name, "item", answer.Items[0].Key, "created", answer.Items[0].Created,
 		"export", answer.Items[1].Key, "label", captured.label, "marks", captured.marks)
 	JSON(w, http.StatusCreated, answer)
+}
+
+// heldSaveCarriesThread says whether the save that the store holds under key
+// carries its thread, and true where the store holds no bytes under key.
+func (h connectorHandlers) heldSaveCarriesThread(r *http.Request, key string) (bool, error) {
+	item, found, err := h.cfg.Store.ItemRow(r.Context(), key)
+	if err != nil || !found || item.BlobSHA256 == nil {
+		return true, err
+	}
+	held, err := h.cfg.Lander.Open(r.Context(), *item.BlobSHA256)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = held.Close() }()
+	saved, err := io.ReadAll(held)
+	if err != nil {
+		return false, err
+	}
+	return redditexport.CarriesThread(saved)
 }
 
 // CaptureContextHeader carries a memo's capture context, as base64 of its
