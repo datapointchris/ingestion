@@ -2,9 +2,11 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -51,13 +53,13 @@ const recordedCaptureContext = `{"at":"2026-12-27T14:41:09.187286Z","cwd":"/home
 	`"font":{"schema_version":1,"family":"Hack Nerd Font","size":17,"applied_at":"2026-12-27T09:00:26Z","trigger":"schedule"},` +
 	`"desk":"studio","intent":"bug","now":true,"screen_sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}`
 
-// standInFleet answers fleet's POST /api/v1/inbox/captures as fleet's
-// daemon/openapi.json publishes it. It admits a service token whose scp holds
-// fleet.inbox.capture, and refuses any body that the copy of CaptureRequest
-// refuses. A body needs an Idempotency-Key, its text, its at and, from
-// fleet-svc-ingestion-captures, its desk. A key already held answers 200 with
+// standInFleet answers fleet's POST /api/v1/inbox/captures, whose body is
+// fleet's capture, inbox-capture.schema.json, with text beside it. It admits a
+// service token whose scp holds fleet.inbox.capture, and refuses any body
+// whose fields beside text the copy of that schema refuses. A body needs an
+// Idempotency-Key, its text and its at. A key already held answers 200 with
 // its row where the body matches, and 409 key_filed_another_body otherwise. A
-// new key files a row as the body's desk and answers 201.
+// new key files a row as the body's desk, else as ingestion, and answers 201.
 type standInFleet struct {
 	*httptest.Server
 	mu sync.Mutex
@@ -83,7 +85,7 @@ func newStandInFleet(t *testing.T, provider *authtest.Provider) *standInFleet {
 	t.Helper()
 	provider.Register(fleetCapturesClient, fleetCapturesSecret, deliver.FleetCapturesScopes...)
 	verifier := provider.Verifier(t, "fleet-cli-", "fleet-svc-")
-	request := fleetCaptureRequestSchema(t)
+	capture := fleetCaptureSchema(t)
 	f := &standInFleet{filed: map[string]fleetRow{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/inbox/captures", func(w http.ResponseWriter, r *http.Request) {
@@ -103,29 +105,23 @@ func newStandInFleet(t *testing.T, provider *authtest.Provider) *standInFleet {
 			t.Error(err)
 			return
 		}
-		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-		if err == nil {
-			err = request.Validate(document)
-		}
-		if err != nil {
-			writeFleet(w, http.StatusUnprocessableEntity, map[string]any{"error": "Unprocessable Entity", "message": err.Error()})
-			return
-		}
 		var body map[string]any
 		if err := json.Unmarshal(raw, &body); err != nil {
 			t.Error(err)
 			return
 		}
-		desk, _ := body["desk"].(string)
 		text, _ := body["text"].(string)
-		switch {
-		case caller.ClientID == fleetCapturesClient && strings.TrimSpace(desk) == "":
-			writeFleet(w, http.StatusUnprocessableEntity, map[string]any{"error": "Unprocessable Entity", "message": "this one names no desk, so nothing was filed"})
-			return
-		case strings.TrimSpace(text) == "" || body["at"] == nil:
+		if strings.TrimSpace(text) == "" || body["at"] == nil {
 			writeFleet(w, http.StatusUnprocessableEntity, map[string]any{"error": "Unprocessable Entity", "message": "a capture needs its text and its at"})
 			return
 		}
+		context := maps.Clone(body)
+		delete(context, "text")
+		if err := capture.Validate(context); err != nil {
+			writeFleet(w, http.StatusUnprocessableEntity, map[string]any{"error": "Unprocessable Entity", "message": err.Error()})
+			return
+		}
+		desk, _ := body["desk"].(string)
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.posts = append(f.posts, fleetPost{key: key, body: body})
@@ -156,7 +152,7 @@ func newStandInFleet(t *testing.T, provider *authtest.Provider) *standInFleet {
 		n := len(f.filed) + 1
 		answer := map[string]any{
 			"schema_version": 1, "id": fmt.Sprintf("row-%d", n), "key": fmt.Sprintf("capture/%d", n),
-			"title": strings.SplitN(text, "\n", 2)[0], "machine": desk, "priority": priority,
+			"title": strings.SplitN(text, "\n", 2)[0], "machine": cmp.Or(desk, "ingestion"), "priority": priority,
 		}
 		f.filed[key] = fleetRow{answer: answer, body: string(canonical)}
 		writeFleet(w, http.StatusCreated, answer)
@@ -172,11 +168,11 @@ func writeFleet(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// fleetCaptureRequestSchema is fleet's CaptureRequest, from the copy of its
-// components in deliver/testdata.
-func fleetCaptureRequestSchema(t *testing.T) *jsonschema.Schema {
+// fleetCaptureSchema is fleet's capture, from the byte copy of
+// inbox/inbox-capture.schema.json in deliver/testdata.
+func fleetCaptureSchema(t *testing.T) *jsonschema.Schema {
 	t.Helper()
-	copied, err := os.ReadFile(mustAbs(t, "../deliver/testdata/fleet-capture-request.schema.json"))
+	copied, err := os.ReadFile(mustAbs(t, "../deliver/testdata/inbox-capture.schema.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,11 +182,11 @@ func fleetCaptureRequestSchema(t *testing.T) *jsonschema.Schema {
 	}
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
-	const id = "urn:fleet:daemon:openapi-components"
+	const id = "urn:fleet:inbox:capture:v1"
 	if err := compiler.AddResource(id, document); err != nil {
 		t.Fatal(err)
 	}
-	return compiler.MustCompile(id + "#/components/schemas/CaptureRequest")
+	return compiler.MustCompile(id)
 }
 
 // A typed note labeled fleet, pushed with the context that a desk printed,
@@ -272,7 +268,55 @@ func TestATypedFleetCaptureReachesFleetsCapturesRouteWithItsContextItsIntentAndI
 		text(shown.Deliveries[0].DestinationID) != "capture/1" || shown.Deliveries[0].Attempts != 2 {
 		t.Errorf("the topic's deliveries are %s, want one delivered as capture/1 after two attempts", jsonOf(shown.Deliveries))
 	}
-	if row := fleet.filed[fleet.posts[0].key].answer; row["machine"] != "studio" || row["priority"] != "urgent" {
-		t.Errorf("fleet filed %s, want an urgent row on studio", jsonOf(row))
+}
+
+// A person runs `ingestion review place <key> fleet-captures` on a typed note
+// before its parse is done, as on a memo that waits on its transcript. The
+// note was pushed with no context, as the phone's memo is. The delivery waits
+// for a parse, and items show says why. The parse's own write then queues
+// it, and the deliverer posts the note's words and its at alone.
+func TestACapturePlacedOnFleetCapturesBeforeItsParseReachesFleetOnceTheParseIsDone(t *testing.T) {
+	dir := exampleSetWith(t, fleetCaptureDestinations)
+	if err := os.WriteFile(filepath.Join(dir, connectors.ConnectorsDir, "desk-capture.yml"), []byte(deskCaptureConnector), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := newGatedPipeline(t, dir)
+	fleet := newStandInFleet(t, p.provider)
+	phone := phoneClient(t, p)
+
+	const written = "2026-12-27T15:02:11.000Z"
+	note := []byte(`{"connector": "desk-capture", "text": "The waybar buttons are unreadable.", "recorded_at": "` + written + `"}`)
+	status, raw := send(t, phone, http.MethodPost, p.api.URL+"/api/v1/items", "fleet-note-2", note)
+	if status != http.StatusCreated {
+		t.Fatalf("the note's push answered %d %s, want 201", status, raw)
+	}
+	capture := pushedKey(t, raw)
+	if out, err := placeOnDestination(t, p, capture, "fleet-captures"); err != nil {
+		t.Fatalf("place the note on fleet-captures: %s %v", out, err)
+	}
+	deliverer := p.delivererHandler(t, deliver.FleetCaptures, fleet.URL, fleetCapturesClient, fleetCapturesSecret)
+	if ran := p.run(t, deliverer); ran != 0 {
+		t.Fatalf("%d deliveries ran before the note's parse, want none", ran)
+	}
+	if waits := p.shown(t, capture).Undelivered; waits == nil || waits.Reason != connectors.UndeliveredCaptureUnparsed {
+		t.Errorf("items show says the note reaches no deliverer because %s, want %s", jsonOf(waits), connectors.UndeliveredCaptureUnparsed)
+	}
+
+	parsers, err := extract.NewRegistry(extract.MarkdownSections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed := p.parse(t, parsers); parsed != 1 {
+		t.Fatalf("%d parses ran, want the note's", parsed)
+	}
+	if ran := p.run(t, deliverer); ran != 1 {
+		t.Fatalf("%d deliveries ran once the note was parsed, want its one", ran)
+	}
+	want := map[string]any{"text": p.readParse(t, capture, "").Text, "at": written}
+	if len(fleet.posts) != 1 || !reflect.DeepEqual(fleet.posts[0].body, want) {
+		t.Errorf("fleet took %s, want one post of %s", jsonOf(fleet.posts), jsonOf(want))
+	}
+	if shown := p.shown(t, capture); len(shown.Deliveries) != 1 || shown.Deliveries[0].Outcome != store.DeliveryDelivered || shown.Undelivered != nil {
+		t.Errorf("the note's deliveries are %s, waiting on %s, want one delivered", jsonOf(shown.Deliveries), jsonOf(shown.Undelivered))
 	}
 }

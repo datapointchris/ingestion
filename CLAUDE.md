@@ -284,11 +284,12 @@ Docling, and the newest done parse otherwise.
 - **A capture for fleet files as a row of fleet's inbox, under a client of its own.** The
   `fleet-captures` deliverer takes only the owner's words. Its registration sets `Captures`, so
   its delivery keeps the item's reading parse, joined, and the newest context of its sightings.
-  Every attempt sends both, with one `Idempotency-Key` that hashes the item's key. It posts
-  fleet's `CaptureRequest` as `fleet-svc-ingestion-captures`, and fleet files the row as the
-  context's `desk`. ingestion imports no fleet package, because fleet's repo is private. So
-  `deliver/testdata/fleet-capture-request.schema.json` copies the schema, and a test holds the
-  copy to fleet's checkout.
+  `Due` holds the delivery until a parse is done, and the parse's write queues it. Every attempt
+  sends both, with one `Idempotency-Key` that hashes the item's key. It posts the context as it
+  came, with the text beside it, as `fleet-svc-ingestion-captures`. ingestion imports no fleet
+  package, because fleet's repo is private. So `deliver/testdata/inbox-capture.schema.json` is a
+  byte copy of fleet's capture schema, under the `$id` that names fleet's file. The data catalog
+  compares the copy with that file by its `$id`.
 - **A deliverer that writes an item by its file reads its root in serve.** Its registration's
   `FilePath` names the items it writes by file, as learning names a PDF. serve reads `root` from
   its `[deliver.<name>]` table, as one of `[serve.homes]`. The deliverer takes such an item only

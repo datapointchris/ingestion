@@ -130,6 +130,10 @@ const (
 	// UndeliveredBookRefused is a book's chapter whose book the destination
 	// refused, so no record there holds the chapter.
 	UndeliveredBookRefused = "book-refused"
+	// UndeliveredCaptureUnparsed is a capture placed where its deliverer files
+	// captures, while no parse of it is done. The delivery sends the capture's
+	// words, so it waits until a parse holds them.
+	UndeliveredCaptureUnparsed = "capture-unparsed"
 )
 
 // Undelivered is why an item that a side decision placed reaches no
@@ -156,6 +160,8 @@ func (u *Undelivered) Error() string {
 		return fmt.Sprintf("the item is a chapter, and its book's delivery to %s has not settled, so the chapter waits for it", u.Destination)
 	case UndeliveredBookRefused:
 		return fmt.Sprintf("the item is a chapter, and %s refused its book, so the chapter has no book there to be part of", u.Destination)
+	case UndeliveredCaptureUnparsed:
+		return fmt.Sprintf("%s files the capture's words, and no parse of it is done, so the delivery waits for one", u.Destination)
 	default:
 		return fmt.Sprintf("%s names no deliverer, so nothing writes the items placed there", u.Destination)
 	}

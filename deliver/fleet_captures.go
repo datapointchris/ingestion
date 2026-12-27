@@ -17,9 +17,9 @@ import (
 )
 
 // FleetCaptures is the deliverer that files each capture as a row of fleet's
-// inbox, through fleet's POST /api/v1/inbox/captures. The row carries the
-// capture's words and the context that its capturing client sent beside them,
-// and files as the desk that the context names.
+// inbox, through fleet's POST /api/v1/inbox/captures. It sends the capture's
+// words beside the context that its capturing client sent, the context's desk
+// among them, as it came.
 const FleetCaptures = "fleet-captures"
 
 // FleetCapturesScopes is what the fleet client asks its token for: the one
@@ -70,16 +70,23 @@ type fleetFiled struct {
 	Key string `json:"key"`
 }
 
-// fleetRefusal is the part of fleet's error answer that tells its two 409s
-// apart.
+// fleetRefusal is the part of fleet's error answer whose code tells a
+// refusal that a later attempt may clear from one that it cannot.
 type fleetRefusal struct {
 	Code string `json:"code"`
 }
 
-// fleetKeyFiledAnotherBody is the code of fleet's 409 for an Idempotency-Key
-// that already filed another body. fleet's other 409 names no code. It is
-// a daemon whose inbox did not open, which a later attempt may find open.
-const fleetKeyFiledAnotherBody = "key_filed_another_body"
+// The codes of fleet's refusals that a delivery reads. fleetKeyFiledAnotherBody
+// is a 409 for an Idempotency-Key that already filed another body. A 409 with
+// any other code, or with none, is read as one that a later attempt may
+// clear. fleetUnknownField is a 422 for a field of the context that fleet's
+// daemon does not know yet. A desk's fleet prints the context, and it can
+// run ahead of the daemon, so the same body files once the daemon knows the
+// field.
+const (
+	fleetKeyFiledAnotherBody = "key_filed_another_body"
+	fleetUnknownField        = "unknown_field"
+)
 
 // FleetCaptureIdempotencyKey is the Idempotency-Key that every filing of the
 // item under key sends, so a retry files no second row.
@@ -126,9 +133,9 @@ func fleetCaptureBody(item Item) ([]byte, error) {
 // row, and 200 for the row that the same Idempotency-Key and body filed
 // before, which reads delivered-to-existing. Each keeps the row's key. A 409
 // coded key_filed_another_body refuses the delivery, because the key already
-// filed another body. fleet's other 409, a 5xx, 408 or 429 leaves it pending
-// to try again. Any other answer fails the task, since sending the same
-// request cannot mend it, such as a 422 for a context that names no desk.
+// filed another body. Any other 409, a 422 coded unknown_field, a 5xx, 408 or
+// 429 leaves it pending to try again. Any other answer fails the task, since
+// sending the same request cannot mend it.
 func (f fleetCaptures) Deliver(ctx context.Context, item Item) Outcome {
 	body, err := fleetCaptureBody(item)
 	if err != nil {
@@ -169,6 +176,11 @@ func (f fleetCaptures) Deliver(ctx context.Context, item Item) Outcome {
 			return Outcome{Outcome: store.DeliveryRefused, Error: &why}
 		}
 		return pending("fleet answered 409: " + quoted(raw))
+	case http.StatusUnprocessableEntity:
+		var r fleetRefusal
+		if json.Unmarshal(raw, &r) == nil && r.Code == fleetUnknownField {
+			return pending("fleet's daemon does not know a field of the capture's context yet: " + quoted(raw))
+		}
 	}
 	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests {
 		return pending(fmt.Sprintf("fleet answered %d: %s", resp.StatusCode, quoted(raw)))

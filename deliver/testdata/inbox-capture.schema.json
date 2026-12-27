@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fleet:inbox:capture:v1",
+  "title": "What was around a captured line when it was typed",
+  "description": "The `data` of each occurrence of a `capture` row, which `fleet inbox show <key> --json` prints whole and `fleet inbox list --kind capture --json` prints for the newest as `newest.data`. Each field is what triage would otherwise have to guess. A field the box could not read is absent, with the reason in `unread`. The body of `POST /api/v1/inbox/captures` is this object with `text` beside it, and `fleet inbox capture --print-context` prints it. Every object here takes fields it does not name: a desk newer than its daemon files through `POST /api/v1/inbox/reports` where the captures route refuses a field it does not know, and that capture is still filed.",
+  "type": "object",
+  "properties": {
+    "intent": {
+      "description": "What the person said the capture is when filing it, which sets the verdicts triage may reach. Absent where they named none, which is discussed as an observation. `inbox.Intents` owns the list.",
+      "enum": ["bug", "feature", "idea"]
+    },
+    "now": {
+      "type": "boolean",
+      "description": "True where the person asked for the capture first in line. Its row is filed urgent, which starts its triage at once wherever the budget admits the run."
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The moment the capture began, before any source was read. A note takes minutes to write, so the report's own reported_ts can be later, and this is the instant to read the fleet's records around."
+    },
+    "desk": {
+      "type": "string",
+      "description": "The box the capture was typed on, by the name the inbox gives a machine. The captures route files the row under this name only for the service client that files a desk's captures on its behalf, fleet-svc-ingestion-captures, and files that client's capture without one as ingestion. Every other caller's row files under the caller's own machine, which the route keeps here in place of the body's."
+    },
+    "cwd": {
+      "type": "string",
+      "description": "A best guess at the directory the person last typed in, which is not always what the capture is about. It is never the capture process's own working directory, which a desktop key leaves at the home directory every time."
+    },
+    "cwd_from": {
+      "type": "string",
+      "description": "The guess that answered `cwd`: `tmux` for the active pane of the tmux client with the newest activity, or `terminal` for the foreground process of the terminal in the focused window. Absent where neither answered."
+    },
+    "pane": {
+      "$ref": "#/$defs/pane",
+      "description": "The terminal pane that answered `cwd`."
+    },
+    "repo": {
+      "type": "string",
+      "description": "The origin's owner/name of the checkout `cwd` sits in, which names the repo from a worktree or any other clone."
+    },
+    "checkout": {
+      "type": "string",
+      "description": "The top of the git checkout `cwd` sits in."
+    },
+    "branch": {
+      "type": "string",
+      "description": "The checkout's branch."
+    },
+    "commit": {
+      "type": "string",
+      "description": "The checkout's commit."
+    },
+    "commands": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/shell_command" },
+      "description": "The last shell commands atuin recorded, oldest first."
+    },
+    "commands_from": {
+      "type": "string",
+      "description": "The atuin filter that chose `commands`: `session` where the shell session had run some, `host` for the box's otherwise."
+    },
+    "window": {
+      "$ref": "#/$defs/window",
+      "description": "The window that had focus when the context was read."
+    },
+    "claude_session": {
+      "type": "string",
+      "description": "The Claude Code session id from `CLAUDE_CODE_SESSION_ID`, where the capture ran inside one."
+    },
+    "theme": {
+      "type": "object",
+      "description": "What `theme current show --json` printed, in the shape of theme's schemas/current-show.schema.json. It is held to nothing here, so a theme release refuses no capture. A machine with no theme applied prints a null `id`, and `unread` names it."
+    },
+    "font": {
+      "type": "object",
+      "description": "What `font current show --json` printed, in the shape of font's schemas/current-show.schema.json. It is held to nothing here, so a font release refuses no capture. Its `size` is font's base size, which a terminal shows scaled by the font's digit width."
+    },
+    "screen": {
+      "type": "string",
+      "description": "The path, on the box that filed the row, of the screenshot a desktop key took before its window opened. Once the row is filed, the capture sends the file to ingestion's store, under its hash. It stays on its box where its text holds a secret's shape or could not be read, and a screen-withheld step on the row says so."
+    },
+    "screen_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The screenshot's SHA-256 as the capture read it, in lowercase hex, which a reader reads ingestion's store by and checks the bytes against. Absent where the file did not read, and `unread` names it."
+    },
+    "unread": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Each context source that answered nothing, with why, such as `tmux: no client is attached`."
+    }
+  },
+  "$defs": {
+    "pane": {
+      "description": "A tmux pane, or the foreground process of the focused terminal, which has no tmux fields.",
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "description": "The pane's working directory, which is `cwd`." },
+        "command": { "type": "string", "description": "The pane's foreground command, such as nvim or zsh." },
+        "session": { "type": "string", "description": "The tmux session." },
+        "window_index": { "type": "string", "description": "The tmux window's index in its session." },
+        "window": { "type": "string", "description": "The tmux window's name." }
+      }
+    },
+    "window": {
+      "description": "The focused window, from `hyprctl activewindow` on Hyprland and `osascript` on macOS.",
+      "type": "object",
+      "required": ["app"],
+      "properties": {
+        "app": { "type": "string", "description": "The window's application: its class on Hyprland, such as com.mitchellh.ghostty, and its process name on macOS." },
+        "title": { "type": "string", "description": "The window's title." },
+        "workspace": { "type": "string", "description": "The workspace the window sits on." }
+      }
+    },
+    "shell_command": {
+      "description": "One line of shell history, as atuin prints it.",
+      "type": "object",
+      "required": ["time", "exit", "duration", "dir", "command"],
+      "properties": {
+        "time": { "type": "string", "description": "When it ran." },
+        "exit": { "type": "string", "description": "Its exit status." },
+        "duration": { "type": "string", "description": "How long it ran." },
+        "dir": { "type": "string", "description": "The directory it ran in." },
+        "command": { "type": "string", "description": "The command line." }
+      }
+    }
+  }
+}

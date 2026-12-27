@@ -174,9 +174,8 @@ client_id = "learning-svc-ingestion"
 root = "books"
 
 # This one files each capture of the person's own words as a row of fleet's
-# inbox, as the desk that the capture's context names. It calls fleet as a
-# client that holds the scope fleet.inbox.capture, which fleet's captures
-# route admits as the one service that files a desk's captures.
+# inbox, with the context that the capture was pushed with. It calls fleet as
+# a client that holds the scope fleet.inbox.capture.
 [deliver.fleet-captures]
 api = "https://fleet.example.com"
 client_id = "fleet-svc-ingestion-captures"
@@ -2165,14 +2164,17 @@ web link as type `article`, with its URL. `ypl-watch` adds a video to the playli
 picked, through ypl, as the section on review's choices tells.
 
 `fleet-captures` files a capture as a row of fleet's inbox, through fleet's
-`/api/v1/inbox/captures`. It takes only the owner's own words: a typed note, or a topic of a memo.
-The body is fleet's `CaptureRequest`. It sends the capture's text, its reading parse joined, beside
-each field of the context that the capturing client pushed with it, such as `intent`, `now`,
-`desk` and `screen_sha256`. Its `at` is the item's source time. fleet files the row as the
-context's `desk`, and refuses a context that names none. Every attempt sends the same
-`Idempotency-Key`, which hashes the item's key, so a retry files no second row. A memo split into
-topics files one row per topic. The delivery keeps the text and the context as first queued, so a
-retry sends the same body.
+`/api/v1/inbox/captures`. It takes only an item in the owner's zone. It sends the capture's text,
+its reading parse joined, beside each field of the context that the capturing client pushed with
+it, such as `intent`, `now`, `desk` and `screen_sha256`, as they came. fleet's capture schema,
+copied byte for byte in `deliver/testdata/inbox-capture.schema.json`, says what fleet does with
+each. Its `at` is the item's source time, else the context's `at`, else when the item landed, so
+every attempt sends the same `at`. Every attempt sends the same `Idempotency-Key`, which hashes
+the item's key, so a retry files no second row. A memo split into topics files one row per topic.
+The delivery waits until a parse of the capture is done, so a capture placed before its parse
+reaches fleet once the parse's write queues it. The delivery keeps the text and the context as
+first queued, so a retry sends the same body. A 422 coded `unknown_field` stays pending, because
+a desk's fleet can print a context field that fleet's daemon learns only at its next release.
 
 A book's chapter takes its book's placement, so it goes where its book goes. `learning-resources`
 posts it as type `chapter`, `part_of` the resource that its book's delivery settled on. It sends
@@ -2363,7 +2365,7 @@ delivery  none: no destination in the set in force is default_for_side personal,
   `learning-resources` takes a PDF, a book's chapter and any item with a web link. It cannot take any other item, or a PDF with
   no live home below its root. `fleet-captures` takes only an item in the owner's zone. An apply that changes any of these queues each such item. A chapter
   also reads `none:` while its book's delivery has not settled, and for good where the app refused
-  its book.
+  its book. A capture placed on `fleet-captures` reads `none:` while no parse of it is done.
 
 Where no worker heard from lately claims a pending delivery's task, `items show` names the task's
 capability, as the sixth line shows. So a destination that failed reads apart from a deliverer
