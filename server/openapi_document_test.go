@@ -65,6 +65,11 @@ var publishedBodyChecks = map[string]string{"RoutingRuleRequest": acceptedRuleSc
 // of the body's type, where the handler checks the property against a Go list.
 var bodyValues = map[string]map[string][]string{"MarkRequest": {"mark": gatetrust.Marks}}
 
+// clientValueProperties names each property, by the schema name of its body's type, that a body
+// may omit and the generated client still holds as a value rather than a pointer. Each was once
+// required, and a reader that builds the body as a literal keeps compiling.
+var clientValueProperties = map[string][]string{"PushRequest": {"url"}}
+
 // schemaComponents reflects each type the routes name into one set of named schemas, as
 // components/schemas holds them.
 type schemaComponents struct {
@@ -223,6 +228,24 @@ func sameSchema(a, b *jsonschema.Schema) bool {
 	return bytes.Equal(left, right)
 }
 
+// keepClientValues marks each property that clientValueProperties names, so oapi-codegen
+// generates it as a value.
+func (c *schemaComponents) keepClientValues() {
+	for name, properties := range clientValueProperties {
+		for _, property := range properties {
+			held, ok := c.schemas[name].Properties.Get(property)
+			if !ok {
+				c.errs = append(c.errs, fmt.Errorf("%s has no property %s to keep a value", name, property))
+				continue
+			}
+			if held.Extras == nil {
+				held.Extras = map[string]any{}
+			}
+			held.Extras["x-go-type-skip-optional-pointer"] = true
+		}
+	}
+}
+
 // carryHandlerChecks lays the constraints of each schema that publishedBodyChecks names over the
 // reflected one, and gives each property that bodyValues names its values.
 func (c *schemaComponents) carryHandlerChecks() {
@@ -374,6 +397,7 @@ func openAPIDocument() ([]byte, error) {
 	// names, so its schema leaves them open.
 	components.schemas["Refusal"].AdditionalProperties = nil
 	components.carryHandlerChecks()
+	components.keepClientValues()
 	components.markNullable()
 	if len(components.errs) > 0 {
 		return nil, fmt.Errorf("the route table's types do not reflect: %w", errors.Join(components.errs...))

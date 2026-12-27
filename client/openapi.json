@@ -3374,7 +3374,8 @@
           },
           "url": {
             "type": "string",
-            "description": "URL is the link, an http or https URL naming a host. A push names a url\nor a text, and never both."
+            "description": "URL is the link, an http or https URL naming a host. A push names a url\nor a text, and never both.",
+            "x-go-type-skip-optional-pointer": true
           },
           "text": {
             "type": "string",

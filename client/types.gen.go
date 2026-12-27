@@ -1115,7 +1115,7 @@ type PushRequest struct {
 
 	// URL URL is the link, an http or https URL naming a host. A push names a url
 	// or a text, and never both.
-	URL *string `json:"url,omitempty"`
+	URL string `json:"url,omitempty"`
 }
 
 // PushedItem PushedItem is one item a push or a drop landed.
