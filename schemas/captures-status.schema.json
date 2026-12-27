@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/datapointchris/ingestion/schemas/captures-status.schema.json",
+  "title": "The take that records on a desk",
+  "description": "What `ingestion captures status --json` prints as one line, and `captures record --json` prints for the take it started or the one already recording. The recording pill reads it. It reads the state file under $XDG_RUNTIME_DIR/ingestion/, or $TMPDIR/ingestion/ on macOS, and whether the take's ffmpeg still holds the recording lock. A change to its shape bumps schema_version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "state", "take", "label", "marks", "started_at", "ended_at", "elapsed_seconds", "parts", "silent_since", "error", "outcome"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "state": {"description": "idle: no take records on the desk. recording: the take's ffmpeg holds the recording lock. stopping: `captures stop` holds it while it joins and pushes the take. stopped: the take's ffmpeg or its stop died with nothing to finish it, so `captures held send` joins its parts on disk and sends them.", "enum": ["idle", "recording", "stopping", "stopped"]},
+    "take": {"description": "The take's id, which is its held capture's id and Idempotency-Key. On an idle desk it names the take that the last stop ended, and it is null where no take ran.", "type": ["string", "null"]},
+    "label": {"description": "The take's capture label, and null where it takes none.", "type": ["string", "null"]},
+    "marks": {"description": "The take's marks.", "type": "array", "items": {"type": "string"}},
+    "started_at": {"description": "When the take started recording.", "type": ["string", "null"], "format": "date-time"},
+    "ended_at": {"description": "When the take ended: when stop ended it, or when its newest part was last written where its recorder died. Null while it records.", "type": ["string", "null"], "format": "date-time"},
+    "elapsed_seconds": {"description": "How long the take has recorded, or recorded in all once it ended.", "type": ["integer", "null"], "minimum": 0},
+    "parts": {"description": "How many parts of the take on disk hold audio. Idle counts none.", "type": "integer", "minimum": 0},
+    "silent_since": {"description": "When the take's sound fell below the silence floor and stayed there for ten seconds or more, as ffmpeg's silencedetect read it, and null while it carries sound.", "type": ["string", "null"], "format": "date-time"},
+    "error": {"description": "Why a stopped take ended, from its ffmpeg's last error line, or why the last stop or start failed.", "type": ["string", "null"]},
+    "outcome": {"description": "On an idle desk, how the last stop's push ended: sent, held, or refused. Null otherwise.", "enum": ["sent", "held", "refused", null]}
+  }
+}

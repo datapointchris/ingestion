@@ -7,6 +7,7 @@ toolchain go1.26.12
 require (
 	charm.land/bubbletea/v2 v2.1.3
 	github.com/BurntSushi/toml v1.6.0
+	github.com/charmbracelet/x/ansi v0.11.10
 	github.com/datapointchris/earnedtrust v0.1.0
 	github.com/datapointchris/goapiauth v0.3.0
 	github.com/datapointchris/goclikit v0.7.0
@@ -50,7 +51,6 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20261023060817-a45b7c86333f // indirect
-	github.com/charmbracelet/x/ansi v0.11.10 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
 	github.com/charmbracelet/x/windows v0.2.2 // indirect

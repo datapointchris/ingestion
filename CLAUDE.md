@@ -265,6 +265,14 @@ Docling, and the newest done parse otherwise.
   label and the marks. The context lands whole in `sightings.context`. `GET
   /api/v1/captures/labels` serves each label and mark from the set in force, under the push
   scope, so a client's menu needs no release.
+- **A desk holds every capture before its push, and sends it again until ingestion answers.**
+  `ingestion captures` keeps each typed note, link and take in `deskcapture`'s store under the
+  Idempotency-Key that every push of it carries, so a push whose answer was lost lands once. A
+  4xx that names the capture marks it refused, and no send pushes it again. A 401, 403, 408,
+  429, 5xx or no answer leaves it held. A take records through ffmpeg in a session of its own, so
+  it outlives its window, and its ffmpeg holds a lock that `captures status` reads. A fleet
+  capture's screenshot ships through fleet before its push, and the push names its hash only
+  where the ship sent it, so fleet's row never names a blob that ingestion lacks.
 - **A push-only destination takes a push's placement or the psyche choice's alone**, such as
   `psyche`, whose program a push hands the item to. No deliverer reaches it, so
   review's destinations leave it out, a placement that names it is refused, and no tag, rule or
