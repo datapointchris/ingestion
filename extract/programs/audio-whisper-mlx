@@ -29,8 +29,10 @@ span. The language is detected over each chunk's first 30 seconds until a
 chunk holds speech, and every later chunk is read in it. Audio that ffmpeg
 cannot decode exits 1 naming why, and never quotes the audio.
 
-With --describe it reads no audio, and prints one JSON line of what shapes a
-transcript, which the worker reads once at start to version each parse:
+With --describe it reads no audio. It loads the model and runs it over a
+second of silence, so an engine that cannot run on this Mac fails here, and
+then prints one JSON line of what shapes a transcript, which the worker reads
+once at start to version each parse:
 
     {"revision": 1, "engine": "mlx-whisper", "library_version": "0.4.3",
      "model": "whisper-large-v3-turbo", "pins": [...], "pins_digest": "0123456789ab",
@@ -179,24 +181,47 @@ def describe(model, ffmpeg):
     }
 
 
+def load(model):
+    """The model in its directory, loaded through the holder that transcribe reads."""
+    import mlx.core as mx
+    from mlx_whisper.transcribe import ModelHolder
+
+    # transcribe loads the model through the same holder, at the same path
+    # and dtype, so the weights load once.
+    return ModelHolder.get_model(model, mx.float16)
+
+
+def detect(model, audio):
+    """The language most likely spoken in audio's first 30 seconds, and its probability."""
+    import mlx.core as mx
+    from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
+
+    mel = log_mel_spectrogram(audio[:N_SAMPLES], n_mels=model.dims.n_mels, padding=N_SAMPLES)
+    _, probs = model.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))
+    heard = max(probs, key=probs.get)
+    return heard, float(probs[heard])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", required=True,
                         help="the MLX model's directory, which release/download-whisper-model-mlx fills")
     parser.add_argument("--ffmpeg", default=FFMPEG, help="the ffmpeg binary (default %(default)s)")
-    parser.add_argument("--describe", action="store_true", help="print what shapes a transcript as one JSON line, and read no audio")
+    parser.add_argument("--describe", action="store_true",
+                        help="print what shapes a transcript as one JSON line, once the model has run over a second of silence")
     args = parser.parse_args()
     if not os.path.isfile(os.path.join(args.model, "config.json")):
         fail(f"--model {args.model} holds no config.json, so it is no MLX model's directory")
     if args.describe:
-        json.dump(describe(args.model, args.ffmpeg), sys.stdout)
+        import numpy as np
+
+        description = describe(args.model, args.ffmpeg)
+        detect(load(args.model), np.zeros(SAMPLE_RATE, dtype=np.float32))
+        json.dump(description, sys.stdout)
         sys.stdout.write("\n")
         return
 
-    import mlx.core as mx
     from mlx_whisper import transcribe
-    from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
-    from mlx_whisper.transcribe import ModelHolder
 
     workdir = os.environ.get("TMPDIR") or tempfile.gettempdir()
     path = os.path.join(workdir, "audio")
@@ -205,23 +230,13 @@ def main():
     if os.path.getsize(path) == 0:
         fail("stdin held no audio")
 
-    # transcribe loads the model through the same holder, at the same path
-    # and dtype, so the weights load once.
-    model = ModelHolder.get_model(args.model, mx.float16)
-
-    def detect(audio):
-        """The language most likely spoken in audio's first 30 seconds, and its probability."""
-        mel = log_mel_spectrogram(audio[:N_SAMPLES], n_mels=model.dims.n_mels, padding=N_SAMPLES)
-        _, probs = model.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))
-        heard = max(probs, key=probs.get)
-        return heard, float(probs[heard])
-
+    model = load(args.model)
     language, probability, decoded, voiced_ms = None, 0.0, 0, 0
     segments = []
     for audio in chunks(path, args.ffmpeg, os.path.join(workdir, "ffmpeg.log")):
         offset_ms = decoded * 1000 // SAMPLE_RATE
         decoded += len(audio)
-        heard, heard_probability = (language, probability) if language else detect(audio)
+        heard, heard_probability = (language, probability) if language else detect(model, audio)
         found = transcribe(audio, path_or_hf_repo=args.model, language=heard, verbose=None)["segments"]
         spoke = False
         for s in found:

@@ -21,8 +21,10 @@ the voice-activity filter. It is read from MODEL, which the image fills at a
 pinned revision, and never from the network. Audio that ffmpeg cannot decode
 exits 1 naming why, and never quotes the audio.
 
-With --describe it reads no audio, and prints one JSON line of what shapes a
-transcript, which a desk's worker reads once at start to version each parse:
+With --describe it reads no audio. It loads the model and runs it over a
+second of silence, so an engine that cannot run fails here, and then prints
+one JSON line of what shapes a transcript, which a desk's worker reads once at
+start to version each parse:
 
     {"revision": 1, "engine": "faster-whisper", "library_version": "1.2.1",
      "model": "large-v3-turbo", "pins": [...], "pins_digest": "0123456789ab",
@@ -55,11 +57,12 @@ SAMPLE_RATE = 16000
 # Ten minutes of 16 kHz float32 audio is 38 MB, beside the model's 1.6 GB.
 CHUNK_SECONDS = 600
 THREADS = 4
-# Raised by a change to this program's own settings, as extract.WhisperVersion's
-# leading number is.
+# Raised by a change to this program's own settings. extract's pins test holds
+# it to extract.WhisperVersion's leading number.
 REVISION = 1
 ENGINE = "faster-whisper"
 # The libraries that this program imports, whose closure --describe pins.
+# extract's pins test holds them to extract.whisperLibraries.
 LIBRARIES = ["faster-whisper", "numpy"]
 
 
@@ -178,14 +181,22 @@ def main():
     parser.add_argument("--model", default=MODEL, help="the model's directory (default %(default)s)")
     parser.add_argument("--ffmpeg", default=FFMPEG, help="the ffmpeg binary (default %(default)s)")
     parser.add_argument("--threads", type=int, default=THREADS, help="CPU threads (default %(default)s)")
-    parser.add_argument("--describe", action="store_true", help="print what shapes a transcript as one JSON line, and read no audio")
+    parser.add_argument("--describe", action="store_true", help="print what shapes a transcript as one JSON line, once the model has run over a second of silence")
     args = parser.parse_args()
+    from faster_whisper import WhisperModel
+
+    def load():
+        return WhisperModel(args.model, device="cpu", compute_type="int8", cpu_threads=args.threads, local_files_only=True)
+
     if args.describe:
-        json.dump(describe(args.model, args.ffmpeg), sys.stdout)
+        import numpy as np
+
+        description = describe(args.model, args.ffmpeg)
+        heard, _ = load().transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), language="en", beam_size=1, vad_filter=False)
+        list(heard)
+        json.dump(description, sys.stdout)
         sys.stdout.write("\n")
         return
-
-    from faster_whisper import WhisperModel
 
     workdir = os.environ.get("TMPDIR") or tempfile.gettempdir()
     path = os.path.join(workdir, "audio")
@@ -194,7 +205,7 @@ def main():
     if os.path.getsize(path) == 0:
         fail("stdin held no audio")
 
-    model = WhisperModel(args.model, device="cpu", compute_type="int8", cpu_threads=args.threads, local_files_only=True)
+    model = load()
     language, probability, decoded, voiced = None, 0.0, 0, 0.0
     segments = []
     for audio in chunks(path, args.ffmpeg, os.path.join(workdir, "ffmpeg.log")):

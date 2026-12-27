@@ -126,7 +126,8 @@ func (d TranscriberDescription) Version() string {
 var versionPart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 
 // describeTimeout bounds a --describe run, which reads each model file
-// whole to digest it.
+// whole to digest it, then loads the model and runs it over a second of
+// silence.
 const describeTimeout = 10 * time.Minute
 
 // DescribedTranscriber runs command with --describe once, through
