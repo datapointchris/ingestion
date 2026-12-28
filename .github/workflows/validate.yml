@@ -73,6 +73,15 @@ jobs:
           go test -tags yr ./scan/...
           go test -tags yr -run Scan ./cmd/
 
+      # The desk's take scenario records through ffmpeg from PATH and skips
+      # without it, so the hooks' go test passes it over. The yr step above
+      # already put $RUNNER_TEMP/bin on PATH.
+      - name: Install ffmpeg
+        run: release/install-tools "$RUNNER_TEMP/bin" ffmpeg
+
+      - name: Run the test that records a take
+        run: go test -run Recorded ./cmd/
+
   after-hooks:
     name: "openapi.json breaks no reader, and every generated copy is current"
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.validate.outputs.passed != 'true' && needs.validate.result == 'success' }}
