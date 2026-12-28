@@ -1,0 +1,108 @@
+# The copy of every blob on serve's volume into the bucket that [serve.blobs]
+# names, as `ingestion blobs copy-to-bucket`. Its log says how many blobs the
+# volume holds, how many objects the bucket lists, and each blob that the
+# bucket lacks, by key. It exits 0 once the bucket holds every one, and 3
+# while it lacks any.
+#
+# It mounts serve's claim read-only, so it lands on the claim's node beside
+# serve, and writes nothing on the volume. A run after a whole copy puts
+# nothing, so each release, and each week, runs it again as a check.
+#
+# The cluster supplies what serve.yaml names: the ConfigMap ingestion-config,
+# whose [serve.blobs] bucket names the bucket, the Secret object-store, and the
+# NetworkPolicy out to the object store.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ingestion-blobs-copy
+  labels:
+    app.kubernetes.io/instance: ingestion-blobs-copy
+    app.kubernetes.io/component: blobs-copy
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ingestion-blobs-copy
+  labels:
+    app.kubernetes.io/instance: ingestion-blobs-copy
+    app.kubernetes.io/component: blobs-copy
+  annotations:
+    kubernetes.io/description: puts every blob on ingestion-serve's volume into the bucket that serve keeps them in
+    # A Job's pod template cannot change once applied, so Flux replaces the
+    # Job when a release changes its image, and the copy runs again.
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  # A failed put, such as the store not answering, fails the run, and the
+  # next pod copies what is left.
+  backoffLimit: 2
+  activeDeadlineSeconds: 3600
+  # The finished Job keeps its log for a reader for a week. Flux then applies
+  # the deleted Job again, so the copy runs again about weekly as a check.
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: ingestion-blobs-copy
+        app.kubernetes.io/component: blobs-copy
+    spec:
+      serviceAccountName: ingestion-blobs-copy
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10600
+        runAsGroup: 10600
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: copy
+          image: ingestion
+          imagePullPolicy: IfNotPresent
+          args: [blobs, copy-to-bucket]
+          envFrom:
+            - secretRef:
+                name: object-store
+          env:
+            - name: AWS_CA_BUNDLE
+              value: /etc/object-store/ca.crt
+          # A copy of 2,305 blobs, 3.3 GiB with one of 200 MiB, peaked at
+          # 50 MiB, because each put streams its file. The figure is the peak
+          # RSS of `ingestion blobs copy-to-bucket` with 4 workers against
+          # Garage 2.1.0, read by getrusage on 2026-12-28.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/ingestion
+              readOnly: true
+            - name: config
+              mountPath: /etc/ingestion
+              readOnly: true
+            - name: object-store-ca
+              mountPath: /etc/object-store
+              readOnly: true
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: state-ingestion-serve-0
+            readOnly: true
+        - name: config
+          configMap:
+            name: ingestion-config
+        - name: object-store-ca
+          secret:
+            secretName: object-store
+            items:
+              - key: ca.crt
+                path: ca.crt

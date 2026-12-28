@@ -3,10 +3,16 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/datapointchris/goclikit"
 	"github.com/spf13/cobra"
 
+	"github.com/datapointchris/ingestion/blobbucket"
+	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/server"
 )
 
@@ -20,19 +26,21 @@ var blobsCmd = &cobra.Command{
 var blobsUnpairedCmd = &cobra.Command{
 	Use:   "unpaired",
 	Short: "List each stored blob with no row, and each blob row whose bytes are missing",
-	Long: "Compares the blob volume with the blob rows, as git fsck compares objects\n" +
-		"with refs, and deletes nothing. It lists each blob in the volume that no row\n" +
-		"names, such as the bytes of a landing whose write failed. It lists each row\n" +
-		"whose bytes neither the volume nor a live home holds. It lists each file in\n" +
-		"the volume that is not a blob and is too old for a write to be running it,\n" +
-		"such as a temporary file that no rename finished.\n" +
+	Long: "Compares the blob store with the blob rows, as git fsck compares objects\n" +
+		"with refs, and deletes nothing. The store is the bucket that [serve.blobs]\n" +
+		"names, with the volume where serve reads it, or else the volume. It lists\n" +
+		"each blob in the store that no row names, such as the bytes of a landing\n" +
+		"whose write failed. It lists each row whose bytes neither the store nor a\n" +
+		"live home holds. It lists each file in the store that is not a blob and is\n" +
+		"too old for a write to be running it, such as a temporary file that no\n" +
+		"rename finished.\n" +
 		"\n" +
 		"It also lists each blob row older than an hour that no item, owner, home or\n" +
 		"output names. A poll leaves one when it keeps a page for an item that already\n" +
 		"held its bytes, or when its report never lands. An owner is a record outside\n" +
 		"ingestion whose file the blob holds, such as a fleet capture's screenshot.\n" +
 		"\n" +
-		"It exits 3 where the volume and the rows disagree, because only a person can\n" +
+		"It exits 3 where the store and the rows disagree, because only a person can\n" +
 		"fix that, and 1 where it could not compare. A blob that nothing names sets no\n" +
 		"exit code, because an ordinary poll leaves one.",
 	Example: "  ingestion blobs unpaired\n" +
@@ -41,13 +49,103 @@ var blobsUnpairedCmd = &cobra.Command{
 	RunE: runBlobsUnpaired,
 }
 
+var blobsCopyToBucketCmd = &cobra.Command{
+	Use:   "copy-to-bucket",
+	Short: "Put every blob on the volume into the bucket that [serve.blobs] names",
+	Long: "Reads the blobs on the volume below state_dir and puts each one that the\n" +
+		"bucket lacks, or holds under no SHA-256 it checked, into the bucket that\n" +
+		"[serve.blobs] bucket names, reached through the AWS_* environment as serve\n" +
+		"reaches it. Each put names the blob's SHA-256, so the bucket refuses a file\n" +
+		"that does not hash to its name. It writes nothing on the volume, so it can\n" +
+		"stop and run again, and a run after a whole copy puts nothing.\n" +
+		"\n" +
+		"It prints how many blobs the volume holds, its progress every ten seconds,\n" +
+		"and then how many objects the bucket lists. It lists each blob on the\n" +
+		"volume that the bucket lacks or holds at another size, by its key.\n" +
+		"\n" +
+		"It exits 0 where the bucket holds every blob on the volume, 3 where it\n" +
+		"lacks any, and 1 where it could not list the volume or the bucket.",
+	Example: "  ingestion blobs copy-to-bucket\n" +
+		"  ingestion blobs copy-to-bucket --workers 8 --config /etc/ingestion/config.toml",
+	Args: cobra.NoArgs,
+	RunE: runBlobsCopyToBucket,
+}
+
 func init() {
 	goclikit.AsNamespace(blobsCmd)
 	blobsUnpairedCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
 	blobsUnpairedCmd.Flags().String("api", "", "Call this server rather than the config file's api")
 	addConfigFlag(blobsUnpairedCmd)
-	blobsCmd.AddCommand(blobsUnpairedCmd)
+	blobsCopyToBucketCmd.Flags().Int("workers", 4, "Put this many blobs at once")
+	addConfigFlag(blobsCopyToBucketCmd)
+	blobsCmd.AddCommand(blobsUnpairedCmd, blobsCopyToBucketCmd)
 	rootCmd.AddCommand(blobsCmd)
+}
+
+// copyProgressEvery is how often the copy prints how far it has come.
+const copyProgressEvery = 10 * time.Second
+
+func runBlobsCopyToBucket(cmd *cobra.Command, _ []string) error {
+	path := configPath(cmd)
+	cfg, err := readConfig(path)
+	if err != nil {
+		return err
+	}
+	name := cfg.Serve.Blobs.Bucket
+	if name == "" {
+		return fmt.Errorf("%s names no bucket to copy into: set [serve.blobs] bucket", path)
+	}
+	workers, _ := cmd.Flags().GetInt("workers")
+	if workers < 1 {
+		return fmt.Errorf("--workers is how many blobs to put at once, at least 1, not %d", workers)
+	}
+	volume := blobVolume(cfg)
+	if _, err := os.Stat(filepath.Join(volume, "sha256")); err != nil {
+		return fmt.Errorf("the volume %s holds no sha256 directory to copy from: %w", volume, err)
+	}
+	ctx := cmd.Context()
+	bucket, err := blobbucket.Open(ctx, name, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)))
+	if err != nil {
+		return err
+	}
+	w := cmd.OutOrStdout()
+	_, _ = fmt.Fprintf(w, "Copying the blobs on the volume %s into bucket %s, %d at once.\n", volume, name, workers)
+	started := time.Now()
+	printed := started
+	report, err := landing.CopyToBucket(ctx, volume, bucket, workers, func(p landing.CopyProgress) {
+		if p.Checked == 1 {
+			_, _ = fmt.Fprintf(w, "The volume holds %d blobs, %s.\n", p.Blobs, byteSize(p.VolumeBytes))
+		}
+		if time.Since(printed) < copyProgressEvery && p.Checked < p.Blobs {
+			return
+		}
+		printed = time.Now()
+		_, _ = fmt.Fprintf(w, "Checked %d of %d: %d already in the bucket, %d copied (%s), in %s.\n",
+			p.Checked, p.Blobs, p.Held, p.Copied, byteSize(p.CopiedBytes), time.Since(started).Round(time.Second))
+	})
+	if err != nil {
+		return err
+	}
+	if report.VolumeBlobs == 0 {
+		_, _ = fmt.Fprintln(w, "The volume holds 0 blobs.")
+	}
+	if n := len(report.NotBlobs); n > 0 {
+		_, _ = fmt.Fprintf(w, "The volume holds %d files that are no blob, which the copy leaves:\n", n)
+		for _, p := range report.NotBlobs {
+			_, _ = fmt.Fprintf(w, "  sha256/%s\n", p)
+		}
+	}
+	_, _ = fmt.Fprintf(w, "The bucket lists %d objects. %d blobs were in it already, and this run copied %d (%s).\n",
+		report.BucketObjects, report.Held, report.Copied, byteSize(report.CopiedBytes))
+	if report.Alike() {
+		_, _ = fmt.Fprintf(w, "Every one of the volume's %d blobs is in bucket %s under its SHA-256.\n", report.VolumeBlobs, name)
+		return nil
+	}
+	_, _ = fmt.Fprintf(w, "%d of the volume's %d blobs are not in bucket %s alike:\n", len(report.Differ), report.VolumeBlobs, name)
+	for _, d := range report.Differ {
+		_, _ = fmt.Fprintf(w, "  %s  %s\n", d.Key, d.Reason)
+	}
+	return fmt.Errorf("%d blobs on the volume are not in bucket %s alike: %w", len(report.Differ), name, errIssue)
 }
 
 func runBlobsUnpaired(cmd *cobra.Command, _ []string) error {
@@ -74,7 +172,7 @@ func runBlobsUnpaired(cmd *cobra.Command, _ []string) error {
 }
 
 func writeUnpaired(w io.Writer, a server.UnpairedAnswer) {
-	_, _ = printStripped(w, "Blobs: %d in the volume, %d rows.\n", a.Files, a.Rows)
+	_, _ = printStripped(w, "Blobs: %d in the store, %d rows.\n", a.Files, a.Rows)
 	if len(a.Unnamed) > 0 {
 		var size int64
 		for _, b := range a.Unnamed {

@@ -12,20 +12,21 @@ import (
 // since a younger one may be a write still running.
 const LeftoverAfter = time.Hour
 
-// Unpaired is every place the volume and the blob rows disagree, and every
-// blob that nothing names, as git fsck names dangling and missing objects. It
+// Unpaired is every place the blob store and the blob rows disagree, and
+// every blob that nothing names, as git fsck names dangling and missing
+// objects. The store is the bucket, and the volume where it is read. It
 // deletes nothing.
 type Unpaired struct {
-	// Files counts the blobs in the volume, and Rows the blob rows.
+	// Files counts the blobs in the store, and Rows the blob rows.
 	Files int
 	Rows  int
-	// Unrowed is each blob in the volume that no row names, such as the
+	// Unrowed is each blob in the store that no row names, such as the
 	// bytes of a landing whose transaction failed.
 	Unrowed []StoredFile
-	// Missing is each blob row whose bytes neither the volume nor a live home
+	// Missing is each blob row whose bytes neither the store nor a live home
 	// holds, as Open decides it.
 	Missing []store.Blob
-	// Leftovers is each file in the volume that is not a blob, such as a
+	// Leftovers is each file in the store that is not a blob, such as a
 	// temporary file older than LeftoverAfter.
 	Leftovers []StoredFile
 	// Unnamed is each blob row older than LeftoverAfter that no item, owner,
@@ -36,8 +37,8 @@ type Unpaired struct {
 	Unnamed []store.Blob
 }
 
-// StoredFile is one file in the volume. A blob is named by its SHA-256, and
-// any other file by its path below the volume's sha256 directory.
+// StoredFile is one file in the store. A blob is named by its SHA-256, and
+// any other file by its path below the store's sha256 directory or prefix.
 type StoredFile struct {
 	SHA256     string
 	Path       string
@@ -45,11 +46,11 @@ type StoredFile struct {
 	ModifiedTS string
 }
 
-// Unpaired walks the volume and reads every blob row, and answers where the
+// Unpaired lists the store and reads every blob row, and answers where the
 // two disagree and which rows nothing names.
 func (l *Lander) Unpaired(ctx context.Context) (Unpaired, error) {
 	var u Unpaired
-	files, err := l.blobs.walk()
+	files, err := l.blobs.walk(ctx)
 	if err != nil {
 		return u, err
 	}
@@ -65,10 +66,10 @@ func (l *Lander) Unpaired(ctx context.Context) (Unpaired, error) {
 	held := map[string]bool{}
 	now := l.store.Now()
 	for _, f := range files {
-		file := StoredFile{SHA256: f.sha256, Path: f.temp, SizeBytes: f.size, ModifiedTS: store.Stamp(f.info.ModTime())}
+		file := StoredFile{SHA256: f.sha256, Path: f.temp, SizeBytes: f.size, ModifiedTS: store.Stamp(f.modified)}
 		switch {
 		case f.sha256 == "":
-			if now.Sub(f.info.ModTime()) > LeftoverAfter {
+			if now.Sub(f.modified) > LeftoverAfter {
 				u.Leftovers = append(u.Leftovers, file)
 			}
 		case !rowed[f.sha256]:
