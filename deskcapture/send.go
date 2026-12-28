@@ -446,19 +446,24 @@ func (s Sender) sendLock() (func(), error) {
 	return func() { _ = f.Close() }, nil
 }
 
-// describe names h for a person: its label and kind, and a link's URL.
+// describe names h for a person: its label and kind, and a link's URL. A
+// label that is the kind's own word, as the link label on a link, is named once.
 func describe(h Held) string {
+	kind, detail := "note", "from "+h.RecordedAt.Local().Format("15:04")
+	switch h.Kind {
+	case KindLink:
+		kind, detail = "link", h.URL
+	case KindTake:
+		kind = "take"
+	}
 	label := "unlabeled"
 	if h.Label != "" {
 		label = h.Label
 	}
-	switch h.Kind {
-	case KindLink:
-		return fmt.Sprintf("the %s link %s", label, h.URL)
-	case KindTake:
-		return fmt.Sprintf("the %s take from %s", label, h.RecordedAt.Local().Format("15:04"))
+	if label == kind {
+		return fmt.Sprintf("the %s %s", kind, detail)
 	}
-	return fmt.Sprintf("the %s note from %s", label, h.RecordedAt.Local().Format("15:04"))
+	return fmt.Sprintf("the %s %s %s", label, kind, detail)
 }
 
 // short is err's message, cut for a notification.
