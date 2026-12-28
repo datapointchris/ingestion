@@ -1892,7 +1892,7 @@ type UnpairedAnswer struct {
 	Unrowed       *[]UnpairedFile `json:"unrowed"`
 }
 
-// UnpairedFile UnpairedFile is one file in the volume that no row pairs with.
+// UnpairedFile UnpairedFile is one file in the blob store that no row pairs with.
 type UnpairedFile struct {
 	ModifiedTS string  `json:"modified_ts"`
 	Path       *string `json:"path"`
