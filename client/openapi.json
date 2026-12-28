@@ -923,6 +923,26 @@
               }
             ]
           },
+          "sorted_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guessed_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "client_id": {
             "anyOf": [
               {
@@ -971,6 +991,8 @@
           "playlist",
           "liked_match",
           "marks",
+          "sorted_label",
+          "guessed_label",
           "client_id",
           "presented",
           "decided_after_ms",
@@ -1539,6 +1561,23 @@
           "families"
         ],
         "description": "GateTrustAnswer is what GET /api/v1/gates/trust answers: schemas/gate-trust-list.schema.json."
+      },
+      "GuessRecord": {
+        "properties": {
+          "matched": {
+            "type": "integer"
+          },
+          "sorts": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "matched",
+          "sorts"
+        ],
+        "description": "GuessRecord is how often the topics stage's guess named the label that a person then sorted a part under: Matched of the Sorts newest parts sorted, each counted once by its newest sort."
       },
       "HeartbeatRequest": {
         "properties": {
@@ -2622,6 +2661,13 @@
             },
             "type": "array",
             "description": "Labels are a topics task's: each capture label of the set in force as\nthe claim read it, which the split's guess picks one of. A set that\ndeclares none leaves it empty, and every other task carries none."
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/SortedPart"
+            },
+            "type": "array",
+            "description": "Examples are a topics task's: the parts that a person sorted under a\ncapture label whose text is most like the capture's, at most\nTopicsExamples of them, the most like it first, as the claim read them.\nThe split's guess learns from them. Every other task carries none."
           }
         },
         "additionalProperties": false,
@@ -3189,6 +3235,15 @@
           "choice": {
             "type": "string"
           },
+          "label": {
+            "type": "string"
+          },
+          "marks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "playlist": {
             "type": "string"
           },
@@ -3213,7 +3268,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "description": "PlaceRequest places an item on Destination, one the set in force declares, or by Choice, one of review's placing choices, and names one of the two."
+        "description": "PlaceRequest places an item on Destination, one the set in force declares, by Choice, one of review's placing choices, or by Label, a capture label of the set in force that sorts an item of the owner's own words, and names one of the three."
       },
       "PlacementAnswer": {
         "properties": {
@@ -4133,6 +4188,32 @@
               }
             ]
           },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CaptureLabelView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "marks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CaptureMarkView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "watch_default_playlist": {
             "anyOf": [
               {
@@ -4142,6 +4223,9 @@
                 "type": "null"
               }
             ]
+          },
+          "guess_record": {
+            "$ref": "#/components/schemas/GuessRecord"
           }
         },
         "additionalProperties": false,
@@ -4151,7 +4235,10 @@
           "items",
           "destinations",
           "choices",
-          "watch_default_playlist"
+          "labels",
+          "marks",
+          "watch_default_playlist",
+          "guess_record"
         ],
         "description": "ReviewAnswer is what GET /api/v1/review answers: schemas/review-list.schema.json."
       },
@@ -4513,6 +4600,31 @@
             ],
             "description": "Critique is how the item's critique stands, and nil where the item\ntakes none, such as the owner's own words or a whole book."
           },
+          "part": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewPart"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Part is a capture's part with the topics stage's guess and mood, and\nnil on any other item."
+          },
+          "marks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Marks is each capture mark of the set in force that the item carries,\nin the set's order: its newest decision's that names marks, else its\nsightings' tags."
+          },
           "connectors": {
             "anyOf": [
               {
@@ -4565,11 +4677,93 @@
           "comment_count",
           "comments",
           "critique",
+          "part",
+          "marks",
           "connectors",
           "sightings",
           "waiting_since_ts"
         ],
         "description": "ReviewItem is one item that waits on a person's placement, and why."
+      },
+      "ReviewMood": {
+        "properties": {
+          "valence": {
+            "type": "number"
+          },
+          "arousal": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "valence",
+          "arousal"
+        ],
+        "description": "ReviewMood is how the owner felt while saying or writing a part: its valence, from -1 to 1, and its arousal, from 0, calm, to 1, intense."
+      },
+      "ReviewPart": {
+        "properties": {
+          "capture": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer"
+          },
+          "guess": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewPartGuess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewMood"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "capture",
+          "n",
+          "guess",
+          "mood"
+        ],
+        "description": "ReviewPart is a capture's part as its card shows it: the capture that the topics stage split it off, its number there, the stage's guess at its label and the mood that the stage read, each nil where the store holds none, as on a part split before the store kept them."
+      },
+      "ReviewPartGuess": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "confidence"
+        ],
+        "description": "ReviewPartGuess is the label that the topics stage guessed the owner would sort a part under, nil where its prompt quoted no label, and how sure it was, from 0 to 1."
       },
       "ReviewRule": {
         "properties": {
@@ -5139,6 +5333,23 @@
           "max"
         ],
         "description": "SlotGroup is the capabilities of one slot group in a claim, and the most of them together that the claim leases."
+      },
+      "SortedPart": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "text"
+        ],
+        "description": "SortedPart is one capture's part that a person sorted under a capture label, as the topics stage quotes it as an example: the label, and the opening of the part's text, SortedPartTextChars characters at most."
       },
       "Span": {
         "properties": {

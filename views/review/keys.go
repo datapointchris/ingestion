@@ -17,23 +17,27 @@ import (
 )
 
 // Actions is gotermboard.Keyed's: the review's keys, each acting on the item under the cursor.
-// Every key is bound on every row and says on the footer why it does nothing where it cannot act.
+// Every key is bound on every row and says on the footer why it does nothing where it cannot act,
+// but that the owner's own words take the keys of the set's labels and marks, which an outsider's
+// item does not, in place of review's choices other than drop. Under a set that declares no capture
+// label, the owner's words take review's choices.
 func (b *Board) Actions() []gotermboard.Action {
-	var actions []gotermboard.Action
+	actions := b.sortActions()
 	for _, c := range route.Choices {
 		bound, ok := ChoiceBindings[c.Name]
 		if !ok {
 			continue
 		}
-		run := b.onItem(b.chooseBy(c))
+		run, applies := b.onItem(b.chooseBy(c)), b.choicesBind
 		switch c.Name {
 		case route.ChoiceArchive:
 			run = b.onItem(b.archive)
 		case route.ChoiceDrop:
-			run = b.onItem(b.drop)
+			run, applies = b.onItem(b.drop), nil
 		}
 		actions = append(actions, gotermboard.Action{
 			Keys: []string{bound.Key}, Label: bound.Footer + ", as your decision: " + c.Help, Footer: bound.Key + " " + bound.Footer, Run: run,
+			Applies: applies,
 		})
 	}
 	return append(actions,
@@ -176,6 +180,8 @@ func (b *Board) placeWrite(m *gotermboard.Model, it item, body server.PlaceReque
 	body.Presented, body.DecidedAfterMS = b.presented(m, key, time.Now())
 	doing := "placing " + key + " by " + body.Choice
 	switch {
+	case body.Label != "":
+		doing = "sorting " + key + " under " + body.Label
 	case body.Destination != "":
 		doing = "placing " + key + " on " + body.Destination
 	case body.Playlist != "":

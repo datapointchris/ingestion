@@ -10,9 +10,12 @@
 // model port runs the task under modelstage's dispatch-once protocol. Its
 // prompt quotes each unit of the capture's reading parse, numbered from 1,
 // with its span of the recording where it is a memo's. It quotes each capture
-// label that the claim read from the set in force, and an empty list of
-// examples. The model answers each topic as a run of those units, with a
-// title, an idea, a guess at its label and its mood. The worker keeps an
+// label that the claim read from the set in force, and as examples the parts
+// that a person sorted under a label whose text is most like the capture's,
+// as the claim read them from store.SortedPartsLike. So each sort teaches the
+// next guess, as DSPy's KNNFewShot picks its demonstrations. The model answers
+// each topic as a run of those units, with a title, an idea, a guess at its
+// label and its mood. The worker keeps an
 // answer only where its topics hold every unit once, in order. It fails any
 // other, so `tasks retry` asks again. A guess is kept as the model gave it,
 // because nothing places a topic by it.
@@ -21,7 +24,8 @@
 // each topic through its lander as an item in the owner's zone, keyed
 // <capture key>#<n>, with the capture as its parent and a sighting from each
 // connector that sighted the capture. Each such sighting keeps that
-// connector's tags and context. Each topic's parse is its run of the
+// connector's tags and context. Each topic's row keeps its guess and its
+// mood, which the review card shows. Each topic's parse is its run of the
 // capture's units, and a scan task follows it. The side gate then splits the
 // capture, and places each topic on its own, so a declared label's tag places
 // each topic and its guess goes unread. `items replay --stage topics` asks
@@ -304,6 +308,7 @@ func split(ctx context.Context, tx *store.Tx, lander *landing.Lander, r store.It
 		}
 		rows[i] = store.Topic{
 			ItemKey: key, N: i + 1, ChildKey: child, FirstUnit: t.FirstUnit, LastUnit: t.LastUnit, Title: t.Title, Idea: t.Idea,
+			GuessedLabel: t.Guess.Label, GuessConfidence: &t.Guess.Confidence, Valence: &t.Mood.Valence, Arousal: &t.Mood.Arousal,
 			Producer: newest.Producer, ProducerVersion: newest.ProducerVersion,
 			InputProducer: parse.Output.Producer, InputVersion: parse.Output.ProducerVersion,
 		}

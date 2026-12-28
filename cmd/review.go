@@ -77,7 +77,7 @@ func reviewReasonLines() string {
 }
 
 var reviewPlaceCmd = &cobra.Command{
-	Use:   "place <key or url> <choice or destination>",
+	Use:   "place <key or url> [choice or destination]",
 	Short: "Place an item by one of review's choices, and print the side and read it takes",
 	Long: "Places the item by a choice as your decision, recorded under person:<login>,\n" +
 		"with the choice as the read decision's cause. Each choice places the item on\n" +
@@ -107,14 +107,28 @@ var reviewPlaceCmd = &cobra.Command{
 		"Placing an item again with the same choice, cause, note and playlist changes\n" +
 		"nothing.\n" +
 		"\n" +
+		"--label sorts the owner's own words, such as a memo's part, under a capture\n" +
+		"label of the set in force, in place of a choice or a destination. The sort\n" +
+		"places the item on the label's destination and reads it as is, and the part's\n" +
+		"text then teaches the topics stage's next guess. An outsider's item takes no\n" +
+		"label. --mark names a capture mark that the item carries from the placement\n" +
+		"on, once for each, and --mark= alone clears every mark. Left out, the item\n" +
+		"keeps the marks it carries.\n" +
+		"\n" +
 		ratingHelp,
 	Example: "  ingestion review place reddit/t3_1h9xk2 articles --cause subreddit\n" +
 		"  ingestion review place reddit/t3_1h9xk2 suggestion \\\n" +
 		"    --note \"what would this change for retries?\"\n" +
 		"  ingestion review place youtube/aqz-KE-bpKQ watch --playlist \"Later\"\n" +
 		"  ingestion review place youtube/aqz-KE-bpKQ psyche\n" +
-		"  ingestion review place reddit/t3_1h9xk2 life-articles",
-	Args:      cobra.ExactArgs(2),
+		"  ingestion review place reddit/t3_1h9xk2 life-articles\n" +
+		"  ingestion review place 'note/9f2c41d07a3e#1' --label pattern --mark psyche",
+	Args: func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("label") {
+			return cobra.ExactArgs(1)(cmd, args)
+		}
+		return cobra.ExactArgs(2)(cmd, args)
+	},
 	ValidArgs: route.PlacingChoiceNames(),
 	RunE:      runReviewPlace,
 }
@@ -207,6 +221,8 @@ func init() {
 	reviewPlaceCmd.Flags().String("note", "", "Carry the questions and why the item was saved, for a model read to answer")
 	reviewDropCmd.Flags().String("note", "", "Keep why you dropped it with the decision, for the quality gate's prompt proposals to read")
 	reviewPlaceCmd.Flags().String("playlist", "", "Name the playlist that a watch adds the video to")
+	reviewPlaceCmd.Flags().String("label", "", "Sort the owner's own words under this capture label, in place of a choice or destination")
+	reviewPlaceCmd.Flags().StringArray("mark", nil, "Name a capture mark that the item carries from the placement on, once for each; --mark= clears every mark")
 	reviewArchiveCmd.Flags().String("liked", "", "Name what you liked: "+strings.Join(route.Likes, ", "))
 	reviewArchiveCmd.Flags().Bool("json", false, "Print the service's answer as JSON")
 	for _, c := range []*cobra.Command{reviewPlaceCmd, reviewArchiveCmd, reviewDropCmd} {
@@ -255,14 +271,24 @@ func writeReview(w io.Writer, items []server.ReviewItem) {
 }
 
 func runReviewPlace(cmd *cobra.Command, args []string) error {
-	name := strings.TrimSpace(args[1])
-	body := server.PlaceRequest{Choice: name}
-	c, ok := route.ChoiceOf(name)
-	switch {
-	case ok && !c.Places():
-		return fmt.Errorf("%w: %s is a command of its own: `ingestion review %s %s`", goclikit.ErrUsage, name, name, args[0])
-	case !ok:
-		body = server.PlaceRequest{Destination: name}
+	body := server.PlaceRequest{}
+	if label, _ := cmd.Flags().GetString("label"); len(args) == 1 {
+		body.Label = strings.TrimSpace(label)
+	} else {
+		name := strings.TrimSpace(args[1])
+		body.Choice = name
+		c, ok := route.ChoiceOf(name)
+		switch {
+		case ok && !c.Places():
+			return fmt.Errorf("%w: %s is a command of its own: `ingestion review %s %s`", goclikit.ErrUsage, name, name, args[0])
+		case !ok:
+			body = server.PlaceRequest{Destination: name}
+		}
+	}
+	if cmd.Flags().Changed("mark") {
+		named, _ := cmd.Flags().GetStringArray("mark")
+		marks := slices.DeleteFunc(named, func(m string) bool { return strings.TrimSpace(m) == "" })
+		body.Marks = &marks
 	}
 	body.Playlist, _ = cmd.Flags().GetString("playlist")
 	body.Cause, _ = cmd.Flags().GetString("cause")
@@ -337,7 +363,7 @@ func sendReview(cmd *cobra.Command, route server.Route, key string, body any, ra
 // review command named, and err as it is otherwise.
 func reviewRefusal(err error) error {
 	return argumentRefusal(err, server.CodeDestinationNotDeclared, server.CodeDestinationPushOnly, server.CodeDestinationTakesPlaylist,
-		server.CodeChapterOfBook, server.CodeInvalidBody, server.CodeChoiceRefused)
+		server.CodeChapterOfBook, server.CodeInvalidBody, server.CodeChoiceRefused, server.CodeMarkNotDeclared)
 }
 
 // decideReview posts body to route for the item, on the server the config file

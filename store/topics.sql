@@ -6,6 +6,11 @@
 -- memo cover every unit in order. producer and producer_version name the
 -- topics output that answered, and input_producer and input_version the parse
 -- that it split. title and idea are a model's words over the transcript.
+-- guessed_label and guess_confidence are the label that the answer guessed
+-- the owner would sort the topic under, null where the prompt quoted no
+-- label, and how sure it was. valence and arousal are the mood that the
+-- answer read in the topic. A topic written before the store kept them holds
+-- null in all four.
 
 CREATE TABLE IF NOT EXISTS topics (
     item_key         TEXT NOT NULL REFERENCES items (key),
@@ -15,6 +20,10 @@ CREATE TABLE IF NOT EXISTS topics (
     last_unit        INTEGER NOT NULL,
     title            TEXT NOT NULL,
     idea             TEXT NOT NULL,
+    guessed_label    TEXT,
+    guess_confidence REAL,
+    valence          REAL,
+    arousal          REAL,
     producer         TEXT NOT NULL,
     producer_version TEXT NOT NULL,
     input_producer   TEXT NOT NULL,

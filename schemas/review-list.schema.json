@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/datapointchris/ingestion/schemas/review-list.schema.json",
   "title": "Items waiting on a person's placement",
-  "description": "What GET /api/v1/review answers and `ingestion review list --json` prints: each item that waits on a person, the longest waiting first: one that the side gate sent to review, one that holds no usable parse, and one that the quality gate sent to review before any side decision. POST /api/v1/review/{key}/place takes one of the choices that place an item, or one of the destinations the set in force declares but a push-only one or the watch. POST /api/v1/review/{key}/archive and /api/v1/review/{key}/drop take the other two choices. Each answers schemas/review-placement.schema.json. A caller holding ingestion.review.read reads each item's title, URL, quality answer and sightings' fields here, without ingestion.items.read. Where the zone is outside, each is a stranger's text or a model's reading of it.",
+  "description": "What GET /api/v1/review answers and `ingestion review list --json` prints: each item that waits on a person, the longest waiting first: one that the side gate sent to review, one that holds no usable parse, and one that the quality gate sent to review before any side decision. POST /api/v1/review/{key}/place takes one of the choices that place an item, one of the destinations the set in force declares but a push-only one or the watch, or, for the owner's own words, one of its capture labels. POST /api/v1/review/{key}/archive and /api/v1/review/{key}/drop take the other two choices. Each answers schemas/review-placement.schema.json. A caller holding ingestion.review.read reads each item's title, URL, quality answer and sightings' fields here, without ingestion.items.read. Where the zone is outside, each is a stranger's text or a model's reading of it.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "items"],
@@ -97,6 +97,35 @@
               "error": {"description": "Why the critique failed, and null unless it did.", "type": ["string", "null"]}
             }
           },
+          "part": {
+            "description": "A capture's part, which the topics stage split off a memo or a typed note, with the stage's guess at the label that the owner would sort it under and the mood that it read. guess is null where the store holds none, as on a part split before the store kept guesses, and its label null where the split's prompt quoted no label. The guess places nothing: the person sorts each part by a label, as labels lists them. mood is null where the store holds none. Null on any item that is not a part. A model wrote the guess and the mood over the owner's words.",
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["capture", "n", "guess", "mood"],
+            "properties": {
+              "capture": {"description": "The key of the memo or typed note that the part was split off.", "type": "string"},
+              "n": {"description": "The part's place among its capture's parts, from 1.", "type": "integer", "minimum": 1},
+              "guess": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "required": ["label", "confidence"],
+                "properties": {
+                  "label": {"type": ["string", "null"]},
+                  "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+                }
+              },
+              "mood": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "required": ["valence", "arousal"],
+                "properties": {
+                  "valence": {"type": "number", "minimum": -1, "maximum": 1},
+                  "arousal": {"type": "number", "minimum": 0, "maximum": 1}
+                }
+              }
+            }
+          },
+          "marks": {"description": "Each capture mark of the set in force that the item carries, in the set's order: the newest decision's that names marks, else its sightings' tags. Empty where the set in force could not be read.", "type": "array", "items": {"type": "string"}},
           "connectors": {"type": "array", "items": {"type": "string"}},
           "sightings": {
             "description": "Each connector's arrival of the item: the tags the side gate read, and the source's fields, such as a Reddit save's subreddit, which a routing rule matches.",
@@ -132,6 +161,26 @@
           "runs_here": {"description": "Always false: every choice only places the item, and the client that picks it runs no program.", "type": "boolean"},
           "missing": {"description": "Why the choice places nothing under the set in force, and null where it places, or where it is archive or drop.", "type": ["string", "null"]}
         }
+      }
+    },
+    "labels": {
+      "description": "Each capture label of the set in force, in the order that destinations.yml declares its destination, as GET /api/v1/captures/labels answers them. A placement that names a label sorts an item of the owner's own words onto its destination, read as is. Null where the set in force could not be read.",
+      "type": ["array", "null"],
+      "items": {"$ref": "capture-labels.schema.json#/properties/labels/items"}
+    },
+    "marks": {
+      "description": "Each capture mark of the set in force, in its order, which a placement's marks name. Null where the set in force could not be read.",
+      "type": ["array", "null"],
+      "items": {"$ref": "capture-labels.schema.json#/properties/marks/items"}
+    },
+    "guess_record": {
+      "description": "How often the topics stage's guess named the label that a person then sorted a part under, over the newest parts sorted, as many as store.GuessRecordSorts names, each counted once by its newest sort: matched of sorts. A drop names no label, so a dropped part's guess never matched. Both are 0 before the first sort.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["matched", "sorts"],
+      "properties": {
+        "matched": {"type": "integer", "minimum": 0},
+        "sorts": {"type": "integer", "minimum": 0}
       }
     },
     "watch_default_playlist": {"description": "The playlist that a watch adds a video to where the person names none, as serve's [watch] default_playlist names it, and null where it names none, so a watch names its playlist.", "type": ["string", "null"]},

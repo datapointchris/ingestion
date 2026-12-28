@@ -57,14 +57,22 @@ func (h connectorHandlers) captureLabels(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	answer := CaptureLabelsAnswer{SchemaVersion: 1, Labels: captureLabelViews(set), Marks: []CaptureMarkView{}}
+	answer := CaptureLabelsAnswer{SchemaVersion: 1, Labels: captureLabelViews(set)}
 	if commit != "" {
 		answer.Commit = &commit
 	}
-	for _, m := range set.Marks {
-		answer.Marks = append(answer.Marks, CaptureMarkView{Name: m.Name, Key: m.Key, List: m.List})
-	}
+	answer.Marks = captureMarkViews(set)
 	JSON(w, http.StatusOK, answer)
+}
+
+// captureMarkViews is each capture mark in set, in its order, and empty where
+// set declares none.
+func captureMarkViews(set connectors.Set) []CaptureMarkView {
+	marks := []CaptureMarkView{}
+	for _, m := range set.Marks {
+		marks = append(marks, CaptureMarkView{Name: m.Name, Key: m.Key, List: m.List})
+	}
+	return marks
 }
 
 // captureLabelViews is each destination's capture label in set, in the order

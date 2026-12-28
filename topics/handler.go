@@ -30,7 +30,7 @@ func NewHandler(port modelport.Port, client *worker.Client, log *slog.Logger) wo
 				return nil, fmt.Errorf("read the parse: %w", err)
 			}
 			return map[string]any{
-				"segments": Quote(parse.Extractor, parse.Units), "labels": Offer(task.Labels), "examples": []Example{},
+				"segments": Quote(parse.Extractor, parse.Units), "labels": Offer(task.Labels), "examples": Examples(task.Examples),
 			}, nil
 		},
 		Keep: func(ctx context.Context, task worker.Task, _ modelstage.Called, raw json.RawMessage, _ *server.ReportOutput) ([]any, error) {
@@ -97,4 +97,15 @@ func Offer(labels []server.CaptureLabelView) []Label {
 type Example struct {
 	Label string `json:"label"`
 	Text  string `json:"text"`
+}
+
+// Examples is each sorted part that the claim handed the task, as the kind's
+// template quotes it, the most like the capture first, and empty where the
+// claim found none.
+func Examples(parts []store.SortedPart) []Example {
+	examples := make([]Example, len(parts))
+	for i, p := range parts {
+		examples[i] = Example{Label: p.Label, Text: p.Text}
+	}
+	return examples
 }

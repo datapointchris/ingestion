@@ -65,6 +65,9 @@ type held struct {
 	at, readFrom time.Time
 	choices      []server.ReviewChoice
 	destinations []server.ReviewDestination
+	labels       []server.CaptureLabelView
+	marks        []server.CaptureMarkView
+	guessRecord  store.GuessRecord
 	watchDefault *string
 	items        []item
 	index        map[string]int
@@ -142,6 +145,9 @@ type Board struct {
 	transcripts map[string]bool
 	// notes holds each note of n that esc closed or whose placement failed.
 	notes noteDrafts
+	// marks holds the marks that a toggle left on each card of the owner's words, which its sort
+	// sends.
+	marks map[string][]string
 }
 
 // NewBoard declares the board's reads, reading nothing yet.
@@ -153,7 +159,7 @@ func NewBoard(ctx context.Context, service Service, outside Outside) *Board {
 	}
 	b := &Board{
 		ctx: ctx, service: service, outside: outside, choiceKeys: NewChoiceKeys(ctx, service, outside), renderer: markdown.New(nil),
-		drawnIn: map[string]string{}, transcripts: map[string]bool{},
+		drawnIn: map[string]string{}, transcripts: map[string]bool{}, marks: map[string][]string{},
 	}
 	b.queue = gotermboard.NewSource(sourceQueue, 30*time.Second, b.readQueue)
 	b.parses = gotermboard.NewSource(sourceParses, time.Hour, b.readParse)
@@ -170,7 +176,7 @@ func (b *Board) readQueue(ctx context.Context) (held, string, error) {
 	b.queueErr.Store(nil)
 	h := held{
 		at: time.Now(), readFrom: readFrom, choices: answer.Choices, destinations: answer.Destinations, watchDefault: answer.WatchDefaultPlaylist,
-		index: make(map[string]int, len(answer.Items)),
+		labels: answer.Labels, marks: answer.Marks, guessRecord: answer.GuessRecord, index: make(map[string]int, len(answer.Items)),
 	}
 	for i, it := range answer.Items {
 		decoded := item{ReviewItem: it}

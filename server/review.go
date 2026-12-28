@@ -78,6 +78,7 @@ type ItemCritiqueAnswer struct {
 // where serve names no default.
 const (
 	CodeDestinationNotDeclared   = "destination_not_declared"
+	CodeMarkNotDeclared          = "mark_not_declared"
 	CodeActingForAnother         = "acting_for_another"
 	CodeChapterOfBook            = "chapter_of_book"
 	CodeDestinationPushOnly      = "destination_push_only"
@@ -98,16 +99,22 @@ func ValidCause(cause string) bool { return causeSpelling.MatchString(cause) }
 // ReviewAnswer is what GET /api/v1/review answers:
 // schemas/review-list.schema.json. Destinations are those a placement by
 // destination takes, in the order the set in force declares them, and Choices
-// each of review's choices with the destination it places on. Both are nil
-// where the set in force could not be read. WatchDefaultPlaylist is the
-// playlist a watch takes where the pick names none, and nil where serve names
-// none.
+// each of review's choices with the destination it places on. Labels and
+// Marks are each capture label and mark of the set in force, which sort and
+// mark an item of the owner's own words. All four are nil where the set in
+// force could not be read. WatchDefaultPlaylist is the playlist a watch takes
+// where the pick names none, and nil where serve names none. GuessRecord is
+// how often the topics stage's guess named the label that a person sorted a
+// part under, over the newest store.GuessRecordSorts parts sorted.
 type ReviewAnswer struct {
 	SchemaVersion        int                 `json:"schema_version"`
 	Items                []ReviewItem        `json:"items"`
 	Destinations         []ReviewDestination `json:"destinations"`
 	Choices              []ReviewChoice      `json:"choices"`
+	Labels               []CaptureLabelView  `json:"labels"`
+	Marks                []CaptureMarkView   `json:"marks"`
 	WatchDefaultPlaylist *string             `json:"watch_default_playlist"`
+	GuessRecord          store.GuessRecord   `json:"guess_record"`
 }
 
 // ReviewChoice is one of review's choices under the set in force: the side and
@@ -173,10 +180,55 @@ type ReviewItem struct {
 	Comments *ReviewComments `json:"comments"`
 	// Critique is how the item's critique stands, and nil where the item
 	// takes none, such as the owner's own words or a whole book.
-	Critique       *ReviewCritique  `json:"critique"`
+	Critique *ReviewCritique `json:"critique"`
+	// Part is a capture's part with the topics stage's guess and mood, and
+	// nil on any other item.
+	Part *ReviewPart `json:"part"`
+	// Marks is each capture mark of the set in force that the item carries,
+	// in the set's order: its newest decision's that names marks, else its
+	// sightings' tags.
+	Marks          []string         `json:"marks"`
 	Connectors     []string         `json:"connectors"`
 	Sightings      []ReviewSighting `json:"sightings"`
 	WaitingSinceTS string           `json:"waiting_since_ts"`
+}
+
+// ReviewPart is a capture's part as its card shows it: the capture that the
+// topics stage split it off, its number there, the stage's guess at its label
+// and the mood that the stage read, each nil where the store holds none, as on
+// a part split before the store kept them.
+type ReviewPart struct {
+	Capture string           `json:"capture"`
+	N       int              `json:"n"`
+	Guess   *ReviewPartGuess `json:"guess"`
+	Mood    *ReviewMood      `json:"mood"`
+}
+
+// ReviewPartGuess is the label that the topics stage guessed the owner would
+// sort a part under, nil where its prompt quoted no label, and how sure it
+// was, from 0 to 1. The guess places nothing.
+type ReviewPartGuess struct {
+	Label      *string `json:"label"`
+	Confidence float64 `json:"confidence"`
+}
+
+// ReviewMood is how the owner felt while saying or writing a part: its
+// valence, from -1 to 1, and its arousal, from 0, calm, to 1, intense.
+type ReviewMood struct {
+	Valence float64 `json:"valence"`
+	Arousal float64 `json:"arousal"`
+}
+
+// reviewPart is the part that topic describes, as its card shows it.
+func reviewPart(topic store.Topic) *ReviewPart {
+	part := &ReviewPart{Capture: topic.ItemKey, N: topic.N}
+	if topic.GuessConfidence != nil {
+		part.Guess = &ReviewPartGuess{Label: topic.GuessedLabel, Confidence: *topic.GuessConfidence}
+	}
+	if topic.Valence != nil && topic.Arousal != nil {
+		part.Mood = &ReviewMood{Valence: *topic.Valence, Arousal: *topic.Arousal}
+	}
+	return part
 }
 
 // ReviewHeldPassage is one passage that the scan judge found aimed at an
@@ -272,7 +324,12 @@ type ReviewDestination struct {
 }
 
 // PlaceRequest places an item on Destination, one the set in force declares,
-// or by Choice, one of review's placing choices, and names one of the two.
+// by Choice, one of review's placing choices, or by Label, a capture label of
+// the set in force that sorts an item of the owner's own words, and names one
+// of the three. A sort by label reads the item as is, and names no playlist,
+// note or rating. Marks is each capture mark that the item carries from the
+// placement on: absent keeps the marks it carries, and an empty list clears
+// them.
 // Playlist is the playlist that a watch adds the video to, and a watch that
 // names none takes serve's [watch] default_playlist. Cause names the aspect
 // that decided it, such as subreddit, channel, theme or title, and Note the
@@ -283,6 +340,8 @@ type ReviewDestination struct {
 type PlaceRequest struct {
 	Destination    string           `json:"destination,omitempty"`
 	Choice         string           `json:"choice,omitempty"`
+	Label          string           `json:"label,omitempty"`
+	Marks          *[]string        `json:"marks,omitempty"`
 	Playlist       string           `json:"playlist,omitempty"`
 	Cause          string           `json:"cause,omitempty"`
 	Note           *string          `json:"note,omitempty"`
@@ -433,8 +492,18 @@ func (h reviewHandlers) list(w http.ResponseWriter, r *http.Request) {
 		Refuse(w, http.StatusInternalServerError, CodeInternal, "the server could not read the review queue")
 		return
 	}
-	destinations, choices := h.destinations(r)
-	answer := ReviewAnswer{SchemaVersion: ReviewListVersion, Items: make([]ReviewItem, 0, len(waiting)), Destinations: destinations, Choices: choices}
+	guesses, err := h.store.GuessRecord(r.Context(), store.GuessRecordSorts)
+	if err != nil {
+		h.log.ErrorContext(r.Context(), "count the guesses that matched a sort", "error", err)
+		Refuse(w, http.StatusInternalServerError, CodeInternal, "the server could not read the review queue")
+		return
+	}
+	answer := ReviewAnswer{SchemaVersion: ReviewListVersion, Items: make([]ReviewItem, 0, len(waiting)), GuessRecord: guesses}
+	set, read := h.setInForce(r)
+	if read {
+		answer.Destinations, answer.Choices = reviewDestinations(set)
+		answer.Labels, answer.Marks = captureLabelViews(set), captureMarkViews(set)
+	}
 	if h.watchDefault != "" {
 		answer.WatchDefaultPlaylist = &h.watchDefault
 	}
@@ -442,8 +511,14 @@ func (h reviewHandlers) list(w http.ResponseWriter, r *http.Request) {
 		item := ReviewItem{
 			Key: it.Item.Key, Zone: it.Item.Zone, Title: it.Item.Title, URL: it.Item.URL, Reason: it.Reason,
 			MediaType: it.Item.MediaType, SourceTS: it.Item.SourceTS, Comments: h.comments(it.ItemRecords, claimed),
-			Critique:   h.critique(it.ItemRecords, claimed),
+			Critique: h.critique(it.ItemRecords, claimed), Marks: []string{},
 			Connectors: []string{}, Sightings: []ReviewSighting{}, WaitingSinceTS: it.Since,
+		}
+		if it.Topic != nil {
+			item.Part = reviewPart(*it.Topic)
+		}
+		if read {
+			item.Marks = append(item.Marks, it.Marks(set.MarkNames())...)
 		}
 		roles := landing.ReadRoles(it.Sightings)
 		item.Channel, item.ChannelFields = roles.Channel, append([]string{}, roles.ChannelFields...)
@@ -480,18 +555,23 @@ func (h reviewHandlers) list(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, answer)
 }
 
-// destinations are those the set in force declares, but for each push-only
-// one and each that takes a playlist, which a placement by destination
-// refuses, and each of review's choices with where it places an item under
-// that set. A set that cannot be read answers nil for both, which the answer
-// carries as null, so the queue itself still reads and a reader tells the
-// fault from a set that declares none.
-func (h reviewHandlers) destinations(r *http.Request) ([]ReviewDestination, []ReviewChoice) {
+// setInForce reads the set in force for the review queue, and is false where
+// it cannot be read. The answer then carries its destinations, choices,
+// labels and marks as null, so the queue itself still reads and a reader tells
+// the fault from a set that declares none.
+func (h reviewHandlers) setInForce(r *http.Request) (connectors.Set, bool) {
 	set, err := connectors.AppliedSet(r.Context(), h.store)
 	if err != nil {
 		h.log.ErrorContext(r.Context(), "read the set in force for the review queue's destinations", "error", err)
-		return nil, nil
+		return connectors.Set{}, false
 	}
+	return set, true
+}
+
+// reviewDestinations are those that set declares, but for each push-only one
+// and each that takes a playlist, which a placement by destination refuses,
+// and each of review's choices with where it places an item under set.
+func reviewDestinations(set connectors.Set) ([]ReviewDestination, []ReviewChoice) {
 	out := make([]ReviewDestination, 0, len(set.Destinations))
 	for _, d := range set.Destinations {
 		if !d.PushOnly && !connectors.TakesPlaylist(d.Deliverer) {
@@ -516,8 +596,9 @@ func (h reviewHandlers) place(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	if (body.Destination == "") == (body.Choice == "") {
-		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a placement names its destination or its choice, one of %s, and not both", strings.Join(route.PlacingChoiceNames(), ", "))
+	if named := countNamed(body.Destination, body.Choice, body.Label); named != 1 {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a placement names one of its destination, its choice, one of %s, or its label, not %d",
+			strings.Join(route.PlacingChoiceNames(), ", "), named)
 		return
 	}
 	if body.Cause != "" && !ValidCause(body.Cause) {
@@ -525,6 +606,10 @@ func (h reviewHandlers) place(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.refusedPresented(w, r, body.Presented, body.DecidedAfterMS) || refusedRating(w, body.Rating) {
+		return
+	}
+	if body.Label != "" {
+		h.sortByLabel(w, r, body)
 		return
 	}
 	if body.Choice != "" {
@@ -537,8 +622,61 @@ func (h reviewHandlers) place(w http.ResponseWriter, r *http.Request) {
 	}
 	h.decide(w, r, route.Placement{
 		Destination: body.Destination, Cause: body.Cause, Note: body.Note, Presented: body.Presented, DecidedAfterMS: body.DecidedAfterMS,
-		Rating: routeRating(body.Rating), Unmarked: !mayMark(r),
+		Rating: routeRating(body.Rating), Unmarked: !mayMark(r), Marks: marksOf(body.Marks),
 	}, body.Login)
+}
+
+// countNamed counts the names that are not empty.
+func countNamed(names ...string) int {
+	n := 0
+	for _, name := range names {
+		if name != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// marksOf is the marks that a request names, nil where it names none, and an
+// empty list where it clears them.
+func marksOf(marks *[]string) []string {
+	if marks == nil {
+		return nil
+	}
+	return append([]string{}, *marks...)
+}
+
+// sortByLabel sorts the item by body's label, which place has checked but for
+// the label itself.
+func (h reviewHandlers) sortByLabel(w http.ResponseWriter, r *http.Request, body PlaceRequest) {
+	if body.Playlist != "" || body.Note != nil || body.Rating != nil {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a sort by label reads the item as is, so it names no playlist, note or rating")
+		return
+	}
+	key, login, clientID, ok := h.decidedItem(w, r, body.Login)
+	if !ok {
+		return
+	}
+	var made []store.Decision
+	err := h.store.Update(r.Context(), func(tx *store.Tx) error {
+		var err error
+		made, err = route.ChooseLabel(r.Context(), tx, key, route.LabelPick{
+			Label: body.Label, Cause: body.Cause, Login: login, ClientID: clientID, Presented: body.Presented, DecidedAfterMS: body.DecidedAfterMS,
+			Marks: marksOf(body.Marks),
+		})
+		return err
+	})
+	var refused *route.ChoiceRefusedError
+	if errors.As(err, &refused) {
+		Refuse(w, http.StatusUnprocessableEntity, CodeChoiceRefused, "%v", refused)
+		return
+	}
+	if h.refusedDecision(w, r, key, err) {
+		return
+	}
+	h.log.Info("a person sorted an item by its label", "item", key, "label", body.Label, "decided_by", made[0].DecidedBy, "client", clientID,
+		"sorted_label", text(made[0].SortedLabel), "guessed_label", text(made[0].GuessedLabel))
+	JSON(w, http.StatusOK, placementAnswer(key, made))
 }
 
 func (h reviewHandlers) drop(w http.ResponseWriter, r *http.Request) {
@@ -585,7 +723,7 @@ func (h reviewHandlers) choose(w http.ResponseWriter, r *http.Request, body Plac
 		made, err = route.Choose(r.Context(), tx, key, route.Pick{
 			Choice: body.Choice, Playlist: body.Playlist, DefaultPlaylist: h.watchDefault, Cause: body.Cause, Note: body.Note,
 			Login: login, ClientID: clientID, Presented: body.Presented, DecidedAfterMS: body.DecidedAfterMS,
-			Rating: routeRating(body.Rating), Unmarked: !mayMark(r),
+			Rating: routeRating(body.Rating), Unmarked: !mayMark(r), Marks: marksOf(body.Marks),
 		})
 		return err
 	})
@@ -666,6 +804,7 @@ func (h reviewHandlers) decidedItem(w http.ResponseWriter, r *http.Request, body
 // under key, is one, and says whether it did.
 func (h reviewHandlers) refusedDecision(w http.ResponseWriter, r *http.Request, key string, err error) bool {
 	var undeclared *route.NotDeclaredError
+	var mark *route.MarkNotDeclaredError
 	var chapter *route.ChapterError
 	var pushOnly *route.PushOnlyError
 	var playlist *route.PlaylistDestinationError
@@ -676,6 +815,8 @@ func (h reviewHandlers) refusedDecision(w http.ResponseWriter, r *http.Request, 
 		Refuse(w, http.StatusNotFound, CodeItemNotFound, "no item %s", key)
 	case errors.As(err, &undeclared):
 		Refuse(w, http.StatusUnprocessableEntity, CodeDestinationNotDeclared, "%v, so nothing was placed", undeclared)
+	case errors.As(err, &mark):
+		Refuse(w, http.StatusUnprocessableEntity, CodeMarkNotDeclared, "%v, so nothing was placed", mark)
 	case errors.As(err, &pushOnly):
 		Refuse(w, http.StatusUnprocessableEntity, CodeDestinationPushOnly, "%v, and nothing was placed", pushOnly)
 	case errors.As(err, &playlist):

@@ -120,7 +120,11 @@ func choiceBar(h held, unread bool, width int) []gotermboard.Line {
 	for i, e := range noteEntries(h) {
 		digits += fmt.Sprintf("  %d %s", i+1, e.name())
 	}
-	return append(lines, gotermboard.Line{gotermboard.C(cut(digits, width), "")})
+	lines = append(lines, gotermboard.Line{gotermboard.C(cut(digits, width), "")})
+	if sorting := sortLine(h, nil); sorting != "" {
+		lines = append(lines, gotermboard.Line{gotermboard.C(cut("the owner's words: "+sorting, width), "")})
+	}
+	return lines
 }
 
 // cut is text cut to at most width runes.
@@ -315,11 +319,15 @@ func critiqueCell(it item) gotermboard.Cell {
 
 func dash() gotermboard.Cell { return gotermboard.C("—", dim) }
 
-// underLine is the item's key, its connectors and the critique's reason.
+// underLine is the item's key, its connectors, a part's guess at its label, and the critique's
+// reason.
 func underLine(it item) string {
 	parts := []string{it.Key}
 	if len(it.Connectors) > 0 {
 		parts = append(parts, strings.Join(it.Connectors, ", "))
+	}
+	if p := it.Part; p != nil && p.Guess != nil && p.Guess.Label != nil {
+		parts = append(parts, "guess: "+guessWords(p.Guess))
 	}
 	if it.critique != nil && it.critique.Reason != "" {
 		parts = append(parts, it.critique.Reason)
@@ -371,13 +379,14 @@ func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m
 
 // SchemaVersion is the shape `ingestion tui --view review --json` prints, which
 // schemas/tui-review.schema.json holds.
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 // Snapshot is what --json prints: each waiting item ordered by the board's default grouping and,
 // within each group, by the sort in force, beside the group it draws under, the source the row
 // names and its rank under the sort, then the key that picks each choice, the digit that the
-// note's menu places with by each placing choice or destination, and how each read stands. A
-// display left grouped otherwise does not change it.
+// note's menu places with by each placing choice or destination, the key that sorts the owner's
+// words under each capture label and that toggles each mark, how often a part's guess matched its
+// sort, and how each read stands. A display left grouped otherwise does not change it.
 type Snapshot struct {
 	SchemaVersion        int                  `json:"schema_version"`
 	TakenAt              time.Time            `json:"taken_at"`
@@ -386,6 +395,9 @@ type Snapshot struct {
 	Choices              []ChoiceKey          `json:"choices"`
 	WatchDefaultPlaylist *string              `json:"watch_default_playlist"`
 	NoteChoices          []NoteChoiceKey      `json:"note_choices"`
+	LabelChoices         []LabelKey           `json:"label_choices"`
+	MarkKeys             []MarkKey            `json:"mark_keys"`
+	GuessRecord          store.GuessRecord    `json:"guess_record"`
 	Items                []ItemShown          `json:"items"`
 	Sources              []gotermboard.Status `json:"sources"`
 	Unread               []string             `json:"unread_sources,omitempty"`
@@ -405,12 +417,26 @@ type NoteChoiceKey struct {
 	Destination *string `json:"destination"`
 }
 
-// ItemShown is one row: the queue's item as the service answered it, the group it draws under, and
-// the source its first column names.
+// LabelKey is the key that sorts the owner's own words under a capture label, and the label with
+// the destination that it places them on.
+type LabelKey struct {
+	Key string `json:"key"`
+	server.CaptureLabelView
+}
+
+// MarkKey is the key that toggles a capture mark on the owner's own words, and the mark.
+type MarkKey struct {
+	Key string `json:"key"`
+	server.CaptureMarkView
+}
+
+// ItemShown is one row: the queue's item as the service answered it, the group it draws under, the
+// source its first column names, and the marks that its card shows, which a sort by label sends.
 type ItemShown struct {
 	Group  string            `json:"group"`
 	Source string            `json:"source"`
 	Rank   int               `json:"rank"`
+	Marks  []string          `json:"marks"`
 	Item   server.ReviewItem `json:"item"`
 }
 
@@ -421,7 +447,13 @@ func (b *Board) Snapshot(now time.Time) Snapshot {
 	sort := sorts[b.sortAt]
 	snap := Snapshot{
 		SchemaVersion: SchemaVersion, TakenAt: now.UTC(), Grouping: grouping, Sort: sort, WatchDefaultPlaylist: h.watchDefault,
-		Items: []ItemShown{}, Sources: b.statuses(),
+		LabelChoices: []LabelKey{}, MarkKeys: []MarkKey{}, GuessRecord: h.guessRecord, Items: []ItemShown{}, Sources: b.statuses(),
+	}
+	for _, l := range h.labels {
+		snap.LabelChoices = append(snap.LabelChoices, LabelKey{Key: SortKey(l.Key), CaptureLabelView: l})
+	}
+	for _, m := range h.marks {
+		snap.MarkKeys = append(snap.MarkKeys, MarkKey{Key: SortKey(m.Key), CaptureMarkView: m})
 	}
 	if h.choices != nil {
 		snap.Choices, snap.NoteChoices = []ChoiceKey{}, []NoteChoiceKey{}
@@ -453,7 +485,8 @@ func (b *Board) Snapshot(now time.Time) Snapshot {
 	for _, g := range b.grouped(items, grouping, now) {
 		for _, r := range g.Rows {
 			it, _ := h.item(r.Key)
-			snap.Items = append(snap.Items, ItemShown{Group: g.Key, Source: sourceOf(it), Rank: rank[r.Key], Item: it.ReviewItem})
+			marks := append([]string{}, b.cardMarks(it)...)
+			snap.Items = append(snap.Items, ItemShown{Group: g.Key, Source: sourceOf(it), Rank: rank[r.Key], Marks: marks, Item: it.ReviewItem})
 		}
 	}
 	return snap
