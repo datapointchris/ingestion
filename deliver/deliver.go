@@ -61,6 +61,10 @@ type Registration struct {
 	// too. Each write runs as its own task once the description and the
 	// delivery are both settled.
 	Describes bool
+	// Captures says the deliverer files each item as a person's capture. Each
+	// attempt sends the item's reading parse, joined, and the newest context
+	// that its sightings carried, as the delivery first kept them.
+	Captures bool
 	// Open is the deliverer that writes to the app at api through client,
 	// which carries the service client's token.
 	Open func(api string, client *http.Client) Deliverer
@@ -78,7 +82,7 @@ func Register(r Registration) {
 
 // Writes is what r writes, as connectors.RegisterDeliverer records it.
 func (r Registration) Writes() connectors.Writes {
-	return connectors.Writes{Takes: r.Takes, FilePath: r.FilePath, Chapters: r.Chapters, Playlist: r.Playlist, Describes: r.Describes}
+	return connectors.Writes{Takes: r.Takes, FilePath: r.FilePath, Chapters: r.Chapters, Playlist: r.Playlist, Describes: r.Describes, Captures: r.Captures}
 }
 
 // Lookup is the deliverer registered as name, and false where none is.

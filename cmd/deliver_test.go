@@ -21,14 +21,22 @@ import (
 // secret in the environment.
 func (p *pipeline) learningDeliverer(t *testing.T, learning *standInLearning) worker.Handler {
 	t.Helper()
-	t.Setenv(deliverSecretEnv(deliver.LearningResources), learningSecret)
-	cfg := fileConfig{Deliver: map[string]deliverTable{deliver.LearningResources: {serviceClient: serviceClient{API: learning.URL, ClientID: learningClient}}}}
+	return p.delivererHandler(t, deliver.LearningResources, learning.URL, learningClient, learningSecret)
+}
+
+// delivererHandler is the handler of the deliverer registered as name that a
+// worker opens from a config whose [deliver.<name>] names api and client, with
+// the client's secret in the environment.
+func (p *pipeline) delivererHandler(t *testing.T, name, api, client, secret string) worker.Handler {
+	t.Helper()
+	t.Setenv(deliverSecretEnv(name), secret)
+	cfg := fileConfig{Deliver: map[string]deliverTable{name: {serviceClient: serviceClient{API: api, ClientID: client}}}}
 	handlers := workerHandlers(p.worker, extract.Builtin(), openDeliverers(t.Context(), cfg, p.provider.URL, quiet), openedSources{}, nil, nil, nil, quiet)
 	i := slices.IndexFunc(handlers, func(h worker.Handler) bool {
-		return h.Capability() == store.DeliverCapability(deliver.LearningResources)
+		return h.Capability() == store.DeliverCapability(name)
 	})
 	if i < 0 {
-		t.Fatalf("the worker holds no %s handler", deliver.LearningResources)
+		t.Fatalf("the worker holds no %s handler", name)
 	}
 	return handlers[i]
 }

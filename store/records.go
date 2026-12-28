@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -743,7 +744,11 @@ type Delivery struct {
 	// nil where the record kept a description that someone else wrote.
 	DescriptionDeliveredTS *string `json:"description_delivered_ts"`
 	DescriptionWritten     *string `json:"description_written"`
-	UpdatedTS              string  `json:"updated_ts"`
+	// Text and Context are the delivery's DeliverySnapshot's too, and nil for
+	// every deliverer that files no capture's words.
+	Text      *string         `json:"text"`
+	Context   json.RawMessage `json:"context"`
+	UpdatedTS string          `json:"updated_ts"`
 }
 
 // ChapterInBook is where a book's chapter sits in its destination: the
@@ -776,6 +781,14 @@ type DeliverySnapshot struct {
 	// Chapter is where a book's chapter sits in its book's record, and absent
 	// for every other item.
 	Chapter *ChapterInBook `json:"chapter,omitempty"`
+	// Text is the item's reading parse, joined, and absent for a deliverer
+	// that files no capture's words.
+	Text *string `json:"text,omitempty"`
+	// Context is the newest moment that a sighting of the item carried, a
+	// JSON object as its capturing client sent it. It is absent for a
+	// deliverer that files no capture's words, and where no sighting carried
+	// one.
+	Context json.RawMessage `json:"context,omitempty" jsonschema:"type=object"`
 }
 
 // newDelivery is the pending delivery of the item under key to destination,
@@ -784,6 +797,7 @@ func newDelivery(key, destination string, s DeliverySnapshot) Delivery {
 	d := Delivery{
 		ItemKey: key, Destination: destination, Outcome: DeliveryPending,
 		Title: s.Title, URL: s.URL, SourceTS: s.SourceTS, Path: s.Path, Playlist: s.Playlist,
+		Text: s.Text, Context: s.Context,
 	}
 	if c := s.Chapter; c != nil {
 		d.BookDestinationID, d.PDFPageStart, d.PDFPageEnd = &c.BookDestinationID, &c.PDFPageStart, &c.PDFPageEnd
@@ -794,7 +808,10 @@ func newDelivery(key, destination string, s DeliverySnapshot) Delivery {
 
 // Snapshot is what the delivery kept of its item when it was first queued.
 func (d Delivery) Snapshot() DeliverySnapshot {
-	s := DeliverySnapshot{Title: d.Title, URL: d.URL, SourceTS: d.SourceTS, Path: d.Path, Playlist: d.Playlist}
+	s := DeliverySnapshot{Title: d.Title, URL: d.URL, SourceTS: d.SourceTS, Path: d.Path, Playlist: d.Playlist, Text: d.Text}
+	if len(d.Context) > 0 && !bytes.Equal(d.Context, []byte("null")) {
+		s.Context = d.Context
+	}
 	if d.BookDestinationID != nil && d.PDFPageStart != nil && d.PDFPageEnd != nil {
 		s.Chapter = &ChapterInBook{
 			BookDestinationID: *d.BookDestinationID, PDFPageStart: *d.PDFPageStart, PDFPageEnd: *d.PDFPageEnd,

@@ -38,8 +38,10 @@
 package route
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -932,6 +934,7 @@ func ReconcileQueuedModelReads(ctx context.Context, tx *store.Tx) (reconciled, w
 type DueReader interface {
 	LiveHomes(ctx context.Context, sum string) ([]store.Home, error)
 	Deliveries(ctx context.Context, key string) ([]store.Delivery, error)
+	Outputs(ctx context.Context, key string) ([]store.Output, error)
 }
 
 // DueDelivery is where Due sends an item: the destination whose deliverer
@@ -949,10 +952,11 @@ type DueDelivery struct {
 // Due is where an item's newest side and read decisions send it for delivery
 // under set, and false where they send it nowhere: the side decision places
 // it on no side, or the read decision reads it other than as is. It reads the
-// item's live homes and its book's deliveries through r. A chapter names its
-// book's record, so it is due only once its book's delivery to the same
-// destination settled on one. The queue, a replay, an apply and items show
-// each ask it.
+// item's live homes, its book's deliveries and its outputs through r. A
+// chapter names its book's record, so it is due only once its book's delivery
+// to the same destination settled on one. A capture's delivery sends its
+// words, so it is due only once a parse of it is done. The queue, a replay,
+// an apply and items show each ask it.
 func Due(ctx context.Context, r DueReader, set connectors.Set, item store.Item, side, read store.Decision) (DueDelivery, bool, error) {
 	if !onASide(side.Verdict) || read.Verdict != connectors.ReadAsIs {
 		return DueDelivery{}, false, nil
@@ -968,6 +972,14 @@ func Due(ctx context.Context, r DueReader, set connectors.Set, item store.Item, 
 	due.Destination, due.Undelivered = set.DeliveryTo(side, item, homes)
 	switch {
 	case due.Undelivered != nil:
+	case connectors.FilesCaptures(due.Destination.Deliverer):
+		outputs, err := r.Outputs(ctx, item.Key)
+		if err != nil {
+			return DueDelivery{}, false, err
+		}
+		if store.ReadingParse(outputs) == nil {
+			due.Undelivered = &connectors.Undelivered{Reason: connectors.UndeliveredCaptureUnparsed, Side: side.Verdict, Destination: due.Destination.Name}
+		}
 	case item.PlacedThroughParent():
 		book, err := r.Deliveries(ctx, *item.ParentKey)
 		if err != nil {
@@ -1015,6 +1027,40 @@ func QueueDelivery(ctx context.Context, tx *store.Tx, key string) (bool, error) 
 	}
 	chapters, err := queueChapterDeliveries(ctx, tx, set, key)
 	return queued || chapters > 0, err
+}
+
+// QueueCaptureAfterParse is the hook that serve runs in the write that ends a
+// parse. Where the item's placement sends it to a deliverer that files
+// captures, it queues the delivery, which waited on a parse that holds the
+// capture's words. A person can place a capture before its parse is done.
+func QueueCaptureAfterParse(ctx context.Context, tx *store.Tx, task store.Task) error {
+	if task.ItemKey == nil {
+		return nil
+	}
+	item, ok, err := tx.Item(ctx, *task.ItemKey)
+	if err != nil || !ok {
+		return err
+	}
+	set, err := connectors.AppliedSet(ctx, tx)
+	if err != nil {
+		return err
+	}
+	side, _, err := tx.NewestDecision(ctx, item.Key, store.GateSide)
+	if err != nil {
+		return err
+	}
+	read, _, err := tx.NewestDecision(ctx, item.Key, store.GateRead)
+	if err != nil {
+		return err
+	}
+	if !onASide(side.Verdict) || read.Verdict != connectors.ReadAsIs {
+		return nil
+	}
+	if d, _ := set.DeliveryTo(side, item, nil); !connectors.FilesCaptures(d.Deliverer) {
+		return nil
+	}
+	_, err = reconcileDelivery(ctx, tx, set, item, side, read)
+	return err
 }
 
 // AfterDelivery is the hook that serve runs in the write that ends a deliver
@@ -1123,7 +1169,43 @@ func reconcileDelivery(ctx context.Context, tx *store.Tx, set connectors.Set, it
 			return false, err
 		}
 	}
+	if connectors.FilesCaptures(due.Destination.Deliverer) {
+		if snapshot.Text, snapshot.Context, err = captureOf(ctx, tx, item.Key); err != nil {
+			return false, err
+		}
+	}
 	return tx.QueueDelivery(ctx, item.Key, snapshot, due.Destination.Name, due.Destination.Deliverer)
+}
+
+// captureOf is the words of the capture under key, as its reading parse
+// joins them, and the newest context that a sighting of it carried. The words
+// are nil where no parse is done, and the context where no sighting carried one.
+func captureOf(ctx context.Context, tx *store.Tx, key string) (*string, json.RawMessage, error) {
+	var text *string
+	switch parse, err := tx.Parse(ctx, key, store.ParsePick{}); {
+	case err == nil:
+		joined := parse.Text()
+		text = &joined
+	case !errors.Is(err, store.ErrNoParse):
+		return nil, nil, fmt.Errorf("read the words of the capture %s: %w", key, err)
+	}
+	sightings, err := tx.Sightings(ctx, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	var newest *store.Sighting
+	for i, s := range sightings {
+		if len(s.Context) == 0 || bytes.Equal(s.Context, []byte("null")) {
+			continue
+		}
+		if newest == nil || s.LastSeenTS > newest.LastSeenTS {
+			newest = &sightings[i]
+		}
+	}
+	if newest == nil {
+		return text, nil, nil
+	}
+	return text, newest.Context, nil
 }
 
 // chapterInBook is where the chapter under key sits in the record book: at

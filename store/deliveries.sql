@@ -16,7 +16,10 @@
 -- the destination's record once the delivery settles.
 -- description_delivered_ts is when that write ended. description_written is
 -- the text that the record took from ingestion, and null where the record kept
--- a description that someone else wrote.
+-- a description that someone else wrote. text and context are kept the same
+-- way, for a deliverer that files a capture's words: text is the item's
+-- reading parse, joined, and context the newest moment that a sighting of it
+-- carried. Each is null for every other deliverer.
 
 CREATE TABLE IF NOT EXISTS deliveries (
     item_key            TEXT NOT NULL REFERENCES items (key),
@@ -38,6 +41,8 @@ CREATE TABLE IF NOT EXISTS deliveries (
     description         TEXT,
     description_delivered_ts TEXT,
     description_written TEXT,
+    text                TEXT,
+    context             TEXT,
     updated_ts          TEXT NOT NULL,
     PRIMARY KEY (item_key, destination)
 );

@@ -21,12 +21,15 @@ import (
 // person's sort picked, and refuses a delivery without one. Describes says
 // it writes a chapter's description onto the record that the chapter's
 // delivery settled on, once the book's chapter-descriptions stage answers.
+// Captures says it files each item as a person's capture, so its delivery
+// keeps the item's words and the moment they were captured in.
 type Writes struct {
 	Takes     func(store.Item) error
 	FilePath  func(store.Item) bool
 	Chapters  bool
 	Playlist  bool
 	Describes bool
+	Captures  bool
 }
 
 // deliverers holds what each deliverer that this build registers writes, by
@@ -57,6 +60,10 @@ func RegisterDeliverer(name string, w Writes) {
 // placement by destination carries a playlist, so only the watch choice places
 // an item on such a deliverer's destination.
 func TakesPlaylist(name string) bool { return deliverers[name].Playlist }
+
+// FilesCaptures says whether the deliverer called name files each item as a
+// person's capture, which reads the item's words and its capture's context.
+func FilesCaptures(name string) bool { return deliverers[name].Captures }
 
 // Describes says whether the deliverer called name writes a chapter's
 // description onto its delivered record.
@@ -123,6 +130,10 @@ const (
 	// UndeliveredBookRefused is a book's chapter whose book the destination
 	// refused, so no record there holds the chapter.
 	UndeliveredBookRefused = "book-refused"
+	// UndeliveredCaptureUnparsed is a capture placed where its deliverer files
+	// captures, while no parse of it is done. The delivery sends the capture's
+	// words, so it waits until a parse holds them.
+	UndeliveredCaptureUnparsed = "capture-unparsed"
 )
 
 // Undelivered is why an item that a side decision placed reaches no
@@ -149,6 +160,8 @@ func (u *Undelivered) Error() string {
 		return fmt.Sprintf("the item is a chapter, and its book's delivery to %s has not settled, so the chapter waits for it", u.Destination)
 	case UndeliveredBookRefused:
 		return fmt.Sprintf("the item is a chapter, and %s refused its book, so the chapter has no book there to be part of", u.Destination)
+	case UndeliveredCaptureUnparsed:
+		return fmt.Sprintf("%s files the capture's words, and no parse of it is done, so the delivery waits for one", u.Destination)
 	default:
 		return fmt.Sprintf("%s names no deliverer, so nothing writes the items placed there", u.Destination)
 	}

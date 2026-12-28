@@ -800,6 +800,12 @@ type LeasedTask struct {
 	Chapters  *[]ChapterOutline `json:"chapters,omitempty"`
 	Connector *string           `json:"connector"`
 
+	// Context Context is the newest moment that a sighting of the item carried, a
+	// JSON object as its capturing client sent it. It is absent for a
+	// deliverer that files no capture's words, and where no sighting carried
+	// one.
+	Context *map[string]any `json:"context,omitempty"`
+
 	// Cursor Cursor and Declaration are a poll's: its connector's position, where an
 	// earlier poll moved it, and the connector's declaration as the set in
 	// force holds it, so the source's handler reads what its connector names.
@@ -910,8 +916,12 @@ type LeasedTask struct {
 	// so a task whose run is already dispatched follows that run rather than
 	// starting another. Every other task carries none.
 	StageOutputs *[]StageOutput `json:"stage_outputs,omitempty"`
-	Title        *string        `json:"title"`
-	URL          *string        `json:"url"`
+
+	// Text Text is the item's reading parse, joined, and absent for a deliverer
+	// that files no capture's words.
+	Text  *string `json:"text,omitempty"`
+	Title *string `json:"title"`
+	URL   *string `json:"url"`
 
 	// WaitedSeconds WaitedSeconds is how long before this claim a report first said the
 	// task waits, and 0 where none has.

@@ -15,6 +15,9 @@
 #   [deliver.learning-resources] names a client_id. Its secret key holds that
 #   client's secret. Without it the worker runs on and opens no
 #   learning-resources.
+# - A Secret named ingestion-deliver-fleet-captures, where
+#   [deliver.fleet-captures] names a client_id, holding that client's secret
+#   the same way. Without it the worker runs on and opens no fleet-captures.
 # - A Secret named ingestion-source-ypl, where [source.ypl] names a
 #   client_id, holding that client's secret the same way. Without it the
 #   worker runs on and claims no poll:ypl or delete:ypl task.
@@ -97,6 +100,12 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: ingestion-deliver-learning-resources
+                  key: secret
+                  optional: true
+            - name: INGESTION_DELIVER_FLEET_CAPTURES_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: ingestion-deliver-fleet-captures
                   key: secret
                   optional: true
             - name: INGESTION_HAND_OVER_CLIENT_SECRET
