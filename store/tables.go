@@ -78,7 +78,7 @@ var Tables = []Table{
 	{Name: "decisions", Key: []string{"item_key", "gate", "sequence"}, Stamp: []string{"decided_ts"}, JSON: []string{"presented", "liked_match", "marks"}, Writes: Appends},
 	{
 		Name: "deliveries", Key: []string{"item_key", "destination"}, Stamp: []string{"updated_ts"},
-		Writes: Upserts,
+		JSON: []string{"context"}, Writes: Upserts,
 	},
 	{
 		Name: "tasks", Key: []string{"id"}, Stamp: []string{"updated_ts"}, JSON: []string{"declined_by"},
@@ -169,8 +169,21 @@ func contains(list []string, s string) bool {
 func quote(column string) string { return `"` + column + `"` }
 
 // unlogged names the tables the store keeps for itself, which the outbox never
-// ships. Every other table a schema file creates is declared in Tables.
+// ships. Every other table a schema file creates is declared in Tables, or is
+// a virtual table that derived declares.
 var unlogged = []string{"outbox_marks", "write_stamp", "output_replacements", "kind_reads", "hand_overs"}
+
+// derivedIndex is a virtual table that the store derives from its logged
+// tables, such as an FTS5 index, which the outbox never ships. SQLite alters
+// no virtual table, so Open drops and recreates one whose definition the
+// schema files change, and Rebuild fills it whole from what the store holds.
+type derivedIndex struct {
+	name    string
+	rebuild func(context.Context, *Tx) error
+}
+
+// derived declares each virtual table that a schema file creates.
+var derived = []derivedIndex{{name: "sorted_parts", rebuild: rebuildSortedParts}}
 
 // guard makes the database refuse a write that would hide a version from the
 // outbox: a row stamped other than by the write in flight, which write_stamp

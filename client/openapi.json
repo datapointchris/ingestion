@@ -923,6 +923,26 @@
               }
             ]
           },
+          "sorted_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guessed_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "client_id": {
             "anyOf": [
               {
@@ -971,6 +991,8 @@
           "playlist",
           "liked_match",
           "marks",
+          "sorted_label",
+          "guessed_label",
           "client_id",
           "presented",
           "decided_after_ms",
@@ -1539,6 +1561,23 @@
           "families"
         ],
         "description": "GateTrustAnswer is what GET /api/v1/gates/trust answers: schemas/gate-trust-list.schema.json."
+      },
+      "GuessRecord": {
+        "properties": {
+          "matched": {
+            "type": "integer"
+          },
+          "sorts": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "matched",
+          "sorts"
+        ],
+        "description": "GuessRecord is how often the topics stage's guess named the label that a person then sorted a part under: Matched of the Sorts newest parts sorted, each counted once by its newest sort."
       },
       "HeartbeatRequest": {
         "properties": {
@@ -2524,6 +2563,14 @@
             "$ref": "#/components/schemas/ChapterInBook",
             "description": "Chapter is where a book's chapter sits in its book's record, and absent\nfor every other item."
           },
+          "text": {
+            "type": "string",
+            "description": "Text is the item's reading parse, joined, and absent for a deliverer\nthat files no capture's words."
+          },
+          "context": {
+            "type": "object",
+            "description": "Context is the newest moment that a sighting of the item carried, a\nJSON object as its capturing client sent it. It is absent for a\ndeliverer that files no capture's words, and where no sighting carried\none."
+          },
           "chapters": {
             "items": {
               "$ref": "#/components/schemas/ChapterOutline"
@@ -2614,6 +2661,13 @@
             },
             "type": "array",
             "description": "Labels are a topics task's: each capture label of the set in force as\nthe claim read it, which the split's guess picks one of. A set that\ndeclares none leaves it empty, and every other task carries none."
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/SortedPart"
+            },
+            "type": "array",
+            "description": "Examples are a topics task's: the parts that a person sorted under a\ncapture label whose text is most like the capture's, at most\nTopicsExamples of them, the most like it first, as the claim read them.\nThe split's guess learns from them. Every other task carries none."
           }
         },
         "additionalProperties": false,
@@ -3181,6 +3235,15 @@
           "choice": {
             "type": "string"
           },
+          "label": {
+            "type": "string"
+          },
+          "marks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "playlist": {
             "type": "string"
           },
@@ -3205,7 +3268,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "description": "PlaceRequest places an item on Destination, one the set in force declares, or by Choice, one of review's placing choices, and names one of the two."
+        "description": "PlaceRequest places an item on Destination, one the set in force declares, by Choice, one of review's placing choices, or by Label, a capture label of the set in force that sorts an item of the owner's own words, and names one of the three."
       },
       "PlacementAnswer": {
         "properties": {
@@ -3405,12 +3468,16 @@
           },
           "url": {
             "type": "string",
-            "description": "URL is the link, an http or https URL naming a host. A push names a url\nor a text, and never both.",
+            "description": "URL is the link, an http or https URL naming a host. A push names one\nof a url, a text and a reddit_export.",
             "x-go-type-skip-optional-pointer": true
           },
           "text": {
             "type": "string",
             "description": "Text is a note that the person typed, as markdown, which lands as the\nowner's under note/\u003chash\u003e, one parse unit per heading."
+          },
+          "reddit_export": {
+            "$ref": "#/components/schemas/RedditExport",
+            "description": "RedditExport is one Reddit thread, as the Reddit export bookmarklet\nwrites it: a reddit-thread export, or another kind that carries one save\nand its thread. The save lands outside under reddit/\u003cfullname\u003e, as a\ndropped export lands it, and the label and marks land on its sighting\nalone. The export lands as its parent, which routes nothing of its own.\nA thread names no destination, recorded_at or title, because its label\nplaces it, its post dates it and Reddit titles it."
           },
           "label": {
             "type": "string",
@@ -3449,7 +3516,7 @@
         "required": [
           "connector"
         ],
-        "description": "PushRequest is what POST /api/v1/items reads as JSON: a link, or a note that the person typed."
+        "description": "PushRequest is what POST /api/v1/items reads as JSON: a link, a note that the person typed, or a Reddit thread that a client read under its own Reddit sign-in."
       },
       "PushedItem": {
         "properties": {
@@ -3491,6 +3558,57 @@
           "score"
         ],
         "description": "Rating is a person's score of the item, sent with a placement, an archive or a drop: 1 garbage, 2 weak, 3 okay, 4 good, 5 great, and why in their own words."
+      },
+      "RedditExport": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "reddit-saved",
+              "reddit-top",
+              "reddit-thread"
+            ],
+            "description": "Kind is the bookmarklet's mode: a saved list's page, a subreddit's top\nposts, or one thread."
+          },
+          "exported_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ExportedAt is when the export was written."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "Complete is false where the export stopped partway, and no such export\nlands."
+          },
+          "error": {
+            "type": "string",
+            "description": "Error is why an export stopped partway."
+          },
+          "fullname": {
+            "type": "string",
+            "description": "Fullname is the post of a reddit-thread export, such as t3_aq7ggd."
+          },
+          "listing": {
+            "description": "Listing is a reddit-thread export's thread, as Reddit's JSON for the\nthread's page gives it: the post's listing, then its comments'."
+          },
+          "items": {
+            "items": true,
+            "type": "array",
+            "description": "Items are a reddit-saved export's entries. Each holds a save as Reddit\ngave it under child, and its thread's listing under thread. The thread\nis null where Reddit refused it, and thread_error says how."
+          },
+          "subreddits": {
+            "items": true,
+            "type": "array",
+            "description": "Subreddits are a reddit-top export's subreddits. Each holds its name,\nits listing of top posts as Reddit gave it, and each post's thread by\nfullname under threads."
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "kind",
+          "exported_at",
+          "complete"
+        ],
+        "description": "Pushed is a Reddit export as a request's published schema describes it: the fields that Parse and Saves read."
       },
       "Refusal": {
         "properties": {
@@ -4070,6 +4188,32 @@
               }
             ]
           },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CaptureLabelView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "marks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CaptureMarkView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "watch_default_playlist": {
             "anyOf": [
               {
@@ -4079,6 +4223,9 @@
                 "type": "null"
               }
             ]
+          },
+          "guess_record": {
+            "$ref": "#/components/schemas/GuessRecord"
           }
         },
         "additionalProperties": false,
@@ -4088,7 +4235,10 @@
           "items",
           "destinations",
           "choices",
-          "watch_default_playlist"
+          "labels",
+          "marks",
+          "watch_default_playlist",
+          "guess_record"
         ],
         "description": "ReviewAnswer is what GET /api/v1/review answers: schemas/review-list.schema.json."
       },
@@ -4450,6 +4600,31 @@
             ],
             "description": "Critique is how the item's critique stands, and nil where the item\ntakes none, such as the owner's own words or a whole book."
           },
+          "part": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewPart"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Part is a capture's part with the topics stage's guess and mood, and\nnil on any other item."
+          },
+          "marks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Marks is each capture mark of the set in force that the item carries,\nin the set's order: its newest decision's that names marks, else its\nsightings' tags."
+          },
           "connectors": {
             "anyOf": [
               {
@@ -4502,11 +4677,93 @@
           "comment_count",
           "comments",
           "critique",
+          "part",
+          "marks",
           "connectors",
           "sightings",
           "waiting_since_ts"
         ],
         "description": "ReviewItem is one item that waits on a person's placement, and why."
+      },
+      "ReviewMood": {
+        "properties": {
+          "valence": {
+            "type": "number"
+          },
+          "arousal": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "valence",
+          "arousal"
+        ],
+        "description": "ReviewMood is how the owner felt while saying or writing a part: its valence, from -1 to 1, and its arousal, from 0, calm, to 1, intense."
+      },
+      "ReviewPart": {
+        "properties": {
+          "capture": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer"
+          },
+          "guess": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewPartGuess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewMood"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "capture",
+          "n",
+          "guess",
+          "mood"
+        ],
+        "description": "ReviewPart is a capture's part as its card shows it: the capture that the topics stage split it off, its number there, the stage's guess at its label and the mood that the stage read, each nil where the store holds none, as on a part split before the store kept them."
+      },
+      "ReviewPartGuess": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "confidence"
+        ],
+        "description": "ReviewPartGuess is the label that the topics stage guessed the owner would sort a part under, nil where its prompt quoted no label, and how sure it was, from 0 to 1."
       },
       "ReviewRule": {
         "properties": {
@@ -5076,6 +5333,23 @@
           "max"
         ],
         "description": "SlotGroup is the capabilities of one slot group in a claim, and the most of them together that the claim leases."
+      },
+      "SortedPart": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "text"
+        ],
+        "description": "SortedPart is one capture's part that a person sorted under a capture label, as the topics stage quotes it as an example: the label, and the opening of the part's text, SortedPartTextChars characters at most."
       },
       "Span": {
         "properties": {
@@ -6588,7 +6862,7 @@
                 }
               }
             },
-            "description": "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON"
+            "description": "Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON"
           },
           "201": {
             "content": {
@@ -6598,7 +6872,7 @@
                 }
               }
             },
-            "description": "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON"
+            "description": "Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON"
           },
           "default": {
             "content": {
@@ -6611,7 +6885,7 @@
             "description": "The refusal every answer other than a 2xx carries"
           }
         },
-        "summary": "Land a link or a typed note through a push connector. A memo's audio lands here too, as its body rather than JSON",
+        "summary": "Land a link, a typed note or a Reddit thread through a push connector. A memo's audio lands here too, as its body rather than JSON",
         "x-ingestion-repeat": "keyed",
         "x-ingestion-scope": "ingestion.items.push"
       }

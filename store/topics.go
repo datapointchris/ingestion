@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // Topic is one topic of a memo, as topics holds it.
@@ -17,6 +18,15 @@ type Topic struct {
 	LastUnit  int    `json:"last_unit"`
 	Title     string `json:"title"`
 	Idea      string `json:"idea"`
+	// GuessedLabel and GuessConfidence are the label that the answer guessed
+	// the owner would sort the topic under, nil where the prompt quoted no
+	// label, and how sure it was, from 0 to 1. Valence and Arousal are the
+	// mood that the answer read. A topic written before the store kept them
+	// holds nil in all four.
+	GuessedLabel    *string  `json:"guessed_label"`
+	GuessConfidence *float64 `json:"guess_confidence"`
+	Valence         *float64 `json:"valence"`
+	Arousal         *float64 `json:"arousal"`
 	// Producer and ProducerVersion name the topics output that answered, and
 	// InputProducer and InputVersion the parse that it split.
 	Producer        string `json:"producer"`
@@ -55,4 +65,31 @@ func (t *Tx) PutTopics(ctx context.Context, topics []Topic) (bool, error) {
 // Topics reads the topics of the memo under key, in order.
 func (t *Tx) Topics(ctx context.Context, key string) ([]Topic, error) {
 	return readInto[Topic](ctx, t.tx, table("topics"), `item_key = ? ORDER BY n`, key)
+}
+
+// TopicOf reads the topic whose item is the part under key, and is false
+// where no capture split one off under it.
+func (t *Tx) TopicOf(ctx context.Context, key string) (Topic, bool, error) {
+	return first[Topic](ctx, t.tx, table("topics"), `child_key = ?`, key)
+}
+
+// topicsOfParts reads the topic of each part among keys, by its item's key,
+// and leaves out each key that no capture split off.
+func topicsOfParts(ctx context.Context, db querier, keys []string) (map[string]Topic, error) {
+	out := map[string]Topic{}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(keys))
+	for i, k := range keys {
+		args[i] = k
+	}
+	rows, err := readInto[Topic](ctx, db, table("topics"), `child_key IN (?`+strings.Repeat(", ?", len(keys)-1)+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range rows {
+		out[t.ChildKey] = t
+	}
+	return out, nil
 }

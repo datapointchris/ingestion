@@ -160,7 +160,7 @@ func admitTask(ctx context.Context, tx *store.Tx, task store.Task) (store.Admitt
 func afterStageUnder(lander *landing.Lander, log *slog.Logger, noteFloor float64) server.AfterStage {
 	next := map[string][]server.AfterStage{
 		store.StageParse: {extract.AfterParse(
-			[]server.AfterStage{scan.QueueAfterParse, sections.QueueAfterParse, route.QueueModelReadAfterParse},
+			[]server.AfterStage{scan.QueueAfterParse, sections.QueueAfterParse, route.QueueModelReadAfterParse, route.QueueCaptureAfterParse},
 			[]server.AfterStage{extract.QueueDeferredParse},
 		)},
 		store.StageStructure:           {sections.AfterStructure, contents.AfterStructure(log), sections.QueueDoclingParse},

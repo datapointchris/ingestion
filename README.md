@@ -173,6 +173,13 @@ api = "https://learning.example.com"
 client_id = "learning-svc-ingestion"
 root = "books"
 
+# This one files each capture of the person's own words as a row of fleet's
+# inbox, with the context that the capture was pushed with. It calls fleet as
+# a client that holds the scope fleet.inbox.capture.
+[deliver.fleet-captures]
+api = "https://fleet.example.com"
+client_id = "fleet-svc-ingestion-captures"
+
 # A table for each source whose stages the worker runs, named for the source.
 # It takes api, client_id, token_command and issuer as a [deliver.<name>]
 # table does. This one reads YouTube through ypl, as a client that holds the
@@ -542,8 +549,9 @@ newest task past its parse failed.
   same item. A connector whose `format` names a registered handler gives the file to it, and any
   other lands the file as one item. A file that the handler refuses answers 422 and lands nothing.
   A drop that stops partway, such as on a full volume, answers 500, and dropping the file again
-  lands the rest.
-- **A push connector takes a link, a typed note or a memo that a person pushes.** `POST /api/v1/items` reads
+  lands the rest. A Reddit export's items land in one write, so a stopped drop lands none of
+  them, and dropping the file again lands it whole.
+- **A push connector takes a link, a typed note, a Reddit thread or a memo that a person pushes.** `POST /api/v1/items` reads
   `{"connector": "<name>", "url": "<link>", "destination": "<name>"}` under an `Idempotency-Key`,
   and answers as a drop does. The link lands as an `outside` item under its key, and the
   connector's tags go on its sighting. A retry under that key answers the first landing, and
@@ -573,6 +581,22 @@ newest task past its parse failed.
     source time. A note names no `destination`, because its label places each of its topics.
     Under one key, a retry answers the first landing, whatever `recorded_at` it names. Another
     text under that key answers 409.
+  - **A Reddit thread is a JSON body with `reddit_export` in place of `url`.** Its value is the
+    export that the Reddit bookmarklet writes, of kind `reddit-thread`, or of another kind that
+    carries one save and its thread. Reddit answers a thread's JSON only to a signed-in page, so
+    the client reads the thread under its own Reddit sign-in. The route lands the export as a
+    drop of it lands, in one write that also keeps the answer under the key. The export lands as
+    an item keyed by its bytes, and its save lands outside under `reddit/<fullname>` as the
+    export's child. The answer names the save, then the export. The label, the marks and the
+    context land on the save's sighting alone, so the label places the thread at the tag rung,
+    and the export routes nothing. A second share of a thread lands no second save, and the save
+    keeps the first share's bytes. So when an earlier export landed the save with no thread, as
+    the bookmarklet writes a thread that Reddit refused, the push answers 409
+    `save_held_without_thread` and stores nothing. A thread names no `destination`,
+    `recorded_at` or `title`, because its label places it, its post dates it and Reddit titles
+    it. Another export under one key answers 409. The published `RedditExport` names the fields
+    that the route reads, and takes every other field beside them, because the export lands as
+    sent.
   - **Every push may carry a `label`, `marks` and a `context`.** A JSON body names them as
     fields. A memo names `label` and each `mark` in its query, as `?label=pattern&mark=psyche`,
     and its context in the `Capture-Context` header, as base64 of the context's JSON. The label
@@ -592,8 +616,9 @@ newest task past its parse failed.
     and the page's own title as the item's where it holds none. The title is the page's
     `og:title`, else its `<title>`, else its first `<h1>`, with a trailing site name cut. The
     service stores nothing that it did not fetch itself. A Reddit post's link answers 422
-    `link_not_read`, naming what the build lands, and stores nothing. So does a link on a video
-    site that names no single video, such as a channel's page.
+    `link_not_read`, naming what the build lands, and stores nothing, so a client pushes the
+    thread itself as `reddit_export`. So does a link on a video site that names no single video,
+    such as a channel's page.
   - **When the link's page is a PDF, the item becomes a PDF**, and `pdf-text` parses it. The
     parse that GET it keeps it, and ends deferred. When the page is any other file, the parse
     fails with its media type.
@@ -615,12 +640,16 @@ newest task past its parse failed.
     because the push hands the item to psyche itself and no deliverer would reach it.
   - **The route refuses before it stores anything.** It answers 400 `invalid_link` for a url
     that is not http or https naming a host, and for a Reddit share link. It answers 400
-    `invalid_body` for a body that names both a url and a text or neither, for a link that names
-    `recorded_at`, for a note that names a destination, for a label or a mark that is no tag, and
-    for a context that is no JSON object. It answers 404
+    `invalid_body` for a body that names none or more than one of a url, a text and a
+    `reddit_export`, for a link that names `recorded_at`, for a note that names a destination,
+    for a thread that names a destination, `recorded_at` or a title, for a label or a mark that is
+    no tag, and for a context that is no JSON object. It answers 404
     `connector_not_found` and 409 `connector_mode` for a connector that is not a push connector
     of the set in force. It answers 422 `destination_not_declared` for a destination that the set
-    does not declare.
+    does not declare. It answers 422 `invalid_reddit_export` for an export that is not a whole
+    bookmarklet export, that stopped partway, or that carries no save, more than one, or a save
+    whose thread Reddit refused, and its message names which. It answers 409
+    `save_held_without_thread` for a thread whose save the store holds with no thread.
 - **A connector's first fill runs the first of its items to reach a model stage, and holds the
   rest there.** `show` prints that item and its tokens by stage. `ingestion connectors release
   <name>` sends `POST /api/v1/connectors/<name>/release`, which queues every model task the fill
@@ -2156,6 +2185,19 @@ posts a video, which holds no bytes, as type `video` with its URL. It posts any 
 web link as type `article`, with its URL. `ypl-watch` adds a video to the playlist that its watch
 picked, through ypl, as the section on review's choices tells.
 
+`fleet-captures` files a capture as a row of fleet's inbox, through fleet's
+`/api/v1/inbox/captures`. It takes only an item in the owner's zone. It sends the capture's text,
+its reading parse joined, beside each field of the context that the capturing client pushed with
+it, such as `intent`, `now`, `desk` and `screen_sha256`, as they came. fleet's capture schema,
+copied byte for byte in `deliver/testdata/inbox-capture.schema.json`, says what fleet does with
+each. Its `at` is the item's source time, else the context's `at`, else when the item landed, so
+every attempt sends the same `at`. Every attempt sends the same `Idempotency-Key`, which hashes
+the item's key, so a retry files no second row. A memo split into topics files one row per topic.
+The delivery waits until a parse of the capture is done, so a capture placed before its parse
+reaches fleet once the parse's write queues it. The delivery keeps the text and the context as
+first queued, so a retry sends the same body. A 422 coded `unknown_field` stays pending, because
+a desk's fleet can print a context field that fleet's daemon learns only at its next release.
+
 A book's chapter takes its book's placement, so it goes where its book goes. `learning-resources`
 posts it as type `chapter`, `part_of` the resource that its book's delivery settled on. It sends
 the chapter's title, its key as `source_key`, and its PDF and printed pages. A chapter whose
@@ -2388,10 +2430,12 @@ delivery  none: no destination in the set in force is default_for_side personal,
   already holds the video reads `delivered` too.
 - **`delivered-to-existing`**: the app held a record of the same URL or file path under no key,
   and gave it this key. Under `learning-resources`, a record that the key already names reads
-  `delivered-to-existing` too, because learning answers both the same way.
+  `delivered-to-existing` too, because learning answers both the same way. Under
+  `fleet-captures`, it is the row that the same key and body filed before.
 - **`refused`**: the app holds a record that conflicts, such as one of the same URL or file path
   under another key, or a directory that holds the file. The delivery names that record, and is
-  never tried again.
+  never tried again. Under `fleet-captures`, fleet holds another body under the item's key, and
+  its answer names no row.
 - **`pending`**: the app failed, timed out or answered in part. The task tries again after a wait
   that doubles with each attempt, up to a cap that `deliver/deliver.go` sets. An answer that the
   same request cannot mend, such as a refused token or an invalid body, fails the task instead.
@@ -2399,9 +2443,9 @@ delivery  none: no destination in the set in force is default_for_side personal,
 - **`delivery  none:`** marks an item read as is that no deliverer takes. Its side has no default,
   its destination names no deliverer or is not declared, or the deliverer cannot take the item.
   `learning-resources` takes a PDF, a book's chapter and any item with a web link. It cannot take any other item, or a PDF with
-  no live home below its root. An apply that changes any of these queues each such item. A chapter
+  no live home below its root. `fleet-captures` takes only an item in the owner's zone. An apply that changes any of these queues each such item. A chapter
   also reads `none:` while its book's delivery has not settled, and for good where the app refused
-  its book.
+  its book. A capture placed on `fleet-captures` reads `none:` while no parse of it is done.
 
 Where no worker heard from lately claims a pending delivery's task, `items show` names the task's
 capability, as the sixth line shows. So a destination that failed reads apart from a deliverer

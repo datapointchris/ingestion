@@ -1,4 +1,4 @@
-# forge-toolchain: 79
+# forge-toolchain: 81
 name: CI
 
 # A pull request's run tests the pull request merged into its base. Its
@@ -23,26 +23,30 @@ jobs:
   # The shared workflow runs forge's CI blocks for the stacks and components
   # named here, at the release the toolchain declaration pins.
   validate:
-    uses: datapointchris/reusable-workflows/.github/workflows/validate-stacks.yml@v1.13.0
+    uses: datapointchris/reusable-workflows/.github/workflows/validate-stacks.yml@v1.15.0
     permissions:
       actions: write
       contents: read
       id-token: write
     with:
-      stacks: '["go"]'
-      components: '{"go":[{"dir":"client"}]}'
+      stacks: '["go","docker"]'
+      components: '{"docker":[{"dir":"."}],"go":[{"dir":"."},{"dir":"client"}]}'
+      hooks: '["check-yaml","check-toml","check-json","end-of-file-fixer","trailing-whitespace","check-executables-have-shebangs","check-shebang-scripts-are-executable","check-added-large-files","check-merge-conflict","mixed-line-ending","check-case-conflict","detect-private-key","gitleaks","check-json5","markdownlint","shellcheck","shfmt","bats","codespell","gofumpt","golangci-lint","gofumpt-client","golangci-lint-client","go-vet-repo-mod","go-build-repo-mod","go-mod-tidy-repo","hadolint","docker-compose-config","jactionlint","sqlfluff-lint","kubernetes-manifests"]'
       runs-on: '["ubuntu-26.04"]'
 
-  go:
-    name: "Go tests and vulnerabilities"
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+  after-go:
+    name: "the tests that run yr"
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.validate.outputs.passed != 'true' && needs.validate.result == 'success' }}
+    needs: validate
     runs-on: ubuntu-26.04
+    env:
+      GOFLAGS: -trimpath
     steps:
 
       - name: Check out the commit
         uses: actions/checkout@v7
 
-      # generated:go
+      # generated:after-go
       # The go on PATH, which this job's tests or its Go hooks call. Each
       # job that needs Go installs it here.
       - name: Install the Go ./go.mod names
@@ -53,20 +57,6 @@ jobs:
           go-version-file: "./go.mod"
           cache: true
           cache-dependency-path: "./go.sum"
-
-      # The whole suite. The go-test hook runs only what -short leaves in, which
-      # is what a commit can afford.
-      - run: go test ./...
-
-      # Two classes of advisory this catches and a lockfile scan does not. An
-      # unmaintained transitive dependency reaches a repo through something it
-      # imports rather than through anything it declares. And the `go` directive
-      # picks the toolchain that compiles the binary, so a stale one takes a
-      # stale standard library with it.
-      - name: Vulnerabilities
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
-          govulncheck ./...
 
       # > custom:after:go - the tests that run yr
       #
@@ -83,35 +73,19 @@ jobs:
           go test -tags yr ./scan/...
           go test -tags yr -run Scan ./cmd/
 
-  cancel-run-after-go:
-    name: "Cancel the run when go fails"
-    if: ${{ failure() && needs.go.result == 'failure' }}
-    needs: go
+  after-hooks:
+    name: "openapi.json breaks no reader, and every generated copy is current"
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.validate.outputs.passed != 'true' && needs.validate.result == 'success' }}
+    needs: validate
     runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    permissions:
-      # The cancel request below is the one call any job makes with it.
-      actions: write
-    steps:
-      - name: Cancel the rest of this run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -fsS -X POST
-          -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
-
-  hooks:
-    name: "Pre-commit hooks"
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: ubuntu-26.04
+    env:
+      GOFLAGS: -trimpath
     steps:
 
       - name: Check out the commit
         uses: actions/checkout@v7
 
-      # generated:hooks
+      # generated:after-hooks
       # The go on PATH, which this job's tests or its Go hooks call. Each
       # job that needs Go installs it here.
       - name: Install the Go ./go.mod names
@@ -148,31 +122,44 @@ jobs:
       # The file list arrives by process substitution rather than a pipe. Under
       # pipefail, git ls-files can die of SIGPIPE once grep -q matches, and
       # `if !` would read that as no compose file.
+      #
+      # The download reads the runner's release mirror first where
+      # DOWNLOAD_MIRROR names one, and github.com where it names none or the
+      # mirror fails.
       - name: Install Docker Compose
         run: |
           docker_compose_version="5.7.1"
           docker_compose_sha256="af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf"
+          docker_compose_sha256_arm64="f2f49f903240895fa764c0dca3a14548b754ad9426f6b609ccaf55ec5a3aa2a5"
 
           if ! grep -qE '(^|/)(docker-)?compose([.-][^/]*)?\.ya?ml$' < <(git ls-files); then
             echo "No compose file is tracked, so the compose hooks have nothing to parse."
             exit 0
           fi
 
+          download_release_asset() {
+            if [ -n "${DOWNLOAD_MIRROR:-}" ] &&
+              curl -fsSL --retry 3 -o "$1" "$DOWNLOAD_MIRROR/${2#https://}"; then
+              return
+            fi
+            curl -fsSL --retry 3 -o "$1" "$2"
+          }
+
+          case "$RUNNER_ARCH" in
+            X64) arch=x86_64 ;;
+            ARM64) arch=aarch64 docker_compose_sha256=$docker_compose_sha256_arm64 ;;
+            *) echo "::error::no Docker Compose release is pinned for runner architecture ${RUNNER_ARCH}"; exit 1 ;;
+          esac
+
           config="$RUNNER_TEMP/docker-config"
           mkdir -p "$config/cli-plugins"
-          curl -fsSL --retry 3 -o "$config/cli-plugins/docker-compose" \
-            "https://github.com/docker/compose/releases/download/v${docker_compose_version}/docker-compose-linux-x86_64"
+          download_release_asset "$config/cli-plugins/docker-compose" \
+            "https://github.com/docker/compose/releases/download/v${docker_compose_version}/docker-compose-linux-${arch}"
           echo "${docker_compose_sha256}  $config/cli-plugins/docker-compose" | sha256sum -c -
           chmod +x "$config/cli-plugins/docker-compose"
           echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
           DOCKER_CONFIG="$config" docker compose version
 
-      # Hooks from the repo's committed pre-commit config, run by id. A push from
-      # a checkout that never ran `pre-commit install`, or a merge in the web UI,
-      # passes every hook by not running it, and this is the gate that catches
-      # both. CI runs the hooks themselves rather than copies of their checks,
-      # because a copy is a second spelling of the check that drifts from the
-      # first.
       - name: Install uv
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
@@ -248,6 +235,11 @@ jobs:
       # before anything it fetched runs. A helper library already on a
       # self-hosted runner's disk is checked too, because it may predate the
       # check.
+      #
+      # Each release download reads the runner's release mirror first where
+      # DOWNLOAD_MIRROR names one, and github.com where it names none or the
+      # mirror fails. The mirror serves release assets alone, so the clones go
+      # to github.com.
       - name: Set up bats
         run: |
           bats_version="1.14.0"
@@ -258,10 +250,13 @@ jobs:
           bats_assert_commit="f1e9280eaae8f86cbe278a687e6ba755bc802c1a"
           jq_version="1.8.2"
           jq_sha256="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+          jq_sha256_arm64="8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309"
           yq_version="4.54.1"
           yq_sha256="8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f"
+          yq_sha256_arm64="189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b"
           rg_version="15.2.0"
           rg_sha256="33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c"
+          rg_sha256_arm64="800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915"
 
           if ! compgen -G "tests/*.bats" > /dev/null; then
             if [ -n "$(find tests -name '*.bats' -print -quit 2>/dev/null)" ]; then
@@ -301,25 +296,42 @@ jobs:
             mv -T "$lib/.$name.$$" "$lib/$name"
           done
 
+          download_release_asset() {
+            if [ -n "${DOWNLOAD_MIRROR:-}" ] &&
+              curl -fsSL --retry 3 -o "$1" "$DOWNLOAD_MIRROR/${2#https://}"; then
+              return
+            fi
+            curl -fsSL --retry 3 -o "$1" "$2"
+          }
+
+          case "$RUNNER_ARCH" in
+            X64) arch=amd64 rg_arch=x86_64 ;;
+            ARM64)
+              arch=arm64 rg_arch=aarch64
+              jq_sha256=$jq_sha256_arm64 yq_sha256=$yq_sha256_arm64 rg_sha256=$rg_sha256_arm64
+              ;;
+            *) echo "::error::no jq, yq or rg release is pinned for runner architecture ${RUNNER_ARCH}"; exit 1 ;;
+          esac
+
           mkdir -p "$RUNNER_TEMP/jq"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/jq/jq" \
-            "https://github.com/jqlang/jq/releases/download/jq-${jq_version}/jq-linux-amd64"
+          download_release_asset "$RUNNER_TEMP/jq/jq" \
+            "https://github.com/jqlang/jq/releases/download/jq-${jq_version}/jq-linux-${arch}"
           echo "${jq_sha256}  $RUNNER_TEMP/jq/jq" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/jq/jq"
           echo "$RUNNER_TEMP/jq" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/jq/jq" --version
 
           mkdir -p "$RUNNER_TEMP/yq"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/yq/yq" \
-            "https://github.com/mikefarah/yq/releases/download/v${yq_version}/yq_linux_amd64"
+          download_release_asset "$RUNNER_TEMP/yq/yq" \
+            "https://github.com/mikefarah/yq/releases/download/v${yq_version}/yq_linux_${arch}"
           echo "${yq_sha256}  $RUNNER_TEMP/yq/yq" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/yq/yq"
           echo "$RUNNER_TEMP/yq" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/yq/yq" --version
 
-          rg_release="ripgrep-${rg_version}-x86_64-unknown-linux-musl"
+          rg_release="ripgrep-${rg_version}-${rg_arch}-unknown-linux-musl"
           mkdir -p "$RUNNER_TEMP/rg"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/rg/${rg_release}.tar.gz" \
+          download_release_asset "$RUNNER_TEMP/rg/${rg_release}.tar.gz" \
             "https://github.com/BurntSushi/ripgrep/releases/download/${rg_version}/${rg_release}.tar.gz"
           echo "${rg_sha256}  $RUNNER_TEMP/rg/${rg_release}.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/rg/${rg_release}.tar.gz" -C "$RUNNER_TEMP/rg" --strip-components=1 "${rg_release}/rg"
@@ -383,7 +395,7 @@ jobs:
             scope=(--from-ref "$from" --to-ref HEAD)
             while IFS= read -r changed; do
               case "${changed##*/}" in
-                .pre-commit-config.yaml | .nvmrc | validate.yml | .markdownlint.yaml | .editorconfig | .shellcheckrc | .golangci.yml | rustfmt.toml | rust-toolchain.toml | .prettierrc.yaml | .prettierignore | .sqlfluff | \
+                .pre-commit-config.yaml | .nvmrc | validate.yml | .markdownlint.yaml | .editorconfig | .shellcheckrc | .golangci.yml | rustfmt.toml | rust-toolchain.toml | .prettierrc.yaml | .prettierignore | .sqlfluff | .swift-format | \
                   .codespellrc | .tflint.hcl | .rustfmt.toml | .gitleaks.toml | .gitleaksignore | \
                   eslint.config.* | tsconfig*.json | stylua.toml | .stylua.toml | \
                   pyproject.toml | uv.lock | go.mod | go.sum | Cargo.toml | Cargo.lock | \
@@ -439,154 +451,6 @@ jobs:
           exit "$status"
           SCRIPT
 
-      # One step per hook, so the run's listing names each hook, how long it
-      # took and whether it failed. Each runs whatever the hooks before it
-      # found, so one push reports every failing hook rather than the first.
-      # None runs where a step before the scope failed.
-      #
-      # GITHUB_TOKEN reaches the tflint hook's step alone. Its --init installs
-      # the plugins a .tflint.hcl names from GitHub, which rate-limits a runner
-      # that does not authenticate. Every other hook's step has no env.
-      - name: pre-commit run check-yaml
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" check-yaml
-
-      - name: pre-commit run check-toml
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" check-toml
-
-      - name: pre-commit run check-json
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" check-json
-
-      - name: pre-commit run end-of-file-fixer
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" end-of-file-fixer
-
-      - name: pre-commit run trailing-whitespace
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" trailing-whitespace
-
-      - name: pre-commit run check-executables-have-shebangs
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" check-executables-have-shebangs
-
-      - name: pre-commit run check-shebang-scripts-are-executable
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" check-shebang-scripts-are-executable
-
-      - name: pre-commit run check-added-large-files
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" check-added-large-files
-
-      - name: pre-commit run check-merge-conflict
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" check-merge-conflict
-
-      - name: pre-commit run mixed-line-ending
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" mixed-line-ending
-
-      - name: pre-commit run check-case-conflict
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" check-case-conflict
-
-      - name: pre-commit run detect-private-key
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" detect-private-key
-
-      - name: pre-commit run gitleaks
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" gitleaks
-
-      - name: pre-commit run check-json5
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" check-json5
-
-      - name: pre-commit run markdownlint
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" markdownlint
-
-      - name: pre-commit run shellcheck
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" shellcheck
-
-      - name: pre-commit run shfmt
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" shfmt
-
-      - name: pre-commit run bats
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" bats
-
-      - name: pre-commit run codespell
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" codespell
-
-      - name: pre-commit run gofumpt
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" gofumpt
-
-      - name: pre-commit run golangci-lint
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" golangci-lint
-
-      - name: pre-commit run gofumpt-client
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" gofumpt-client
-
-      - name: pre-commit run golangci-lint-client
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" golangci-lint-client
-
-      - name: pre-commit run go-vet-repo-mod
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" go-vet-repo-mod
-
-      - name: pre-commit run go-build-repo-mod
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" go-build-repo-mod
-
-      - name: pre-commit run go-mod-tidy-repo
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" go-mod-tidy-repo
-
-      - name: pre-commit run hadolint
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" hadolint
-
-      - name: pre-commit run docker-compose-config
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" docker-compose-config
-
-      - name: pre-commit run jactionlint
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" jactionlint
-
-      - name: pre-commit run sqlfluff-lint
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" sqlfluff-lint
-
-      - name: pre-commit run kubernetes-manifests
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: bash "$RUNNER_TEMP/run-hook" kubernetes-manifests
-
-      # The table on the run's summary page, one row per hook in the order they
-      # ran. It is written once, from the rows each hook's step kept, so the
-      # table is one piece of markdown.
-      - name: Summarize the hooks
-        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        run: |
-          {
-            echo "### pre-commit hooks"
-            echo
-            echo "Checked $(cat "$RUNNER_TEMP/hook-scope-reason")."
-            echo
-            echo "| Hook | Result | Seconds |"
-            echo "| --- | --- | ---: |"
-            cat "$RUNNER_TEMP/hook-results"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
       # > custom:after:hooks - openapi.json breaks no reader, and every generated copy is current
       #
       # BASE is the base of the pull request, or the commit before the push. A hand-run release
@@ -625,25 +489,6 @@ jobs:
       # The hooks job above has no step for the api-spec-check hook, so it runs here.
       - name: Refuse a stale openapi.json, client or server interface
         run: tools/check-api-spec-is-current
-
-  cancel-run-after-hooks:
-    name: "Cancel the run when hooks fails"
-    if: ${{ failure() && needs.hooks.result == 'failure' }}
-    needs: hooks
-    runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    permissions:
-      # The cancel request below is the one call any job makes with it.
-      actions: write
-    steps:
-      - name: Cancel the rest of this run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -fsS -X POST
-          -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
 # > custom:after:all - the image, and yr scanning in it
 

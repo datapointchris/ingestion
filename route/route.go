@@ -38,8 +38,10 @@
 package route
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -111,6 +113,10 @@ const (
 	// CausePush is a person's push that named its destination, at the side
 	// gate and at the read gate.
 	CausePush = "push"
+	// CauseLabel is a person's sort of the owner's own words by a capture
+	// label, at the read gate. The side decision names the label as its
+	// SortedLabel.
+	CauseLabel = "label"
 	// CauseNoteDraft is a read by a model whose note is the note stage's
 	// draft: the model's own where the draft reached the note floor or a
 	// person placed the item, and a person's where they took a draft already
@@ -650,9 +656,24 @@ func decide(ctx context.Context, tx *store.Tx, key string, side store.Decision, 
 	note *string, readAs *store.Decision,
 ) ([]store.Decision, error) {
 	side.ItemKey = key
+	item, _, err := tx.Item(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	sorts := side.ByPerson() && item.IsTopic()
+	if sorts {
+		if err := sortLabels(ctx, tx, set, &side); err != nil {
+			return nil, err
+		}
+	}
 	written, err := tx.AddDecision(ctx, side)
 	if err != nil {
 		return nil, err
+	}
+	if sorts {
+		if err := tx.SortPart(ctx, key); err != nil {
+			return nil, err
+		}
 	}
 	if written.ByPerson() {
 		why := "withdrawn: " + written.DecidedBy + " decided the item's side before the quality gate ran"
@@ -673,10 +694,6 @@ func decide(ctx context.Context, tx *store.Tx, key string, side store.Decision, 
 		}
 		out = append(out, read)
 	}
-	item, _, err := tx.Item(ctx, key)
-	if err != nil {
-		return nil, err
-	}
 	if _, err := reconcileDelivery(ctx, tx, set, item, side, read); err != nil {
 		return nil, err
 	}
@@ -687,6 +704,26 @@ func decide(ctx context.Context, tx *store.Tx, key string, side store.Decision, 
 		return nil, err
 	}
 	return out, nil
+}
+
+// sortLabels names on side, a person's decision on a capture's part, the
+// capture label of the destination that it places the part on, where a sort
+// by label named none, and the label that the topics stage guessed for the
+// part. The sort writes the part into
+// sorted_parts under its label, which the next capture's guess reads, and
+// the review card counts how often the guess matched.
+func sortLabels(ctx context.Context, tx *store.Tx, set connectors.Set, side *store.Decision) error {
+	if side.SortedLabel == nil && side.Destination != nil {
+		if d, ok := set.Destination(*side.Destination); ok && d.CaptureLabel != nil {
+			side.SortedLabel = &d.CaptureLabel.Name
+		}
+	}
+	topic, ok, err := tx.TopicOf(ctx, side.ItemKey)
+	if err != nil || !ok {
+		return err
+	}
+	side.GuessedLabel = topic.GuessedLabel
+	return nil
 }
 
 // PassToChapters gives each chapter of the item under key the item's newest
@@ -932,6 +969,7 @@ func ReconcileQueuedModelReads(ctx context.Context, tx *store.Tx) (reconciled, w
 type DueReader interface {
 	LiveHomes(ctx context.Context, sum string) ([]store.Home, error)
 	Deliveries(ctx context.Context, key string) ([]store.Delivery, error)
+	Outputs(ctx context.Context, key string) ([]store.Output, error)
 }
 
 // DueDelivery is where Due sends an item: the destination whose deliverer
@@ -949,10 +987,11 @@ type DueDelivery struct {
 // Due is where an item's newest side and read decisions send it for delivery
 // under set, and false where they send it nowhere: the side decision places
 // it on no side, or the read decision reads it other than as is. It reads the
-// item's live homes and its book's deliveries through r. A chapter names its
-// book's record, so it is due only once its book's delivery to the same
-// destination settled on one. The queue, a replay, an apply and items show
-// each ask it.
+// item's live homes, its book's deliveries and its outputs through r. A
+// chapter names its book's record, so it is due only once its book's delivery
+// to the same destination settled on one. A capture's delivery sends its
+// words, so it is due only once a parse of it is done. The queue, a replay,
+// an apply and items show each ask it.
 func Due(ctx context.Context, r DueReader, set connectors.Set, item store.Item, side, read store.Decision) (DueDelivery, bool, error) {
 	if !onASide(side.Verdict) || read.Verdict != connectors.ReadAsIs {
 		return DueDelivery{}, false, nil
@@ -968,6 +1007,14 @@ func Due(ctx context.Context, r DueReader, set connectors.Set, item store.Item, 
 	due.Destination, due.Undelivered = set.DeliveryTo(side, item, homes)
 	switch {
 	case due.Undelivered != nil:
+	case connectors.FilesCaptures(due.Destination.Deliverer):
+		outputs, err := r.Outputs(ctx, item.Key)
+		if err != nil {
+			return DueDelivery{}, false, err
+		}
+		if store.ReadingParse(outputs) == nil {
+			due.Undelivered = &connectors.Undelivered{Reason: connectors.UndeliveredCaptureUnparsed, Side: side.Verdict, Destination: due.Destination.Name}
+		}
 	case item.PlacedThroughParent():
 		book, err := r.Deliveries(ctx, *item.ParentKey)
 		if err != nil {
@@ -1015,6 +1062,40 @@ func QueueDelivery(ctx context.Context, tx *store.Tx, key string) (bool, error) 
 	}
 	chapters, err := queueChapterDeliveries(ctx, tx, set, key)
 	return queued || chapters > 0, err
+}
+
+// QueueCaptureAfterParse is the hook that serve runs in the write that ends a
+// parse. Where the item's placement sends it to a deliverer that files
+// captures, it queues the delivery, which waited on a parse that holds the
+// capture's words. A person can place a capture before its parse is done.
+func QueueCaptureAfterParse(ctx context.Context, tx *store.Tx, task store.Task) error {
+	if task.ItemKey == nil {
+		return nil
+	}
+	item, ok, err := tx.Item(ctx, *task.ItemKey)
+	if err != nil || !ok {
+		return err
+	}
+	set, err := connectors.AppliedSet(ctx, tx)
+	if err != nil {
+		return err
+	}
+	side, _, err := tx.NewestDecision(ctx, item.Key, store.GateSide)
+	if err != nil {
+		return err
+	}
+	read, _, err := tx.NewestDecision(ctx, item.Key, store.GateRead)
+	if err != nil {
+		return err
+	}
+	if !onASide(side.Verdict) || read.Verdict != connectors.ReadAsIs {
+		return nil
+	}
+	if d, _ := set.DeliveryTo(side, item, nil); !connectors.FilesCaptures(d.Deliverer) {
+		return nil
+	}
+	_, err = reconcileDelivery(ctx, tx, set, item, side, read)
+	return err
 }
 
 // AfterDelivery is the hook that serve runs in the write that ends a deliver
@@ -1123,7 +1204,43 @@ func reconcileDelivery(ctx context.Context, tx *store.Tx, set connectors.Set, it
 			return false, err
 		}
 	}
+	if connectors.FilesCaptures(due.Destination.Deliverer) {
+		if snapshot.Text, snapshot.Context, err = captureOf(ctx, tx, item.Key); err != nil {
+			return false, err
+		}
+	}
 	return tx.QueueDelivery(ctx, item.Key, snapshot, due.Destination.Name, due.Destination.Deliverer)
+}
+
+// captureOf is the words of the capture under key, as its reading parse
+// joins them, and the newest context that a sighting of it carried. The words
+// are nil where no parse is done, and the context where no sighting carried one.
+func captureOf(ctx context.Context, tx *store.Tx, key string) (*string, json.RawMessage, error) {
+	var text *string
+	switch parse, err := tx.Parse(ctx, key, store.ParsePick{}); {
+	case err == nil:
+		joined := parse.Text()
+		text = &joined
+	case !errors.Is(err, store.ErrNoParse):
+		return nil, nil, fmt.Errorf("read the words of the capture %s: %w", key, err)
+	}
+	sightings, err := tx.Sightings(ctx, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	var newest *store.Sighting
+	for i, s := range sightings {
+		if len(s.Context) == 0 || bytes.Equal(s.Context, []byte("null")) {
+			continue
+		}
+		if newest == nil || s.LastSeenTS > newest.LastSeenTS {
+			newest = &sightings[i]
+		}
+	}
+	if newest == nil {
+		return text, nil, nil
+	}
+	return text, newest.Context, nil
 }
 
 // chapterInBook is where the chapter under key sits in the record book: at
@@ -1171,6 +1288,41 @@ type Placement struct {
 	// they gave none. Where the caller may write marks, its mark takes the
 	// place of a low-quality drop's mark and of a placement's disagreement.
 	Rating *Rating
+	// Marks is each capture mark that the item carries from this placement
+	// on, which the side decision keeps. nil keeps the marks the item
+	// carries, and an empty list clears them. Each is a mark that the set in
+	// force declares.
+	Marks []string
+}
+
+// MarkNotDeclaredError is a decision naming a capture mark that the set in
+// force does not declare.
+type MarkNotDeclaredError struct {
+	Mark     string
+	Declared []string
+}
+
+func (e *MarkNotDeclaredError) Error() string {
+	if len(e.Declared) == 0 {
+		return fmt.Sprintf("the set in force declares no mark, so %s is not one", e.Mark)
+	}
+	return fmt.Sprintf("%s is not a mark that the set in force declares, which are %s", e.Mark, strings.Join(e.Declared, ", "))
+}
+
+// declaredMarks is marks in the order that set declares them, each once, and
+// a MarkNotDeclaredError for the first that set does not declare. nil stays
+// nil, so a decision that names no marks keeps the item's.
+func declaredMarks(set connectors.Set, marks []string) ([]string, error) {
+	if marks == nil {
+		return nil, nil
+	}
+	declared := set.MarkNames()
+	for _, m := range marks {
+		if !slices.Contains(declared, m) {
+			return nil, &MarkNotDeclaredError{Mark: m, Declared: declared}
+		}
+	}
+	return slices.DeleteFunc(declared, func(m string) bool { return !slices.Contains(marks, m) }), nil
 }
 
 // NotDeclaredError is a placement naming a destination that the set in force
@@ -1241,8 +1393,9 @@ func (e *PushOnlyError) Error() string {
 // quality also writes the person's low-quality mark, which teaches the
 // quality gate as the mark does. A rating's mark replaces either word, so a
 // placement teaches the gate once. Place answers store.ErrNoItem where the
-// store holds no such item, a NotDeclaredError for a destination that the set
-// in force does not declare, a PushOnlyError for a push-only destination that
+// store holds no such item, a NotDeclaredError for a destination or a
+// MarkNotDeclaredError for a mark that the set in force does not declare, a
+// PushOnlyError for a push-only destination that
 // p does not push to, a PlaylistDestinationError for a destination that only
 // the watch choice places on, and a ChapterError for a book's chapter.
 func Place(ctx context.Context, tx *store.Tx, key string, p Placement) ([]store.Decision, error) {
@@ -1263,9 +1416,13 @@ func Place(ctx context.Context, tx *store.Tx, key string, p Placement) ([]store.
 	case p.Cause == "":
 		p.Cause = CauseUnstated
 	}
+	marks, err := declaredMarks(set, p.Marks)
+	if err != nil {
+		return nil, err
+	}
 	side := store.Decision{
 		Gate: store.GateSide, Verdict: VerdictDrop, DecidedBy: ByPerson(p.Login), Cause: p.Cause, Note: p.Note,
-		Presented: p.Presented, DecidedAfterMS: p.DecidedAfterMS,
+		Presented: p.Presented, DecidedAfterMS: p.DecidedAfterMS, Marks: marks,
 	}
 	if p.ClientID != "" {
 		side.ClientID = &p.ClientID
@@ -1349,7 +1506,7 @@ func repeated(ctx context.Context, tx *store.Tx, key string, side store.Decision
 	if newest.Verdict != side.Verdict || newest.DecidedBy != side.DecidedBy || newest.Cause != side.Cause ||
 		text(newest.Destination) != text(side.Destination) || text(newest.Note) != text(side.Note) ||
 		text(newest.ClientID) != text(side.ClientID) || text(newest.Playlist) != text(side.Playlist) ||
-		!sameMatch(newest.LikedMatch, side.LikedMatch) {
+		!sameMatch(newest.LikedMatch, side.LikedMatch) || !keepsMarks(newest.Marks, side.Marks) {
 		return nil, false, nil
 	}
 	made := []store.Decision{newest}
@@ -1379,6 +1536,17 @@ func text(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// keepsMarks says whether a decision naming marks after one that named held
+// leaves the item's marks as they are. nil names no marks, so it keeps them
+// whatever held named. A list repeats only a held list of the same marks,
+// because an empty list after nil clears the marks that the sightings carry.
+func keepsMarks(held, marks []string) bool {
+	if marks == nil {
+		return true
+	}
+	return held != nil && slices.Equal(held, marks)
 }
 
 func sameMatch(a, b *store.RuleMatch) bool {

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -153,6 +154,10 @@ const (
 	MediaTypeNoteTopic = "application/x-note-topic"
 )
 
+// TopicMediaTypes are the media types of a capture's topic, each that
+// TopicMediaType answers, which IsTopic reads.
+var TopicMediaTypes = []string{MediaTypeMemoTopic, MediaTypeNoteTopic}
+
 // TopicMediaType is the media type of each topic of the capture i:
 // MediaTypeNoteTopic for a typed note, and MediaTypeMemoTopic for a memo.
 func (i Item) TopicMediaType() string {
@@ -192,6 +197,12 @@ func (i Item) SplitsIntoTopics() bool {
 	}
 	typedNote := i.MediaType == MediaTypeMarkdown && strings.HasPrefix(i.Key, itemkey.Note+"/")
 	return typedNote || slices.Contains(MemoMediaTypes, i.MediaType)
+}
+
+// IsTopic says whether the item is one topic of a capture of the owner's own
+// words, a part that the topics stage split off and landed under its capture.
+func (i Item) IsTopic() bool {
+	return i.Zone == Owner && i.ParentKey != nil && slices.Contains(TopicMediaTypes, i.MediaType)
 }
 
 // SkipsQualityGate says whether the quality gate never reads the item. The
@@ -459,6 +470,16 @@ type Decision struct {
 	// and nil on a decision that names none. An empty list clears every mark
 	// that the item's sightings carry.
 	Marks []string `json:"marks"`
+	// SortedLabel is the capture label that a person's side decision sorted
+	// the owner's own words under: the label that a sort by label named, or on
+	// a capture's part, the label of the destination that it places the part
+	// on. It is nil for a drop, a destination with no label, and every other
+	// decision. GuessedLabel is the label that the topics stage guessed for a
+	// part, on a person's side decision on it, and nil where the guess named
+	// none and on every other decision. A sort is a decision whose
+	// GuessedLabel is set, and its guess matched where the two are equal.
+	SortedLabel  *string `json:"sorted_label"`
+	GuessedLabel *string `json:"guessed_label"`
 	// Presented is the card as the person saw it when they decided, and
 	// DecidedAfterMS how long after it was drawn they decided. Both are nil
 	// on a decision that no card preceded, such as a rule's or a command's.
@@ -743,7 +764,11 @@ type Delivery struct {
 	// nil where the record kept a description that someone else wrote.
 	DescriptionDeliveredTS *string `json:"description_delivered_ts"`
 	DescriptionWritten     *string `json:"description_written"`
-	UpdatedTS              string  `json:"updated_ts"`
+	// Text and Context are the delivery's DeliverySnapshot's too, and nil for
+	// every deliverer that files no capture's words.
+	Text      *string         `json:"text"`
+	Context   json.RawMessage `json:"context"`
+	UpdatedTS string          `json:"updated_ts"`
 }
 
 // ChapterInBook is where a book's chapter sits in its destination: the
@@ -776,6 +801,14 @@ type DeliverySnapshot struct {
 	// Chapter is where a book's chapter sits in its book's record, and absent
 	// for every other item.
 	Chapter *ChapterInBook `json:"chapter,omitempty"`
+	// Text is the item's reading parse, joined, and absent for a deliverer
+	// that files no capture's words.
+	Text *string `json:"text,omitempty"`
+	// Context is the newest moment that a sighting of the item carried, a
+	// JSON object as its capturing client sent it. It is absent for a
+	// deliverer that files no capture's words, and where no sighting carried
+	// one.
+	Context json.RawMessage `json:"context,omitempty" jsonschema:"type=object"`
 }
 
 // newDelivery is the pending delivery of the item under key to destination,
@@ -784,6 +817,7 @@ func newDelivery(key, destination string, s DeliverySnapshot) Delivery {
 	d := Delivery{
 		ItemKey: key, Destination: destination, Outcome: DeliveryPending,
 		Title: s.Title, URL: s.URL, SourceTS: s.SourceTS, Path: s.Path, Playlist: s.Playlist,
+		Text: s.Text, Context: s.Context,
 	}
 	if c := s.Chapter; c != nil {
 		d.BookDestinationID, d.PDFPageStart, d.PDFPageEnd = &c.BookDestinationID, &c.PDFPageStart, &c.PDFPageEnd
@@ -794,7 +828,10 @@ func newDelivery(key, destination string, s DeliverySnapshot) Delivery {
 
 // Snapshot is what the delivery kept of its item when it was first queued.
 func (d Delivery) Snapshot() DeliverySnapshot {
-	s := DeliverySnapshot{Title: d.Title, URL: d.URL, SourceTS: d.SourceTS, Path: d.Path, Playlist: d.Playlist}
+	s := DeliverySnapshot{Title: d.Title, URL: d.URL, SourceTS: d.SourceTS, Path: d.Path, Playlist: d.Playlist, Text: d.Text}
+	if len(d.Context) > 0 && !bytes.Equal(d.Context, []byte("null")) {
+		s.Context = d.Context
+	}
 	if d.BookDestinationID != nil && d.PDFPageStart != nil && d.PDFPageEnd != nil {
 		s.Chapter = &ChapterInBook{
 			BookDestinationID: *d.BookDestinationID, PDFPageStart: *d.PDFPageStart, PDFPageEnd: *d.PDFPageEnd,

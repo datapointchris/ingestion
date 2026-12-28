@@ -192,9 +192,10 @@ type Pick struct {
 	Login, ClientID string
 	Presented       *store.Presented
 	DecidedAfterMS  *int64
-	// Rating and Unmarked are a Placement's.
+	// Rating, Unmarked and Marks are a Placement's.
 	Rating   *Rating
 	Unmarked bool
+	Marks    []string
 }
 
 // ChoiceRefusedError is a pick that its choice cannot carry out on the item: no destination of the
@@ -237,7 +238,11 @@ func Choose(ctx context.Context, tx *store.Tx, key string, p Pick) ([]store.Deci
 	if missing != "" {
 		return nil, &ChoiceRefusedError{Choice: c.Name, Why: missing}
 	}
-	side := personsSide(destination.Side, p.Cause, p.Note, p.Login, p.ClientID, p.Presented, p.DecidedAfterMS)
+	marks, err := declaredMarks(set, p.Marks)
+	if err != nil {
+		return nil, err
+	}
+	side := personsSide(destination.Side, p.Cause, p.Note, p.Login, p.ClientID, p.Presented, p.DecidedAfterMS, marks)
 	side.Destination = &destination.Name
 	var homes []store.Home
 	if item.BlobSHA256 != nil {
@@ -295,6 +300,81 @@ func Choose(ctx context.Context, tx *store.Tx, key string, p Pick) ([]store.Deci
 	return made, err
 }
 
+// LabelPick is a person's sort of an item of the owner's own words under one capture label of the
+// set in force, such as a part that the topics stage split off a memo. Cause, Login, ClientID,
+// Presented, DecidedAfterMS and Marks are a Placement's.
+type LabelPick struct {
+	Label           string
+	Cause           string
+	Login, ClientID string
+	Presented       *store.Presented
+	DecidedAfterMS  *int64
+	Marks           []string
+}
+
+// ChooseLabel appends a person's sort of the item under key by p's label: its side decision on the
+// destination whose capture label it is, naming the label as its SortedLabel, and its read
+// decision, as is, decided by the person under CauseLabel. So the destination's deliverer delivers the item as it stands, as the fleet
+// label's delivers a part to fleet's captures, and no model reads it. A label sorts only the
+// owner's own words, so it refuses an outsider's item, a label that the set in force does not
+// declare, and a destination whose deliverer does not take the item. A sort that repeats the
+// newest side decision, marks included, appends nothing. A sort of a capture's part writes the part
+// under its label into the examples that the next capture's guess reads, as decide does on any
+// person's decision on a part. It answers store.ErrNoItem, a ChapterError, a ChoiceRefusedError and
+// a MarkNotDeclaredError.
+func ChooseLabel(ctx context.Context, tx *store.Tx, key string, p LabelPick) ([]store.Decision, error) {
+	item, err := placeable(ctx, tx, key)
+	if err != nil {
+		return nil, err
+	}
+	if item.Zone != store.Owner {
+		return nil, &ChoiceRefusedError{Choice: p.Label, Why: fmt.Sprintf("a capture label sorts the owner's own words, and %s is an outsider's item", key)}
+	}
+	set, err := connectors.AppliedSet(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(set.Destinations, func(d connectors.Destination) bool { return d.CaptureLabel != nil && d.CaptureLabel.Name == p.Label })
+	if i < 0 {
+		return nil, &ChoiceRefusedError{Choice: p.Label, Why: "the set in force declares no capture label " + p.Label + ", " + labelsIn(set)}
+	}
+	destination := set.Destinations[i]
+	marks, err := declaredMarks(set, p.Marks)
+	if err != nil {
+		return nil, err
+	}
+	side := personsSide(verdictOf(destination), p.Cause, nil, p.Login, p.ClientID, p.Presented, p.DecidedAfterMS, marks)
+	side.Destination, side.SortedLabel = &destination.Name, &destination.CaptureLabel.Name
+	var homes []store.Home
+	if item.BlobSHA256 != nil {
+		if homes, err = tx.LiveHomes(ctx, *item.BlobSHA256); err != nil {
+			return nil, err
+		}
+	}
+	if _, undelivered := set.DeliveryTo(side, item, homes); undelivered != nil && undelivered.Reason == connectors.UndeliveredNotTaken {
+		return nil, &ChoiceRefusedError{Choice: p.Label, Why: undelivered.Error()}
+	}
+	if made, ok, err := repeated(ctx, tx, key, side); err != nil || ok {
+		return made, err
+	}
+	read := store.Decision{Gate: store.GateRead, Verdict: connectors.ReadAsIs, DecidedBy: side.DecidedBy, Cause: CauseLabel, ClientID: side.ClientID}
+	return decide(ctx, tx, key, side, set, nil, nil, &read)
+}
+
+// labelsIn names each capture label that set declares, for a refusal.
+func labelsIn(set connectors.Set) string {
+	var names []string
+	for _, d := range set.Destinations {
+		if d.CaptureLabel != nil {
+			names = append(names, d.CaptureLabel.Name)
+		}
+	}
+	if len(names) == 0 {
+		return "and it declares none"
+	}
+	return "which are " + strings.Join(names, ", ")
+}
+
 // The likes that an archive may name: what the person liked about the item, which a keep-rule
 // proposal reads as the archive's cause. LikedThisItem says only the item itself was liked.
 const (
@@ -340,7 +420,7 @@ func Archive(ctx context.Context, tx *store.Tx, key string, a Archival) ([]store
 	if err != nil {
 		return nil, err
 	}
-	side := personsSide(connectors.SidePersonal, a.Liked, nil, a.Login, a.ClientID, a.Presented, a.DecidedAfterMS)
+	side := personsSide(connectors.SidePersonal, a.Liked, nil, a.Login, a.ClientID, a.Presented, a.DecidedAfterMS, nil)
 	if a.Liked == LikedChannel {
 		if side.LikedMatch, err = channelMatch(ctx, tx, key); err != nil {
 			return nil, err
@@ -393,11 +473,12 @@ func placeable(ctx context.Context, tx *store.Tx, key string) (store.Item, error
 	return item, nil
 }
 
-// personsSide is a person's side decision on verdict, under cause, or unstated where it is empty.
-func personsSide(verdict, cause string, note *string, login, clientID string, presented *store.Presented, after *int64) store.Decision {
+// personsSide is a person's side decision on verdict, under cause, or unstated where it is empty,
+// naming marks, which nil leaves as the item carries them.
+func personsSide(verdict, cause string, note *string, login, clientID string, presented *store.Presented, after *int64, marks []string) store.Decision {
 	side := store.Decision{
 		Gate: store.GateSide, Verdict: verdict, DecidedBy: ByPerson(login), Cause: cause, Note: note,
-		Presented: presented, DecidedAfterMS: after,
+		Presented: presented, DecidedAfterMS: after, Marks: marks,
 	}
 	if side.Cause == "" {
 		side.Cause = CauseUnstated

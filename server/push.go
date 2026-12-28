@@ -19,6 +19,7 @@ import (
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/landing"
+	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/schemas"
 	"github.com/datapointchris/ingestion/store"
@@ -43,6 +44,15 @@ const (
 	CodeMediaNotRead = "media_not_read"
 	// CodeMemoTooLarge is a memo past MaxMemoBytes.
 	CodeMemoTooLarge = "memo_too_large"
+	// CodeInvalidRedditExport is a reddit_export that is not a whole
+	// bookmarklet export, or that carries no save, more than one, or a save
+	// whose thread it lacks, so the push stores nothing.
+	CodeInvalidRedditExport = "invalid_reddit_export"
+	// CodeSaveHeldWithoutThread is a thread whose save the store holds from an
+	// earlier export that carried no thread. A save keeps the bytes that it
+	// first landed with, so the push stores nothing rather than drop the
+	// thread.
+	CodeSaveHeldWithoutThread = "save_held_without_thread"
 )
 
 // MaxMemoBytes bounds one pushed memo's body, and a body past it answers 413.
@@ -143,18 +153,27 @@ type LinkExtractors interface {
 	PageMediaType() (string, bool)
 }
 
-// PushRequest is what POST /api/v1/items reads as JSON: a link, or a note
-// that the person typed.
+// PushRequest is what POST /api/v1/items reads as JSON: a link, a note that
+// the person typed, or a Reddit thread that a client read under its own
+// Reddit sign-in.
 type PushRequest struct {
 	// Connector names the push connector that the item arrives through, one
 	// that the set in force declares.
 	Connector string `json:"connector"`
-	// URL is the link, an http or https URL naming a host. A push names a url
-	// or a text, and never both.
+	// URL is the link, an http or https URL naming a host. A push names one
+	// of a url, a text and a reddit_export.
 	URL string `json:"url,omitempty"`
 	// Text is a note that the person typed, as markdown, which lands as the
 	// owner's under note/<hash>, one parse unit per heading.
 	Text string `json:"text,omitempty"`
+	// RedditExport is one Reddit thread, as the Reddit export bookmarklet
+	// writes it: a reddit-thread export, or another kind that carries one save
+	// and its thread. The save lands outside under reddit/<fullname>, as a
+	// dropped export lands it, and the label and marks land on its sighting
+	// alone. The export lands as its parent, which routes nothing of its own.
+	// A thread names no destination, recorded_at or title, because its label
+	// places it, its post dates it and Reddit titles it.
+	RedditExport *redditexport.Sent `json:"reddit_export,omitempty"`
 	// Label is the capture label that the person picked, as GET
 	// /api/v1/captures/labels names each. It lands as a tag on the item's
 	// sighting. A label that the set in force declares places a link. A memo
@@ -187,8 +206,9 @@ type PushRequest struct {
 }
 
 // push lands what the body carries, which it tells apart by the body's
-// leading bytes rather than its Content-Type: a JSON object is a link, which
-// lands outside, or a typed note, and a memo's audio lands as the owner's.
+// leading bytes rather than its Content-Type: a JSON object is a link or a
+// Reddit thread, which lands outside, or a typed note, and a memo's audio
+// lands as the owner's.
 // Any other body answers 415 and stores nothing. Each may carry a label,
 // marks and the capture's context. It answers schemas/push.schema.json, and
 // is keyed as a drop is.
@@ -229,15 +249,22 @@ func (h connectorHandlers) push(w http.ResponseWriter, r *http.Request) {
 // landing's write, so no gate and no model stage reads the item. A push's
 // title fills an item that holds no title, whether the push lands it or the
 // service held it. A held item's push queues no parse. A body that names a
-// text instead is a note, which pushNote lands.
+// text instead is a note, which pushNote lands, and one that names a
+// reddit_export is a thread, which pushThread lands.
 func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw io.Reader) {
 	key := RequestKey(r)
 	var body PushRequest
 	if !decodeFrom(w, raw, &body) {
 		return
 	}
-	if body.Connector == "" || (body.URL == "") == (strings.TrimSpace(body.Text) == "") {
-		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a push names its connector, and its url or its text but not both")
+	named := 0
+	for _, given := range []bool{body.URL != "", strings.TrimSpace(body.Text) != "", body.RedditExport != nil} {
+		if given {
+			named++
+		}
+	}
+	if body.Connector == "" || named != 1 {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "a push names its connector, and one of its url, its text and its reddit_export")
 		return
 	}
 	captured, err := captureOf(body.Label, body.Marks)
@@ -246,6 +273,10 @@ func (h connectorHandlers) pushLink(w http.ResponseWriter, r *http.Request, raw 
 	}
 	if err != nil {
 		Refuse(w, http.StatusBadRequest, CodeInvalidBody, "%v, so nothing was stored", err)
+		return
+	}
+	if body.RedditExport != nil {
+		h.pushThread(w, r, body, captured)
 		return
 	}
 	if body.URL == "" {
@@ -494,6 +525,122 @@ func (h connectorHandlers) pushNote(w http.ResponseWriter, r *http.Request, body
 	}
 	h.cfg.Log.Info("landed a note", "connector", c.Name, "item", itemKey, "created", answer.Items[0].Created,
 		"bytes", len(body.Text), "label", captured.label, "marks", captured.marks)
+}
+
+// pushThread lands body's reddit_export, one Reddit thread, as redditexport
+// lands a dropped export: the export as an item keyed by its bytes, and its
+// save under reddit/<fullname> as the export's child, both outside. The label
+// and marks land as tags on the save's sighting, so the tag rung places the
+// thread, and the export takes the connector's tags alone. The save's
+// sighting keeps the capture's context. The bytes reach the volume first.
+// Then one write lands both items and keeps the answer under the request's
+// key, so a retry after a stop finds no item or the whole answer. A second
+// share of a thread that the store holds keeps the first share's bytes. A
+// share whose held save carries no thread answers 409, because the save would
+// keep those bytes and drop the thread. An export that redditexport refuses
+// answers 422.
+func (h connectorHandlers) pushThread(w http.ResponseWriter, r *http.Request, body PushRequest, captured capture) {
+	if body.Destination != "" || body.RecordedAt != "" || strings.TrimSpace(body.Title) != "" {
+		Refuse(w, http.StatusBadRequest, CodeInvalidBody,
+			"a Reddit thread's label places it, its post dates it and Reddit titles it, so it names no destination, recorded_at or title, and nothing was stored")
+		return
+	}
+	raw := body.RedditExport.Bytes()
+	save, err := redditexport.OneThread(raw)
+	if err != nil {
+		Refuse(w, http.StatusUnprocessableEntity, CodeInvalidRedditExport, "%v, so nothing was stored", err)
+		return
+	}
+	c, ok := h.pushConnector(w, r, body.Connector)
+	if !ok {
+		return
+	}
+	caller, key := CallerOf(r), RequestKey(r)
+	sum := sha256.Sum256(raw)
+	fingerprint := fingerprintOf(append([]string{store.KeyedRoutePushes, c.Name, redditexport.MediaTypeExport, hex.EncodeToString(sum[:])},
+		captured.fingerprintParts()...)...)
+	if prior, found, err := h.cfg.Store.KeyedRequest(r.Context(), caller, key); err != nil || found {
+		if err != nil {
+			h.internal(w, r, "read the request's key", err)
+			return
+		}
+		h.answerReplay(w, prior, fingerprint)
+		return
+	}
+	saveKey, _ := save.Key()
+	switch held, err := h.heldSaveCarriesThread(r, saveKey); {
+	case err != nil:
+		h.internal(w, r, "read the held save", err)
+		return
+	case !held:
+		Refuse(w, http.StatusConflict, CodeSaveHeldWithoutThread,
+			"the store holds %s from an earlier export that carried no thread, and a save keeps the bytes it first landed with, so nothing was stored", saveKey)
+		return
+	}
+	prepared, err := redditexport.Prepare(r.Context(), h.cfg.Lander, redditexport.Drop{
+		Connector: c.Name, Name: save.Fullname, Tags: c.Tags, SaveTags: captured.tags(nil), SaveContext: captured.context, Raw: raw,
+	})
+	if err != nil {
+		h.internal(w, r, "keep the thread's bytes", err)
+		return
+	}
+	var (
+		answer PushAnswer
+		replay *store.KeyedRequest
+	)
+	err = h.cfg.Store.Update(r.Context(), func(tx *store.Tx) error {
+		prior, found, err := tx.KeyedRequest(r.Context(), caller, key)
+		if err != nil || found {
+			replay = &prior
+			return err
+		}
+		landed, err := prepared.LandIn(r.Context(), h.cfg.Lander, tx)
+		if err != nil {
+			return err
+		}
+		answer = PushAnswer{SchemaVersion: 1}
+		for _, l := range append(landed.Saves, landed.Export) {
+			item, _, err := tx.Item(r.Context(), l.Key)
+			if err != nil {
+				return err
+			}
+			answer.Items = append(answer.Items, PushedItem{Key: l.Key, Zone: item.Zone, Created: l.ItemAdded})
+		}
+		if err := h.keep(r, tx, caller, key, store.KeyedRoutePushes, c.Name, fingerprint, http.StatusCreated, answer); err != nil {
+			return err
+		}
+		return connectors.Delivered(r.Context(), tx, c)
+	})
+	switch {
+	case err != nil:
+		h.internal(w, r, "land the thread", err)
+		return
+	case replay != nil:
+		h.answerReplay(w, *replay, fingerprint)
+		return
+	}
+	h.cfg.Log.Info("landed a Reddit thread", "connector", c.Name, "item", answer.Items[0].Key, "created", answer.Items[0].Created,
+		"export", answer.Items[1].Key, "label", captured.label, "marks", captured.marks)
+	JSON(w, http.StatusCreated, answer)
+}
+
+// heldSaveCarriesThread says whether the save that the store holds under key
+// carries its thread, and true where the store holds no bytes under key.
+func (h connectorHandlers) heldSaveCarriesThread(r *http.Request, key string) (bool, error) {
+	item, found, err := h.cfg.Store.ItemRow(r.Context(), key)
+	if err != nil || !found || item.BlobSHA256 == nil {
+		return true, err
+	}
+	held, err := h.cfg.Lander.Open(r.Context(), *item.BlobSHA256)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = held.Close() }()
+	saved, err := io.ReadAll(held)
+	if err != nil {
+		return false, err
+	}
+	return redditexport.CarriesThread(saved)
 }
 
 // CaptureContextHeader carries a memo's capture context, as base64 of its

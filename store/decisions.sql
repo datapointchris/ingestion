@@ -12,6 +12,13 @@
 -- the id. It is null on every other decision. marks is the JSON list of
 -- capture marks that the decision names, and null on a decision that names
 -- none. An empty list clears the marks that the item's sightings carry.
+-- sorted_label is the capture label that a person's side decision sorted the
+-- owner's own words under: the label that a sort by label named, or on a
+-- capture's part, the label of the destination that it places the part on.
+-- It is null for a drop and on every other decision. guessed_label is the
+-- label that the topics stage guessed for a part, on a person's side decision
+-- on it, and null where the guess named none and on every other decision. A
+-- sort is a decision whose guessed_label is set.
 
 CREATE TABLE IF NOT EXISTS decisions (
     item_key         TEXT NOT NULL REFERENCES items (key),
@@ -30,7 +37,10 @@ CREATE TABLE IF NOT EXISTS decisions (
     playlist         TEXT,
     liked_match      TEXT,
     marks            TEXT,
+    sorted_label     TEXT,
+    guessed_label    TEXT,
     decided_ts       TEXT NOT NULL,
     PRIMARY KEY (item_key, gate, sequence)
 );
 CREATE INDEX IF NOT EXISTS decisions_by_stamp ON decisions (decided_ts);
+CREATE INDEX IF NOT EXISTS decisions_sorts ON decisions (decided_ts) WHERE guessed_label IS NOT NULL;

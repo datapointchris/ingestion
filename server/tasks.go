@@ -181,6 +181,38 @@ type LeasedTask struct {
 	// the claim read it, which the split's guess picks one of. A set that
 	// declares none leaves it empty, and every other task carries none.
 	Labels []CaptureLabelView `json:"labels,omitempty"`
+	// Examples are a topics task's: the parts that a person sorted under a
+	// capture label whose text is most like the capture's, at most
+	// TopicsExamples of them, the most like it first, as the claim read them.
+	// The split's guess learns from them. Every other task carries none.
+	Examples []store.SortedPart `json:"examples,omitempty"`
+}
+
+// TopicsExamples is how many sorted parts a topics task's claim hands it, and
+// TopicsQueryTerms how many of the capture's words it reads them by, so an
+// hour-long take's query stays bounded.
+const (
+	TopicsExamples   = 8
+	TopicsQueryTerms = 32
+)
+
+// examples are the sorted parts most like parse's text, which a topics
+// task's claim hands it. It reads on the read pool after the claim's write
+// commits, as the kinds' templates are read. A read that fails costs only the
+// examples, so it logs the failure and hands none.
+func (h taskHandlers) examples(ctx context.Context, key string, parse *store.Output) []store.SortedPart {
+	if parse == nil {
+		return nil
+	}
+	read, err := h.store.Parse(ctx, key, store.ParsePick{Extractor: parse.Producer, Version: parse.ProducerVersion})
+	if err == nil {
+		var parts []store.SortedPart
+		if parts, err = h.store.SortedPartsLike(ctx, store.QueryTerms(read.Units, TopicsQueryTerms), TopicsExamples); err == nil {
+			return parts
+		}
+	}
+	h.log.ErrorContext(ctx, "read the sorted parts like a capture, so its split quotes no example", "item", key, "error", err)
+	return nil
 }
 
 // LeasedKind is the fleet kind that a task dispatches, such as
@@ -705,8 +737,8 @@ func (h taskHandlers) claim(w http.ResponseWriter, r *http.Request) {
 			leased.Description, leased.DescriptionWritten, leased.DestinationID = d.Description, d.DescriptionWritten, d.DestinationID
 		}
 		leased.Chapters = t.Chapters
-		if t.Stage == store.StageTopics {
-			leased.Labels = labels
+		if t.Stage == store.StageTopics && t.ItemKey != nil {
+			leased.Labels, leased.Examples = labels, h.examples(r.Context(), *t.ItemKey, t.Parse)
 		}
 		leased.Lens = t.Lens
 		if t.Read != nil {

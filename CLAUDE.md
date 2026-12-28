@@ -71,7 +71,10 @@ user_version`, and a build of an older generation rebuilds none of its tables, s
 release keeps a later one's columns. A stage declares each table it adds
 in `store/tables.go`, naming its key, its stamp, its text columns, and whether it appends or
 upserts. `Open` refuses a table that is neither declared there nor listed as unlogged, and the
-outbox ships every declared table. Every write runs through `Store.Update`, and each logged
+outbox ships every declared table. A virtual table, such as the FTS5 index `sorted_parts`, is
+declared in `derived` with the function that rebuilds it from the logged tables. SQLite alters no
+virtual table, so where the files change one's definition, `Open` drops it and rebuilds it whole.
+Every write runs through `Store.Update`, and each logged
 table's triggers refuse a row stamped other than by that write.
 
 `deploy/` holds the Kubernetes manifests, and `release/` the scripts that the release job runs to
@@ -87,7 +90,10 @@ Only a memo or a typed note passes the topics stage, and neither passes a qualit
 `audio-whisper` parses a memo's recording, one unit per segment of speech, in the heavy slot
 group. `markdown-sections` parses a note, one unit per heading. Each capture's scan then queues
 `topics`. That stage's answer splits the capture into runs of units, each with a guess at its
-label and its mood. serve lands each run as a topic, an item of the owner's under
+label and its mood, which its `topics` row keeps. Its prompt quotes, as examples, the parts that
+a person sorted whose text is most like the capture's, as DSPy's `KNNFewShot` picks its
+demonstrations. The claim reads them from `sorted_parts`, an FTS5 index by `bm25` over a bounded
+set of the capture's words. serve lands each run as a topic, an item of the owner's under
 `<capture key>#<n>` with the capture as its parent. Each topic takes a sighting from each of the capture's connectors, with
 that sighting's tags and context, and a parse of its units, and passes the line from its scan on.
 So a labeled capture's topic takes its label at the tag rung. The capture itself reads `split`
@@ -142,8 +148,8 @@ Docling, and the newest done parse otherwise.
   covers one scan, under one version of its kind, so a scan by new rules is judged again.
 - **The quality gate never reads the owner's own words.** It judges what an outsider wrote, so
   `store.Item.SkipsQualityGate` names each item in the owner's zone, and no scan queues its task.
-  Such an item has no guess to place it. Where no tag or rule places it, the item waits in review
-  as `owners-words`. A failed quality task stays `no-guess`, whatever the connector declares.
+  The topics stage guesses a part's label, but the guess never places the part or marks it. Where
+  no tag or rule places it, the item waits in review as `owners-words`. A failed quality task stays `no-guess`, whatever the connector declares.
 - **A rule that a person accepted is a row of `routing_rules`, and a hand-written one stays in
   the declaration set.** `AcceptRule` and `RetireRule` append a version through `PUT
   /api/v1/routing-rules/{name}` and its retire route, under `ingestion.routing-rules.write`. The
@@ -193,6 +199,16 @@ Docling, and the newest done parse otherwise.
   `ingestion.marks.write`, because a mark against a drop raises the trust that hides drops. A
   read decision of verdict `shelf` that no opening followed waits in review as `shelved`, and a
   learning sort that the gate did not pass as `learning-refused`.
+- **The owner's words sort by label, beside the topics stage's guess.** Under a set that declares
+  a capture label, review's choices bind only on an outsider's item. On the owner's, each capture
+  label of the set in force binds its declared key in uppercase, and `route.ChooseLabel` places the item on the label's destination,
+  read as is. So the `fleet` label places a part on `fleet-captures`, while `suggestion` places an
+  outsider's item on the fleet side's default. Each mark's key toggles the mark, and the sort sends
+  it in the side decision's `marks`. That decision keeps the label in `sorted_label`, and on a
+  capture's part the guess in `guessed_label`, so a sort is a decision whose `guessed_label` is
+  set. The write that appends a person's side decision on a part replaces its `sorted_parts` row,
+  which the next split's prompt quotes. The card counts how often the guess matched the newest
+  sorts, and no `earnedtrust` family reads them.
 - **A choice may carry a person's rating from 1 to 5, with a reason.** The decision's write
   appends it to `ratings`. The score's mark replaces the choice's own word to the gate: its mark,
   or a placement's disagreement with the gate's drop. `route.BandOf` reads the score. 1 or 2
@@ -250,13 +266,24 @@ Docling, and the newest done parse otherwise.
   feed's bytes.
 - **The push route tells a memo from a link by the body's opening.** An iPhone Shortcut sends a
   file's bytes under a Content-Type that it does not choose. So the route reads the first bytes.
-  It reads a `{` as JSON: a link's `url`, or a typed note's `text`. `server.SniffMemo` reads an
+  It reads a `{` as JSON: a link's `url`, a typed note's `text`, or a Reddit thread's
+  `reddit_export`. `server.SniffMemo` reads an
   M4A, MP3 or WAV header as a memo. Any other body
   answers 415 `media_not_read` before anything is stored. A memo's key, `memo/<hash>`, hashes the
   caller and the `Idempotency-Key`, so a retry lands on the first attempt's item. The route
   streams the recording to the blob volume, and fingerprints the connector and the recording
   alone. So a re-share replays, however it spells `recorded_at`. A note's key, `note/<hash>`,
   hashes the same pair, and the note lands as the owner's `text/markdown`.
+- **A pushed Reddit thread lands as a drop of its export lands, in the push's one write.**
+  Reddit answers a thread's JSON only to a signed-in page, so a client reads the thread and
+  pushes the bookmarklet's export whole as `reddit_export`. `redditexport.OneThread` refuses an
+  export that carries other than one save with its thread. `redditexport.Prepare` puts the
+  export's bytes and the save's on the volume, and `Prepared.LandIn` lands both in the write that
+  keeps the answer under its key. The label, the marks and the context land on the save's
+  sighting alone, so the export routes nothing. A save keeps its first bytes, so a thread whose
+  held save carries none answers 409 `save_held_without_thread` rather than drop the thread.
+  `redditexport.Sent` carries the export as sent. Its published schema is `redditexport.Pushed`,
+  which names what the route reads and leaves the rest open.
 - **A capture's label rides as a tag, and the declaration set owns the labels.** Every push may
   carry a label, marks and a context. The label and each mark land as tags on the sighting, so
   `connectors.Set.Tagged` matches a label against each destination's `capture_label` name, and
@@ -294,6 +321,15 @@ Docling, and the newest done parse otherwise.
   copy. The `deliveries` row is that guard. It keeps the title, URL and source time that the item
   had when the delivery was first queued, and every attempt sends those, so a retry repeats the
   first request.
+- **A capture for fleet files as a row of fleet's inbox, under a client of its own.** The
+  `fleet-captures` deliverer takes only the owner's words. Its registration sets `Captures`, so
+  its delivery keeps the item's reading parse, joined, and the newest context of its sightings.
+  `Due` holds the delivery until a parse is done, and the parse's write queues it. Every attempt
+  sends both, with one `Idempotency-Key` that hashes the item's key. It posts the context as it
+  came, with the text beside it, as `fleet-svc-ingestion-captures`. ingestion imports no fleet
+  package, because fleet's repo is private. So `deliver/testdata/inbox-capture.schema.json` is a
+  byte copy of fleet's capture schema, under the `$id` that names fleet's file. The data catalog
+  compares the copy with that file by its `$id`.
 - **A deliverer that writes an item by its file reads its root in serve.** Its registration's
   `FilePath` names the items it writes by file, as learning names a PDF. serve reads `root` from
   its `[deliver.<name>]` table, as one of `[serve.homes]`. The deliverer takes such an item only

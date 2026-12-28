@@ -25,6 +25,9 @@ type Waiting struct {
 	Reason string
 	// Since is when it began to wait.
 	Since string
+	// Topic is the topic row of a capture's part, with its guess and its
+	// mood, and nil for any other item.
+	Topic *Topic
 }
 
 // WaitsOnPerson says why the item waits on a person's placement, and since
@@ -102,13 +105,27 @@ func (s *Store) ReviewQueue(ctx context.Context) ([]Waiting, error) {
 	if err != nil {
 		return nil, err
 	}
+	var parts []string
+	for _, it := range items {
+		if it.IsTopic() {
+			parts = append(parts, it.Key)
+		}
+	}
+	topics, err := topicsOfParts(ctx, tx, parts)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Waiting, 0, len(records))
 	for _, r := range records {
 		if r.Item.PlacedThroughParent() {
 			continue
 		}
 		if reason, since, ok := r.WaitsOnPerson(); ok {
-			out = append(out, Waiting{ItemRecords: r, Reason: reason, Since: since})
+			w := Waiting{ItemRecords: r, Reason: reason, Since: since}
+			if t, ok := topics[r.Item.Key]; ok {
+				w.Topic = &t
+			}
+			out = append(out, w)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -45,6 +45,7 @@ func (b *Board) document(key string) string {
 		fmt.Fprintf(&d, "- **from** %s\n", literalLine(sightingWords(s)))
 	}
 	d.WriteString(cardSection(it))
+	d.WriteString(b.sortSection(b.queue.Value(), it))
 	d.WriteString(heldSection(it))
 	d.WriteString(critiqueSection(it))
 	d.WriteString(commentsSection(it))
