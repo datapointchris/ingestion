@@ -282,8 +282,9 @@ The archive carries `extract/programs/audio-whisper-mlx`, its pins in
   stages on every item that the connector's first fill held. So releasing takes
   `ingestion.connectors.release`, and no other scope grants it.
 
-`ingestion auth login`, `auth status` and `auth logout` hold a person's login. `ingestion tasks
-list` reads the service's open tasks and the workers it has heard from:
+`ingestion auth login`, `auth status` and `auth logout` hold a person's login. `auth token`
+prints the token that every command sends, for a script that calls the API itself. `ingestion
+tasks list` reads the service's open tasks and the workers it has heard from:
 
 ```text
 TASK                              ITEM              STAGE  CAPABILITY         STATE   ATTEMPTS  LEASE  UPDATED

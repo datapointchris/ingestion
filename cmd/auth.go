@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"time"
 
@@ -62,17 +63,53 @@ var authLogoutCmd = &cobra.Command{
 	RunE:    runAuthLogout,
 }
 
+var authTokenCmd = &cobra.Command{
+	Use:   "token",
+	Short: "Print a current access token to stdout",
+	Long: "Print a valid access token to stdout, refreshing it first where it has expired,\n" +
+		"for a script that calls the API itself. It is the token that every other\n" +
+		"command sends: the config file's token_command, the client-credentials grant\n" +
+		"where INGESTION_CLIENT_SECRET is set, or this machine's login.",
+	Example: "  curl -H \"Authorization: Bearer $(ingestion auth token)\" <url>",
+	Args:    cobra.NoArgs,
+	RunE:    runAuthToken,
+}
+
 func init() {
 	goclikit.AsNamespace(authCmd)
 	authLoginCmd.Flags().String("client-id", "", "Log in as this client where the config file names none (default ingestion-cli-<short hostname>)")
 	// A login fills in the file and writes it, so its --config may name a file
 	// that does not exist yet.
 	authLoginCmd.Flags().String("config", "", "Fill in this config file, created where it does not exist (default $XDG_CONFIG_HOME/ingestion/config.toml)")
-	for _, c := range []*cobra.Command{authStatusCmd, authLogoutCmd} {
+	for _, c := range []*cobra.Command{authStatusCmd, authLogoutCmd, authTokenCmd} {
 		addConfigFlag(c)
 	}
-	authCmd.AddCommand(authLoginCmd, authStatusCmd, authLogoutCmd)
+	authCmd.AddCommand(authLoginCmd, authStatusCmd, authTokenCmd, authLogoutCmd)
 	rootCmd.AddCommand(authCmd)
+}
+
+func runAuthToken(cmd *cobra.Command, _ []string) error {
+	d, err := loadDeployment(cmd.Context(), configPath(cmd), "")
+	var unreachable *url.Error
+	if errors.As(err, &unreachable) {
+		return fmt.Errorf("%w: %v", errNoAnswer, err)
+	}
+	if err != nil {
+		return err
+	}
+	source, err := tokenSource(cmd.Context(), d)
+	if err != nil {
+		return err
+	}
+	token, err := source.Token()
+	if errors.As(err, &unreachable) {
+		return fmt.Errorf("%w: refresh the token at %s: %v", errNoAnswer, d.Issuer.Value, err)
+	}
+	if err != nil {
+		return fmt.Errorf("obtain a valid token: %w", err)
+	}
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), token.AccessToken)
+	return nil
 }
 
 func runAuthLogin(cmd *cobra.Command, args []string) error {
