@@ -164,8 +164,9 @@ var capturesHeldSendCmd = &cobra.Command{
 		"take that still records is passed, and one whose recorder died is joined first.\n" +
 		"A fleet capture's screenshot ships first, through `fleet inbox capture-screens\n" +
 		"ship`, and its push names the hash only where the ship sent it. A ship that\n" +
-		"fails costs only the screenshot, which the capture's context then names as\n" +
-		"unread. One send runs at a time on a desk, so a second waits for the first.\n" +
+		"exits 1 keeps the capture held, so the next send ships it again. Any other\n" +
+		"failed ship costs only the screenshot, which the capture's context then names\n" +
+		"as unread. One send runs at a time on a desk, so a second waits for the first.\n" +
 		"\n" +
 		"Each id names one capture to push, as `held list` prints it. A refused one is\n" +
 		"pushed again, and one held for another server goes to the server this send\n" +

@@ -1,6 +1,7 @@
 package deskcapture
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -50,7 +51,7 @@ const FleetProgram = "fleet"
 // ShipSent with the hash, and names each other outcome itself, such as
 // withheld_secret, which the desk carries through as fleet wrote it.
 // ShipNotShipped is a ship that fleet did not answer: a desk whose PATH holds
-// no fleet, or a ship that failed.
+// no fleet, or a ship that failed other than by shipRetried.
 const (
 	ShipSent       = "sent"
 	ShipNotShipped = "not_shipped"
@@ -248,7 +249,10 @@ func (s Sender) send(ctx context.Context, h Held) Sent {
 		}
 	}
 	if h.Screen && h.Ship == nil {
-		answer := shipScreen(ctx, h.path(screenFile), BlobOwner(h.ID))
+		answer, err := shipScreen(ctx, h.path(screenFile), BlobOwner(h.ID))
+		if err != nil {
+			return s.keep(ctx, h, err)
+		}
 		if err := writeJSON(h.path(shipFile), answer); err != nil {
 			return s.keep(ctx, h, err)
 		}
@@ -366,15 +370,21 @@ func sendContext(h Held) json.RawMessage {
 	return raw
 }
 
+// shipRetried is the exit of fleet's ship whose send failed, or whose scan
+// started and did not finish. A later ship may answer it, so the desk keeps
+// the capture and its screenshot held.
+const shipRetried = 1
+
 // shipScreen runs fleet's ship of the screenshot at file under owner. fleet
 // scans the screenshot's text first, and withholds one that holds a secret's
-// shape or that it could not scan. Only a screenshot is lost where the ship
-// fails, so a failed ship answers ShipNotShipped with its reason, and the
-// capture is pushed with the reason in its unread list.
-func shipScreen(ctx context.Context, file, owner string) ShipAnswer {
+// shape or that it could not scan. A ship that exits shipRetried answers an
+// error, so the capture stays held and the next send ships it again. Any other
+// failure loses only the screenshot: it answers ShipNotShipped with its
+// reason, and the capture is pushed with the reason in its unread list.
+func shipScreen(ctx context.Context, file, owner string) (ShipAnswer, error) {
 	path, err := exec.LookPath(FleetProgram)
 	if err != nil {
-		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet is not on this desk's PATH"}
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet is not on this desk's PATH"}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, shipDeadline)
 	defer cancel()
@@ -383,19 +393,21 @@ func shipScreen(ctx context.Context, file, owner string) ShipAnswer {
 	out, err := ship.Output()
 	var exit *exec.ExitError
 	switch {
+	case errors.As(err, &exit) && exit.ExitCode() == shipRetried:
+		return ShipAnswer{}, fmt.Errorf("fleet's ship of the screenshot did not finish: %s", cmp.Or(shortText(strings.TrimSpace(string(exit.Stderr))), "it printed nothing"))
 	case errors.As(err, &exit):
-		return ShipAnswer{Outcome: ShipNotShipped, Reason: fmt.Sprintf("fleet's ship exited %d: %s", exit.ExitCode(), shortText(strings.TrimSpace(string(exit.Stderr))))}
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: fmt.Sprintf("fleet's ship exited %d: %s", exit.ExitCode(), shortText(strings.TrimSpace(string(exit.Stderr))))}, nil
 	case err != nil:
-		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet's ship did not run: " + shortText(err.Error())}
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet's ship did not run: " + shortText(err.Error())}, nil
 	}
 	var answer ShipAnswer
 	if err := json.Unmarshal(out, &answer); err != nil || answer.Outcome == "" {
-		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet's ship printed no outcome: " + shortText(strings.TrimSpace(string(out)))}
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet's ship printed no outcome: " + shortText(strings.TrimSpace(string(out)))}, nil
 	}
 	if answer.Outcome == ShipSent && answer.ScreenSHA256 == "" {
-		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet's ship answered sent and named no screen_sha256"}
+		return ShipAnswer{Outcome: ShipNotShipped, Reason: "fleet's ship answered sent and named no screen_sha256"}, nil
 	}
-	return answer
+	return answer, nil
 }
 
 // PostNotification posts a desktop notification. It is a variable so a test

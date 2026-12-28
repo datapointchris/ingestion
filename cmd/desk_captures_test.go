@@ -240,7 +240,9 @@ func TestCapturesHeldSendLandsARecordedTakeOnceAfterItsPushFailed(t *testing.T) 
 // A fleet capture's screenshot ships through fleet before the capture's push.
 // Where fleet withholds it, or its ship fails, the push names no
 // screen_sha256, and its context names the screen in its unread list with the
-// reason. Where fleet sends it, the push names its hash. A link that ingestion
+// reason. Where fleet sends it, the push names its hash. A ship that exits 1
+// keeps the capture held with its screenshot, so the next send ships it
+// again. A link that ingestion
 // refuses stays on the desk, refused, with a notification that names the
 // refusal, and no send pushes it again until `held send <id>` names it. `held
 // drop` removes it.
@@ -259,6 +261,14 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 	}
 	held := deskcapture.Store{Dir: filepath.Join(os.Getenv("XDG_STATE_HOME"), "ingestion", "captures")}
 	const sha = "8d3a6c5b0e4f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70819203"
+	fleetAnswers := func(t *testing.T, answer, stderr, exit string) {
+		t.Helper()
+		for name, content := range map[string]string{"answer.json": answer, "stderr": stderr, "exit": cmp.Or(exit, "0")} {
+			if err := os.WriteFile(filepath.Join(answers, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 
 	for _, row := range []struct {
 		name, answer, stderr, exit string
@@ -276,11 +286,7 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 		{name: "A sent screenshot is named by its hash", answer: `{"outcome": "sent", "screen_sha256": "` + sha + `", "blob_owner": "capture/x"}`, sha: new(sha), unread: []string{"tmux: no server"}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			for name, content := range map[string]string{"answer.json": row.answer, "stderr": row.stderr, "exit": cmp.Or(row.exit, "0")} {
-				if err := os.WriteFile(filepath.Join(answers, name), []byte(content), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
+			fleetAnswers(t, row.answer, row.stderr, row.exit)
 			h, err := held.Hold(deskcapture.Capture{
 				Kind: deskcapture.KindNote, Label: deskcapture.FleetLabel, Text: "The waybar buttons are unreadable", RecordedAt: time.Now().UTC(),
 				Context: json.RawMessage(`{"desk":"archlinux","intent":"bug","now":true,"unread":["tmux: no server"]}`),
@@ -318,6 +324,21 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 				t.Errorf("fleet ran as %q, want %q", lines[len(lines)-1], want)
 			}
 		})
+	}
+
+	fleetAnswers(t, "", "", "1")
+	unfinished, err := held.Hold(deskcapture.Capture{Kind: deskcapture.KindNote, Label: deskcapture.FleetLabel, Text: "The scan timed out", RecordedAt: time.Now().UTC()}, screen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := heldAnswer(t, "captures", "held", "send", unfinished.ID, "--config", p.config)
+	if len(kept.Captures) != 1 || kept.Captures[0].State != "held" || kept.Captures[0].Screen == nil || *kept.Captures[0].Screen != "kept" {
+		t.Fatalf("a send whose ship exited 1 answered %s, want the capture held with its screenshot kept", jsonOf(kept))
+	}
+	fleetAnswers(t, `{"outcome": "sent", "screen_sha256": "`+sha+`", "blob_owner": "capture/x"}`, "", "0")
+	if sent, err := heldAnswer(t, "captures", "held", "send", unfinished.ID, "--config", p.config); err != nil || len(sent.Captures) != 1 || sent.Captures[0].Key == nil ||
+		sent.Captures[0].Screen == nil || *sent.Captures[0].Screen != deskcapture.ShipSent {
+		t.Fatalf("the send after the ship answered sent %s, %v, want the capture landed with its screenshot sent", jsonOf(sent), err)
 	}
 
 	refused, err := held.Hold(deskcapture.Capture{Kind: deskcapture.KindLink, URL: "https://www.reddit.com/r/golang/comments/aq7ggd/a_post/"}, "")
