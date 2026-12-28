@@ -1,4 +1,4 @@
-# forge-toolchain: 79
+# forge-toolchain: 84
 fail_fast: true
 default_stages: [pre-commit]
 repos:
@@ -400,7 +400,7 @@ repos:
       # tools/check-api-spec-is-current reflects openapi.json from the route table's types. It
       # generates the client module's types, request functions and server interface from that
       # document. It fails on any committed copy that differs, and names `task api-spec-write` to
-      # rewrite every file. CI runs the same script as a step of its own in validate.yml.
+      # rewrite every file. CI runs it in the shared hooks job.
       - id: api-spec-check
         name: openapi.json and the Go client generated from it match the route table
         entry: tools/check-api-spec-is-current
@@ -533,3 +533,31 @@ repos:
           - golang.stackrox.io/kube-linter/cmd/kube-linter@v0.8.3
         pass_filenames: false
         files: '^deploy/'
+
+# generated:openapi-breaking - OpenAPI breaking changes
+  #
+  # Each OpenAPI document the registry's openapi_specs declares, compared with
+  # its copy at the base. A reader generated from the base's copy keeps calling
+  # it until that reader updates, so a change that breaks the reader fails here
+  # rather than in the reader. The script picks the base, and its usage says how.
+  #
+  # The script is forge's, written into the repo beside this config, because a
+  # local hook runs on any clone and a path outside the repo is on none.
+  #
+  # The hook runs on every run, not on a changed file. A run that names no base
+  # compares with a release tag, and the files its scope changed say nothing
+  # about that. The script skips a document that matches its copy at the base.
+  #
+  # oasdiff installs into the hook's own environment at the release the
+  # declaration pins, so a desk and CI run the same one.
+  - repo: local
+    hooks:
+      - id: openapi-breaking
+        name: oasdiff breaking on each declared OpenAPI document
+        entry: tools/openapi-breaking
+        language: golang
+        additional_dependencies:
+          - github.com/oasdiff/oasdiff@v1.46.0
+        args: ["--spec", "openapi.json", "--release-tags", "v*"]
+        always_run: true
+        pass_filenames: false

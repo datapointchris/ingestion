@@ -44,8 +44,9 @@ binary_next_line = true
 [*.go]
 indent_style = tab
 
-# PEP 8, and the default both ruff-format and rustfmt apply.
-[*.{py,rs}]
+# PEP 8, the default both ruff-format and rustfmt apply, and the indent the
+# deployed .swift-format gives swift-format.
+[*.{py,rs,swift}]
 indent_size = 4
 
 # StyLua reads these where a repo carries no stylua.toml, and its own defaults
