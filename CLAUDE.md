@@ -303,8 +303,10 @@ Docling, and the newest done parse otherwise.
   its own, so it outlives its window, and its ffmpeg holds a lock that `captures status` reads.
   `stop` frees that lock once ffmpeg ends, before its push. A fleet capture's screenshot ships
   through fleet before its push, and the push names its hash only where the ship sent it, so
-  fleet's row never names a blob that ingestion lacks. A ship that failed costs only the
-  screenshot, which `unread` names as `not_shipped`.
+  fleet's row never names a blob that ingestion lacks. fleet's ship exits 1 where its send failed
+  or its scan did not finish, and a later ship may answer it. So on exit 1 the desk keeps the
+  capture held with its screenshot. The next send ships it again. Any other failed ship costs only
+  the screenshot. `unread` then names the screen as `not_shipped`.
 - **A push-only destination takes a push's placement or the psyche choice's alone**, such as
   `psyche`, whose program a push hands the item to. No deliverer reaches it, so
   review's destinations leave it out, a placement that names it is refused, and no tag, rule or
