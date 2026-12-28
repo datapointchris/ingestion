@@ -16,6 +16,7 @@ import (
 	// Registers the anthropic source, so a set may declare its connectors and a worker polls Anthropic's indexes.
 	_ "github.com/datapointchris/ingestion/anthropic"
 	"github.com/datapointchris/ingestion/connectors"
+	"github.com/datapointchris/ingestion/deskcapture"
 	// Registers the freshrss source, so a set may declare its connectors and a worker polls its reading list.
 	_ "github.com/datapointchris/ingestion/freshrss"
 	// Registers the reddit-export drop format, so a set naming it reads and a drop into it lands.
@@ -123,6 +124,11 @@ func exitCode(w io.Writer, err error) int {
 	// 4 says the server gave no answer, so the command did nothing.
 	if errors.Is(err, errNoAnswer) {
 		return 4
+	}
+	// 130 says the person closed a capture window with nothing captured, as an
+	// interrupt does, so a desk key's script tells it from a capture that failed.
+	if errors.Is(err, deskcapture.ErrNothingCaptured) {
+		return 130
 	}
 	return 1
 }

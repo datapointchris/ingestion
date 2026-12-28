@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 )
 
 // Command is a run of program with args under the caller's environment, which
@@ -19,6 +20,16 @@ import (
 // to a terminal program that does.
 func Command(ctx context.Context, program string, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, program, args...)
+}
+
+// Detached is a run of program with args under the caller's environment, in
+// a session of its own, so it outlives ctx, the caller and the terminal that
+// started it: a window's close hangs up no process outside its session. Its
+// streams read and write nothing until the caller sets them.
+func Detached(ctx context.Context, program string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), program, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return cmd
 }
 
 // GitIn answers a builder of git commands that find their repository from dir.

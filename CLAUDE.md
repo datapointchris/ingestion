@@ -292,6 +292,19 @@ Docling, and the newest done parse otherwise.
   label and the marks. The context lands whole in `sightings.context`. `GET
   /api/v1/captures/labels` serves each label and mark from the set in force, under the push
   scope, so a client's menu needs no release.
+- **A desk holds every capture before its push, and sends it again until ingestion answers.**
+  `ingestion captures` keeps each typed note, link and take in `deskcapture`'s store under the
+  Idempotency-Key that every push of it carries, so a push whose answer was lost lands once. A
+  4xx that names the capture marks it refused, and a bare send passes it. `captures held send
+  <id>` clears the refusal, and `held drop <id>` removes the capture. A 401, 403, 408, 429, 5xx
+  or no answer leaves it held. So do `connector_not_found` and `connector_mode`, which name the
+  declaration set rather than the capture. Each capture records the server it was held for, and
+  a bare send passes one held for another server. A take records through ffmpeg in a session of
+  its own, so it outlives its window, and its ffmpeg holds a lock that `captures status` reads.
+  `stop` frees that lock once ffmpeg ends, before its push. A fleet capture's screenshot ships
+  through fleet before its push, and the push names its hash only where the ship sent it, so
+  fleet's row never names a blob that ingestion lacks. A ship that failed costs only the
+  screenshot, which `unread` names as `not_shipped`.
 - **A push-only destination takes a push's placement or the psyche choice's alone**, such as
   `psyche`, whose program a push hands the item to. No deliverer reaches it, so
   review's destinations leave it out, a placement that names it is refused, and no tag, rule or
@@ -573,6 +586,9 @@ rule ids alone.
 The tab button's test drives the Chromium-family browser that `INGESTION_TEST_BROWSER` names,
 headless on a scratch profile, and skips without it. The browser starts the test binary itself as
 the native messaging host.
+
+The take's scenario, whose name carries `Recorded`, records a generated tone through the ffmpeg on
+PATH, and skips without one. `release/install-tools <dir> ffmpeg` installs the pinned build.
 
 ## Releasing
 

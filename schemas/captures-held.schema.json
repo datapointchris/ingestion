@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/datapointchris/ingestion/schemas/captures-held.schema.json",
+  "title": "The captures that a desk holds",
+  "description": "What `ingestion captures held list --json` prints as one line: each capture held on the desk under $XDG_STATE_HOME/ingestion/captures/<id>/, refused ones included, oldest first. `captures held send --json` prints each capture as the send left it, those it landed included, and `captures stop --json` prints the take it stopped. A change to its shape bumps schema_version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "captures"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "captures": {"type": "array", "items": {"$ref": "#/$defs/capture"}}
+  },
+  "$defs": {
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "state", "label", "marks", "held_at", "recorded_at", "ended_at", "dir", "api", "key", "screen", "refusal", "last_attempt", "error"],
+      "properties": {
+        "id": {"description": "The capture's id, which every push of it carries as its Idempotency-Key.", "type": "string"},
+        "kind": {"enum": ["note", "link", "take"]},
+        "state": {"description": "held: it waits for ingestion to answer, or for a send that calls the server it is held for. recording: a take that still records, which a send passes. refused: ingestion refused it, or the desk did where a take holds no audio, so no send pushes it again until `held send <id>` names it. sent: a send landed it, and the desk holds it no more.", "enum": ["held", "recording", "refused", "sent"]},
+        "label": {"type": ["string", "null"]},
+        "marks": {"type": "array", "items": {"type": "string"}},
+        "held_at": {"type": "string", "format": "date-time"},
+        "recorded_at": {"description": "When the capture began, which its push sends as recorded_at. Null on a link, whose page dates it.", "type": ["string", "null"], "format": "date-time"},
+        "ended_at": {"description": "When a take's recording ended, and null on a note, a link or a take that records.", "type": ["string", "null"], "format": "date-time"},
+        "dir": {"description": "The capture's directory on the desk.", "type": "string"},
+        "api": {"description": "The ingestion server that the capture was held for, which a send that calls another server passes. Null where it goes to any server.", "type": ["string", "null"]},
+        "key": {"description": "The item that ingestion landed it as, where this send landed it. Null on a list, and where another send landed it.", "type": ["string", "null"]},
+        "screen": {"description": "kept: the capture holds a screenshot that has not shipped. Otherwise the ship's outcome as fleet named it, such as sent, withheld_secret or withheld_unscanned, or not_shipped where fleet is not on the desk's PATH or its ship failed. Null where the capture holds no screenshot, as every capture but a fleet one does.", "type": ["string", "null"]},
+        "refusal": {
+          "description": "Ingestion's refusal, and null where it refused nothing.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["at", "status", "code", "message"],
+          "properties": {
+            "at": {"type": "string", "format": "date-time"},
+            "status": {"description": "The HTTP status of the refusal, and 0 where the desk refused it itself.", "type": "integer"},
+            "code": {"type": "string"},
+            "message": {"type": "string"}
+          }
+        },
+        "last_attempt": {
+          "description": "The last send that left it held, and null where none failed.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["at", "error"],
+          "properties": {
+            "at": {"type": "string", "format": "date-time"},
+            "error": {"type": "string"}
+          }
+        },
+        "error": {"description": "Why this send left it held or refused it, and null on a list or a send that landed it.", "type": ["string", "null"]}
+      }
+    }
+  }
+}
