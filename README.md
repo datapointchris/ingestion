@@ -374,10 +374,17 @@ code. It deletes nothing.
 bucket lacks, or holds under no SHA-256 it checked, then lists the bucket again and compares it
 with the volume by key and size. It prints how many blobs the volume holds, its progress every ten
 seconds, how many objects the bucket lists, and each blob that the bucket lacks or holds at
-another size. It exits 0 where the bucket holds every blob, 3 where it lacks any, and 1 where it
-could not list either side. It writes nothing on the volume, so it can stop and run again, and a
-run after a whole copy puts nothing. `deploy/blobs-copy.yaml` runs it with each release. Until it
-passes, `volume_fallback = true` reads each blob that the bucket lacks from the volume.
+another size. A volume with no `blobs/sha256` holds no blob to copy. It asks the bucket once a
+second for up to a minute before it starts, because a new pod's traffic is refused until its
+network policy admits it. It exits 0 where the bucket holds every blob, and 3 where it lacks one
+that only a person can mend, such as a file that does not hash to its name. It exits 1 where the
+store failed a put or a check, `state_dir` is missing, the bucket did not answer, or it could not
+list either side, so a later run may finish. It
+writes nothing on the volume, so it can stop and run again, and a run after a whole copy puts
+nothing. `deploy/blobs-copy.yaml` runs it every hour as a CronJob, so a failed run leaves the
+release Ready, and the next run copies what is left. Until it passes, `volume_fallback = true`
+reads each blob that the bucket lacks from the volume. A read that the bucket cannot answer, such
+as one while its store restarts, still reads the volume and each live home.
 
 A record outside ingestion can keep its file here too. A `PUT /api/v1/blobs/{sha256}` whose
 `Blob-Owner` header names that record as `<kind>/<id>` writes a `blob_owners` row beside the blob.

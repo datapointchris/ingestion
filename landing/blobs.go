@@ -32,7 +32,23 @@ func CheckSHA256(sum string) error {
 // ErrNotInBucket is a blob that the bucket holds no object of.
 var ErrNotInBucket = errors.New("the bucket holds no such blob")
 
-// Bucket is an object store that keeps each blob under its SHA-256. A put
+// BucketKeyPrefix starts the key of every blob in a bucket.
+const BucketKeyPrefix = "sha256/"
+
+// BucketKey is the key that a bucket keeps the blob named sum under.
+func BucketKey(sum string) string { return BucketKeyPrefix + sum }
+
+// sumOfBucketKey is the SHA-256 that key names, and empty where key is no
+// blob's.
+func sumOfBucketKey(key string) string {
+	sum, ok := strings.CutPrefix(key, BucketKeyPrefix)
+	if !ok || CheckSHA256(sum) != nil {
+		return ""
+	}
+	return sum
+}
+
+// Bucket is an object store that keeps each blob under its BucketKey. A put
 // names the bytes' SHA-256, and the store refuses other bytes, so an object
 // is the bytes its key names.
 type Bucket interface {
@@ -43,18 +59,16 @@ type Bucket interface {
 	// Get reads sum's bytes from offset on, and answers how many the body
 	// holds, or ErrNotInBucket.
 	Get(ctx context.Context, sum string, offset int64) (io.ReadCloser, int64, error)
-	// Objects lists every object that the bucket keeps blobs among.
+	// Objects lists every object whose key starts with BucketKeyPrefix.
 	Objects(ctx context.Context) ([]BucketObject, error)
 	// Verified answers the SHA-256 that the store checked when it kept sum's
 	// object, empty where it checked none, or ErrNotInBucket.
 	Verified(ctx context.Context, sum string) (string, error)
 }
 
-// BucketObject is one object in a bucket. SHA256 is the hash its key names,
-// and empty where its key names none.
+// BucketObject is one object in a bucket, by its key.
 type BucketObject struct {
 	Key      string
-	SHA256   string
 	Size     int64
 	Modified time.Time
 }
@@ -72,7 +86,7 @@ type Blobs struct {
 
 // OpenBlobs keeps blobs on the volume at dir, creating it where it is missing.
 func OpenBlobs(dir string) (*Blobs, error) {
-	if err := os.MkdirAll(filepath.Join(dir, "sha256"), 0o750); err != nil {
+	if err := os.MkdirAll(volumeRoot(dir), 0o750); err != nil {
 		return nil, fmt.Errorf("create the blob volume: %w", err)
 	}
 	return &Blobs{dir: dir}, nil
@@ -95,9 +109,15 @@ type Written struct {
 }
 
 // Path is where the volume keeps the bytes named sum.
-func (b *Blobs) Path(sum string) string {
-	return filepath.Join(b.dir, "sha256", sum[:2], sum[2:])
+func (b *Blobs) Path(sum string) string { return volumePath(b.dir, sum) }
+
+// volumePath is where the volume at dir keeps the bytes named sum.
+func volumePath(dir, sum string) string {
+	return filepath.Join(volumeRoot(dir), sum[:2], sum[2:])
 }
+
+// volumeRoot is the directory that the volume at dir keeps its blobs below.
+func volumeRoot(dir string) string { return filepath.Join(dir, "sha256") }
 
 // ErrDigestMismatch is bytes whose SHA-256 is not the one their writer named.
 var ErrDigestMismatch = errors.New("the bytes' SHA-256 is not the one named")
@@ -111,7 +131,7 @@ var ErrDigestMismatch = errors.New("the bytes' SHA-256 is not the one named")
 func (b *Blobs) Write(ctx context.Context, r io.Reader, want string) (Written, error) {
 	spool := os.TempDir()
 	if b.bucket == nil {
-		spool = filepath.Join(b.dir, "sha256")
+		spool = volumeRoot(b.dir)
 	}
 	tmp, err := os.CreateTemp(spool, tempPrefix+"*")
 	if err != nil {
@@ -168,27 +188,38 @@ func (b *Blobs) Write(ctx context.Context, r io.Reader, want string) (Written, e
 // errNotHeld is a blob that neither the bucket nor the volume holds.
 var errNotHeld = errors.New("the blob store holds no such blob")
 
+// bucketUnread is a blob that the volume lacks, asked of a bucket that could
+// not answer. A home may still hold its bytes.
+type bucketUnread struct{ err error }
+
+func (e *bucketUnread) Error() string { return e.err.Error() }
+func (e *bucketUnread) Unwrap() error { return e.err }
+
 // Open opens the bytes named sum: the bucket's object, or else the volume's
-// file. It answers errNotHeld where neither holds them, and any other error
-// where the bucket could not answer.
+// file. A blob never changes under its SHA-256, so the volume's copy serves
+// as well when the bucket cannot answer. It answers errNotHeld where neither
+// holds them, and a *bucketUnread where the bucket could not answer and the
+// volume lacks them.
 func (b *Blobs) Open(ctx context.Context, sum string) (io.ReadSeekCloser, error) {
+	var unread error
 	if b.bucket != nil {
 		body, size, err := b.bucket.Get(ctx, sum, 0)
 		if err == nil {
 			return &bucketReader{ctx: ctx, bucket: b.bucket, sum: sum, size: size, body: body}, nil
 		}
 		if !errors.Is(err, ErrNotInBucket) {
-			return nil, err
+			unread = err
 		}
 	}
-	if b.dir == "" {
-		return nil, errNotHeld
+	if b.dir != "" {
+		if f, err := os.Open(b.Path(sum)); err == nil {
+			return f, nil
+		}
 	}
-	f, err := os.Open(b.Path(sum))
-	if err != nil {
-		return nil, errNotHeld
+	if unread != nil {
+		return nil, &bucketUnread{err: unread}
 	}
-	return f, nil
+	return nil, errNotHeld
 }
 
 // bucketReader reads one object as a file reads, for http.ServeContent. A read
@@ -290,12 +321,13 @@ func (b *Blobs) walk(ctx context.Context) ([]stored, error) {
 			return nil, err
 		}
 		for _, o := range objects {
-			if o.SHA256 == "" {
-				out = append(out, stored{temp: strings.TrimPrefix(o.Key, "sha256/"), size: o.Size, modified: o.Modified})
+			sum := sumOfBucketKey(o.Key)
+			if sum == "" {
+				out = append(out, stored{temp: strings.TrimPrefix(o.Key, BucketKeyPrefix), size: o.Size, modified: o.Modified})
 				continue
 			}
-			inBucket[o.SHA256] = true
-			out = append(out, stored{sha256: o.SHA256, size: o.Size, modified: o.Modified})
+			inBucket[sum] = true
+			out = append(out, stored{sha256: sum, size: o.Size, modified: o.Modified})
 		}
 	}
 	if b.dir == "" {
@@ -317,7 +349,7 @@ func (b *Blobs) walk(ctx context.Context) ([]stored, error) {
 // whose directory is gone lists nothing. A file that a write renames or
 // removes while the walk runs is left out, and every other error ends the walk.
 func walkVolume(dir string) ([]stored, error) {
-	root := filepath.Join(dir, "sha256")
+	root := volumeRoot(dir)
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

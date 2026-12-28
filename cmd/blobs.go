@@ -1,11 +1,11 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/datapointchris/goclikit"
@@ -61,10 +61,17 @@ var blobsCopyToBucketCmd = &cobra.Command{
 		"\n" +
 		"It prints how many blobs the volume holds, its progress every ten seconds,\n" +
 		"and then how many objects the bucket lists. It lists each blob on the\n" +
-		"volume that the bucket lacks or holds at another size, by its key.\n" +
+		"volume that the bucket lacks or holds at another size, by its key. A\n" +
+		"state_dir whose volume holds no sha256 directory holds no blob to copy.\n" +
 		"\n" +
-		"It exits 0 where the bucket holds every blob on the volume, 3 where it\n" +
-		"lacks any, and 1 where it could not list the volume or the bucket.",
+		"It asks the bucket once a second for up to a minute before it starts,\n" +
+		"because a new pod's traffic is refused until its network policy admits it.\n" +
+		"\n" +
+		"It exits 0 where the bucket holds every blob on the volume, and 3 where it\n" +
+		"lacks one that only a person can mend, such as a file that does not hash to\n" +
+		"its name. It exits 1 where the store failed a put or a check, state_dir is\n" +
+		"missing, the bucket did not answer, or it could not list either side, so a\n" +
+		"later run may finish.",
 	Example: "  ingestion blobs copy-to-bucket\n" +
 		"  ingestion blobs copy-to-bucket --workers 8 --config /etc/ingestion/config.toml",
 	Args: cobra.NoArgs,
@@ -85,6 +92,36 @@ func init() {
 // copyProgressEvery is how often the copy prints how far it has come.
 const copyProgressEvery = 10 * time.Second
 
+// bucketFirstAnswerWait is how long the copy asks the bucket before it gives
+// up, and bucketAskTimeout bounds each ask, so one hung ask spends little of
+// the wait.
+const (
+	bucketFirstAnswerWait = time.Minute
+	bucketAskTimeout      = 5 * time.Second
+)
+
+// waitForBucket asks bucket once a second until it answers, for up to
+// bucketFirstAnswerWait, and answers the last refusal past that.
+func waitForBucket(ctx context.Context, bucket *blobbucket.Bucket) error {
+	deadline := time.Now().Add(bucketFirstAnswerWait)
+	for {
+		ask, cancel := context.WithTimeout(ctx, bucketAskTimeout)
+		err := bucket.Answers(ask)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w, asked for %s", err, bucketFirstAnswerWait)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 func runBlobsCopyToBucket(cmd *cobra.Command, _ []string) error {
 	path := configPath(cmd)
 	cfg, err := readConfig(path)
@@ -99,13 +136,16 @@ func runBlobsCopyToBucket(cmd *cobra.Command, _ []string) error {
 	if workers < 1 {
 		return fmt.Errorf("--workers is how many blobs to put at once, at least 1, not %d", workers)
 	}
-	volume := blobVolume(cfg)
-	if _, err := os.Stat(filepath.Join(volume, "sha256")); err != nil {
-		return fmt.Errorf("the volume %s holds no sha256 directory to copy from: %w", volume, err)
+	if _, err := os.Stat(stateDir(cfg)); err != nil {
+		return fmt.Errorf("the state_dir that %s names holds no volume to copy from: %w", path, err)
 	}
+	volume := blobVolume(cfg)
 	ctx := cmd.Context()
 	bucket, err := blobbucket.Open(ctx, name, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)))
 	if err != nil {
+		return err
+	}
+	if err := waitForBucket(ctx, bucket); err != nil {
 		return err
 	}
 	w := cmd.OutOrStdout()
@@ -132,11 +172,15 @@ func runBlobsCopyToBucket(cmd *cobra.Command, _ []string) error {
 	if n := len(report.NotBlobs); n > 0 {
 		_, _ = fmt.Fprintf(w, "The volume holds %d files that are no blob, which the copy leaves:\n", n)
 		for _, p := range report.NotBlobs {
-			_, _ = fmt.Fprintf(w, "  sha256/%s\n", p)
+			_, _ = fmt.Fprintf(w, "  %s\n", p)
 		}
 	}
 	_, _ = fmt.Fprintf(w, "The bucket lists %d objects. %d blobs were in it already, and this run copied %d (%s).\n",
 		report.BucketObjects, report.Held, report.Copied, byteSize(report.CopiedBytes))
+	if report.Alike() && report.VolumeBlobs == 0 {
+		_, _ = fmt.Fprintf(w, "The volume holds no blob that bucket %s lacks.\n", name)
+		return nil
+	}
 	if report.Alike() {
 		_, _ = fmt.Fprintf(w, "Every one of the volume's %d blobs is in bucket %s under its SHA-256.\n", report.VolumeBlobs, name)
 		return nil
@@ -144,6 +188,10 @@ func runBlobsCopyToBucket(cmd *cobra.Command, _ []string) error {
 	_, _ = fmt.Fprintf(w, "%d of the volume's %d blobs are not in bucket %s alike:\n", len(report.Differ), report.VolumeBlobs, name)
 	for _, d := range report.Differ {
 		_, _ = fmt.Fprintf(w, "  %s  %s\n", d.Key, d.Reason)
+	}
+	if n := report.StoreFailures(); n > 0 {
+		return fmt.Errorf("the store failed %d of the %d blobs that are not in bucket %s alike, so a later copy may put them",
+			n, len(report.Differ), name)
 	}
 	return fmt.Errorf("%d blobs on the volume are not in bucket %s alike: %w", len(report.Differ), name, errIssue)
 }

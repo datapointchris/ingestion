@@ -476,8 +476,9 @@ inputs and its version, and gets back the structured answer.
   path-style addressing. Each put names the bytes' SHA-256, so the store refuses other bytes. A
   write spools to the temporary directory first, because the hash names the object.
   `volume_fallback` reads a blob that the bucket lacks from the volume, until `blobs
-  copy-to-bucket` has put every one there. `deploy/blobs-copy.yaml` runs that copy with each
-  release.
+  copy-to-bucket` has put every one there. `deploy/blobs-copy.yaml` runs that copy every hour
+  as a CronJob, so a failed run leaves the release Ready and the next one copies what is left.
+  A read that the bucket cannot answer still reads the volume and each live home.
 - **`ingestion worker run` runs the same image as a Deployment.** It leases tasks by capability
   under a fencing token. It reads and writes bytes through the service's blob routes, so a heavy
   extractor never shares memory with the writer. This is the external task pattern that Camunda

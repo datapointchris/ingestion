@@ -797,8 +797,10 @@ type Bytes struct {
 // whose file still holds them. A home's file with the blob's size and the
 // modification time recorded for it is taken as the blob, as git takes a file
 // whose stat matches its index. Any other is hashed again first. It answers
-// store.ErrNoBlob where no row names sum, ErrBytesMissing where no copy of
-// the bytes is left, and any other error where the bucket could not answer.
+// store.ErrNoBlob where no row names sum, and ErrBytesMissing where no copy of
+// the bytes is left. Where the bucket could not answer, it still reads the
+// volume and each home, and answers the bucket's error only where neither
+// holds the bytes.
 func (l *Lander) Open(ctx context.Context, sum string) (Bytes, error) {
 	blob, err := l.store.Blob(ctx, sum)
 	if err != nil {
@@ -808,7 +810,8 @@ func (l *Lander) Open(ctx context.Context, sum string) (Bytes, error) {
 	if err == nil {
 		return Bytes{ReadSeekCloser: held, Blob: blob}, nil
 	}
-	if !errors.Is(err, errNotHeld) {
+	var unread *bucketUnread
+	if !errors.Is(err, errNotHeld) && !errors.As(err, &unread) {
 		return Bytes{Blob: blob}, err
 	}
 	homes, err := l.store.LiveHomes(ctx, sum)
@@ -824,6 +827,9 @@ func (l *Lander) Open(ctx context.Context, sum string) (Bytes, error) {
 			return Bytes{ReadSeekCloser: f, Blob: blob, Home: &h}, nil
 		}
 		_ = f.Close()
+	}
+	if unread != nil {
+		return Bytes{Blob: blob}, unread
 	}
 	return Bytes{Blob: blob}, fmt.Errorf("%s: %w", sum, ErrBytesMissing)
 }

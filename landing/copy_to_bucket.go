@@ -32,8 +32,7 @@ type CopyReport struct {
 	Held        int
 	Copied      int
 	CopiedBytes int64
-	// NotBlobs is each file on the volume that is not a blob, by its path
-	// below the volume's sha256 directory.
+	// NotBlobs is each file on the volume that is not a blob, by its path.
 	NotBlobs []string
 	// Differ is each blob on the volume that the bucket lacks or holds unlike
 	// it, by its key in the bucket.
@@ -41,13 +40,27 @@ type CopyReport struct {
 }
 
 // CopyDifference is one blob that the bucket lacks or holds unlike the volume.
+// StoreFailed marks one whose put or check the store failed, such as while it
+// restarted, which a later copy may mend. Only a person mends any other.
 type CopyDifference struct {
-	Key    string
-	Reason string
+	Key         string
+	Reason      string
+	StoreFailed bool
 }
 
 // Alike says whether the bucket holds every blob on the volume.
 func (r CopyReport) Alike() bool { return len(r.Differ) == 0 }
+
+// StoreFailures counts the differences whose put or check the store failed.
+func (r CopyReport) StoreFailures() int {
+	n := 0
+	for _, d := range r.Differ {
+		if d.StoreFailed {
+			n++
+		}
+	}
+	return n
+}
 
 // CopyToBucket puts each blob of the volume at dir into bucket, where the
 // bucket lacks it or holds it under no SHA-256 it checked, with workers puts
@@ -55,8 +68,9 @@ func (r CopyReport) Alike() bool { return len(r.Differ) == 0 }
 // that does not hash to its name. It then lists the bucket again, and
 // compares that listing with the volume by key and size. It reads the volume
 // and writes nothing there, so a copy can stop and run again, and a run after
-// a whole copy puts nothing. It calls progress after each blob. It answers an
-// error only where it could not list the volume or the bucket.
+// a whole copy puts nothing. A volume whose sha256 directory is gone holds no
+// blob. It calls progress after each blob. It answers an error only where it
+// could not list the volume or the bucket.
 func CopyToBucket(ctx context.Context, dir string, bucket Bucket, workers int, progress func(CopyProgress)) (CopyReport, error) {
 	var report CopyReport
 	files, err := walkVolume(dir)
@@ -67,16 +81,11 @@ func CopyToBucket(ctx context.Context, dir string, bucket Bucket, workers int, p
 	if err != nil {
 		return report, err
 	}
-	sizes := map[string]int64{}
-	for _, o := range before {
-		if o.SHA256 != "" {
-			sizes[o.SHA256] = o.Size
-		}
-	}
+	sizes := blobSizes(before)
 	var blobs []stored
 	for _, f := range files {
 		if f.sha256 == "" {
-			report.NotBlobs = append(report.NotBlobs, f.temp)
+			report.NotBlobs = append(report.NotBlobs, filepath.Join(volumeRoot(dir), f.temp))
 			continue
 		}
 		blobs = append(blobs, f)
@@ -85,19 +94,20 @@ func CopyToBucket(ctx context.Context, dir string, bucket Bucket, workers int, p
 	}
 
 	var mu sync.Mutex
-	failed := map[string]string{}
+	failed := map[string]CopyDifference{}
 	seen := CopyProgress{Blobs: len(blobs), VolumeBytes: report.VolumeBytes}
 	queue := make(chan stored)
 	var wg sync.WaitGroup
 	for range max(workers, 1) {
 		wg.Go(func() {
 			for f := range queue {
-				put, reason := copyOne(ctx, dir, bucket, f, sizes)
+				put, failure := copyOne(ctx, dir, bucket, f, sizes)
 				mu.Lock()
 				seen.Checked++
 				switch {
-				case reason != "":
-					failed[f.sha256] = reason
+				case failure.Reason != "":
+					failure.Key = BucketKey(f.sha256)
+					failed[f.sha256] = failure
 				case put:
 					seen.Copied++
 					seen.CopiedBytes += f.size
@@ -129,18 +139,14 @@ func CopyToBucket(ctx context.Context, dir string, bucket Bucket, workers int, p
 		return report, err
 	}
 	report.BucketObjects = len(after)
-	listed := map[string]int64{}
-	for _, o := range after {
-		if o.SHA256 != "" {
-			listed[o.SHA256] = o.Size
-		}
-	}
+	listed := blobSizes(after)
 	for _, f := range blobs {
-		key := "sha256/" + f.sha256
+		key := BucketKey(f.sha256)
 		size, ok := listed[f.sha256]
+		failure, putFailed := failed[f.sha256]
 		switch {
-		case failed[f.sha256] != "":
-			report.Differ = append(report.Differ, CopyDifference{Key: key, Reason: failed[f.sha256]})
+		case putFailed:
+			report.Differ = append(report.Differ, failure)
 		case !ok:
 			report.Differ = append(report.Differ, CopyDifference{Key: key, Reason: "the bucket lists no such object"})
 		case size != f.size:
@@ -153,29 +159,40 @@ func CopyToBucket(ctx context.Context, dir string, bucket Bucket, workers int, p
 	return report, nil
 }
 
+// blobSizes maps each blob among objects to its size.
+func blobSizes(objects []BucketObject) map[string]int64 {
+	sizes := map[string]int64{}
+	for _, o := range objects {
+		if sum := sumOfBucketKey(o.Key); sum != "" {
+			sizes[sum] = o.Size
+		}
+	}
+	return sizes
+}
+
 // copyOne puts f into bucket unless the bucket holds it at its size under the
 // SHA-256 it names. It says whether it put f, or why f is not in the bucket.
-func copyOne(ctx context.Context, dir string, bucket Bucket, f stored, sizes map[string]int64) (bool, string) {
+func copyOne(ctx context.Context, dir string, bucket Bucket, f stored, sizes map[string]int64) (bool, CopyDifference) {
 	if size, ok := sizes[f.sha256]; ok && size == f.size {
 		checked, err := bucket.Verified(ctx, f.sha256)
 		if err != nil && !errors.Is(err, ErrNotInBucket) {
-			return false, err.Error()
+			return false, CopyDifference{Reason: err.Error(), StoreFailed: true}
 		}
 		if checked == f.sha256 {
-			return false, ""
+			return false, CopyDifference{}
 		}
 	}
-	file, err := os.Open(filepath.Join(dir, "sha256", f.sha256[:2], f.sha256[2:]))
+	file, err := os.Open(volumePath(dir, f.sha256))
 	if err != nil {
-		return false, fmt.Sprintf("the volume's file could not be read: %v", err)
+		return false, CopyDifference{Reason: fmt.Sprintf("the volume's file could not be read: %v", err)}
 	}
 	defer func() { _ = file.Close() }()
 	err = bucket.Put(ctx, f.sha256, file, f.size)
 	if errors.Is(err, ErrDigestMismatch) {
-		return false, "the volume's file does not hash to its name, so the bucket refused it"
+		return false, CopyDifference{Reason: "the volume's file does not hash to its name, so the bucket refused it"}
 	}
 	if err != nil {
-		return false, err.Error()
+		return false, CopyDifference{Reason: err.Error(), StoreFailed: true}
 	}
-	return true, ""
+	return true, CopyDifference{}
 }

@@ -1,7 +1,7 @@
 // Package blobbucket keeps ingestion's blobs in an S3 bucket, through
-// aws-sdk-go-v2. Each blob is the object sha256/<sum>. Each put names the
-// bytes' SHA-256, so the store refuses other bytes and keeps that checksum
-// beside the object, where HeadObject reads it back.
+// aws-sdk-go-v2, under the key that landing.BucketKey names. Each put names
+// the bytes' SHA-256, so the store refuses other bytes and keeps that
+// checksum beside the object, where HeadObject reads it back.
 //
 // The client reads its endpoint, region, key and CA bundle from the AWS_*
 // environment, as every AWS SDK does. It keeps the SDK's default checksums and
@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -28,9 +27,6 @@ import (
 
 	"github.com/datapointchris/ingestion/landing"
 )
-
-// prefix starts every blob's key.
-const prefix = "sha256/"
 
 // Bucket is one S3 bucket that keeps blobs under their SHA-256.
 type Bucket struct {
@@ -64,6 +60,17 @@ func Open(ctx context.Context, name string, log *slog.Logger) (*Bucket, error) {
 // Name is the bucket's name.
 func (b *Bucket) Name() string { return b.name }
 
+// Answers asks the store whether it holds the bucket, through one HeadBucket
+// with no retry, and answers why not. A caller that asks again spends none of
+// the client's retry quota, which the puts after it draw on.
+func (b *Bucket) Answers(ctx context.Context) error {
+	once := func(o *s3.Options) { o.RetryMaxAttempts = 1 }
+	if _, err := b.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(b.name)}, once); err != nil {
+		return fmt.Errorf("reach bucket %s: %w", b.name, err)
+	}
+	return nil
+}
+
 // Put keeps size bytes of body as sum's object. It names sum as the bytes'
 // SHA-256, and answers landing.ErrDigestMismatch where the store read other
 // bytes.
@@ -73,7 +80,7 @@ func (b *Bucket) Put(ctx context.Context, sum string, body io.ReadSeeker, size i
 		return err
 	}
 	_, err = b.client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(b.name), Key: aws.String(prefix + sum), Body: body,
+		Bucket: aws.String(b.name), Key: aws.String(landing.BucketKey(sum)), Body: body,
 		ContentLength: aws.Int64(size), ChecksumSHA256: aws.String(checksum),
 	})
 	var api smithy.APIError
@@ -81,7 +88,7 @@ func (b *Bucket) Put(ctx context.Context, sum string, body io.ReadSeeker, size i
 		return fmt.Errorf("%w: bucket %s refused %s: %s", landing.ErrDigestMismatch, b.name, sum, api.ErrorMessage())
 	}
 	if err != nil {
-		return fmt.Errorf("put %s%s in bucket %s: %w", prefix, sum, b.name, err)
+		return fmt.Errorf("put %s in bucket %s: %w", landing.BucketKey(sum), b.name, err)
 	}
 	return nil
 }
@@ -89,37 +96,35 @@ func (b *Bucket) Put(ctx context.Context, sum string, body io.ReadSeeker, size i
 // Get reads sum's bytes from offset on, and answers how many the body holds.
 // It answers landing.ErrNotInBucket where the bucket holds no such object.
 func (b *Bucket) Get(ctx context.Context, sum string, offset int64) (io.ReadCloser, int64, error) {
-	in := &s3.GetObjectInput{Bucket: aws.String(b.name), Key: aws.String(prefix + sum)}
+	in := &s3.GetObjectInput{Bucket: aws.String(b.name), Key: aws.String(landing.BucketKey(sum))}
 	if offset > 0 {
 		in.Range = aws.String(fmt.Sprintf("bytes=%d-", offset))
 	}
 	out, err := b.client.GetObject(ctx, in)
 	if notFound(err) {
-		return nil, 0, fmt.Errorf("%s%s in bucket %s: %w", prefix, sum, b.name, landing.ErrNotInBucket)
+		return nil, 0, fmt.Errorf("%s in bucket %s: %w", landing.BucketKey(sum), b.name, landing.ErrNotInBucket)
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("get %s%s from bucket %s: %w", prefix, sum, b.name, err)
+		return nil, 0, fmt.Errorf("get %s from bucket %s: %w", landing.BucketKey(sum), b.name, err)
 	}
 	return out.Body, aws.ToInt64(out.ContentLength), nil
 }
 
-// Objects lists every object under sha256/. An object's SHA256 is its key's
-// hash, and empty where the key is not sha256/ and 64 lowercase hex.
+// Objects lists every object whose key starts with landing.BucketKeyPrefix.
 func (b *Bucket) Objects(ctx context.Context) ([]landing.BucketObject, error) {
 	var out []landing.BucketObject
-	pages := s3.NewListObjectsV2Paginator(b.client, &s3.ListObjectsV2Input{Bucket: aws.String(b.name), Prefix: aws.String(prefix)})
+	pages := s3.NewListObjectsV2Paginator(b.client, &s3.ListObjectsV2Input{
+		Bucket: aws.String(b.name), Prefix: aws.String(landing.BucketKeyPrefix),
+	})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("list bucket %s: %w", b.name, err)
 		}
 		for _, o := range page.Contents {
-			key := aws.ToString(o.Key)
-			object := landing.BucketObject{Key: key, Size: aws.ToInt64(o.Size), Modified: aws.ToTime(o.LastModified)}
-			if sum := strings.TrimPrefix(key, prefix); landing.CheckSHA256(sum) == nil {
-				object.SHA256 = sum
-			}
-			out = append(out, object)
+			out = append(out, landing.BucketObject{
+				Key: aws.ToString(o.Key), Size: aws.ToInt64(o.Size), Modified: aws.ToTime(o.LastModified),
+			})
 		}
 	}
 	return out, nil
@@ -130,13 +135,13 @@ func (b *Bucket) Objects(ctx context.Context) ([]landing.BucketObject, error) {
 // landing.ErrNotInBucket where the bucket holds no such object.
 func (b *Bucket) Verified(ctx context.Context, sum string) (string, error) {
 	out, err := b.client.HeadObject(ctx, &s3.HeadObjectInput{
-		Bucket: aws.String(b.name), Key: aws.String(prefix + sum), ChecksumMode: types.ChecksumModeEnabled,
+		Bucket: aws.String(b.name), Key: aws.String(landing.BucketKey(sum)), ChecksumMode: types.ChecksumModeEnabled,
 	})
 	if notFound(err) {
-		return "", fmt.Errorf("%s%s in bucket %s: %w", prefix, sum, b.name, landing.ErrNotInBucket)
+		return "", fmt.Errorf("%s in bucket %s: %w", landing.BucketKey(sum), b.name, landing.ErrNotInBucket)
 	}
 	if err != nil {
-		return "", fmt.Errorf("head %s%s in bucket %s: %w", prefix, sum, b.name, err)
+		return "", fmt.Errorf("head %s in bucket %s: %w", landing.BucketKey(sum), b.name, err)
 	}
 	raw, err := base64.StdEncoding.DecodeString(aws.ToString(out.ChecksumSHA256))
 	if err != nil || len(raw) == 0 {

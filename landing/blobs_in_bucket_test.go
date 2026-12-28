@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -60,7 +61,7 @@ func (b *heldBucket) Objects(context.Context) ([]landing.BucketObject, error) {
 	defer b.mu.Unlock()
 	var out []landing.BucketObject
 	for sum, raw := range b.objects {
-		out = append(out, landing.BucketObject{Key: "sha256/" + sum, SHA256: sum, Size: int64(len(raw)), Modified: time.Now()})
+		out = append(out, landing.BucketObject{Key: landing.BucketKey(sum), Size: int64(len(raw)), Modified: time.Now()})
 	}
 	return out, nil
 }
@@ -150,7 +151,7 @@ func TestTheCopyMovesEveryBlobOffTheVolumeAndTheBucketServesThemWithNoVolume(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	damagedKey := "sha256/" + sha256Hex("bytes the file no longer holds")
+	damagedKey := landing.BucketKey(sha256Hex("bytes the file no longer holds"))
 	if report.VolumeBlobs != 4 || report.Copied != 3 || len(report.Differ) != 1 || report.Differ[0].Key != damagedKey {
 		t.Fatalf("the first copy read %+v, want 4 blobs, 3 copied, and the damaged file named", report)
 	}
@@ -196,6 +197,82 @@ func TestTheCopyMovesEveryBlobOffTheVolumeAndTheBucketServesThemWithNoVolume(t *
 	u, err := l.Unpaired(ctx)
 	if err != nil || len(u.Missing) != 0 || slices.ContainsFunc(u.Unrowed, func(f landing.StoredFile) bool { return bodies[f.SHA256] != nil }) {
 		t.Errorf("the unpaired report over the bucket read %+v, %v; want each blob under its row", u, err)
+	}
+}
+
+var errStoreDown = errors.New("dial tcp: connection refused")
+
+// downBucket is a bucket whose store does not answer a read.
+type downBucket struct{ *heldBucket }
+
+func (downBucket) Get(context.Context, string, int64) (io.ReadCloser, int64, error) {
+	return nil, 0, errStoreDown
+}
+
+// While the object store's host restarts, a person still reads a book from
+// its home on the NAS and a blob that only the volume holds. A blob that only
+// the bucket holds answers the store's refusal, never missing bytes.
+func TestWhileTheBucketCannotAnswerABookInItsHomeAndABlobOnTheVolumeStillRead(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	books := t.TempDir()
+	pdf := []byte("%PDF-1.7 a book on the NAS")
+	if err := os.WriteFile(filepath.Join(books, "A Book.pdf"), pdf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	homes := map[string]string{"books": books}
+	volume := filepath.Join(dir, "blobs")
+	onVolume, err := landing.OpenBlobs(volume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := landing.New(landing.Config{Store: st, Blobs: onVolume, Homes: homes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := l.Land(ctx, landing.Arrival{
+		Connector: "books-folder", Zone: store.Outside, MediaType: "application/pdf",
+		Home: &landing.Home{Root: "books", Path: "A Book.pdf"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := []byte("a page kept on the volume before the bucket")
+	landed, err := l.Land(ctx, landing.Arrival{
+		Connector: "freshrss", Zone: store.Outside, MediaType: "text/html",
+		URL: "https://example.com/before", Body: bytes.NewReader(page),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := &heldBucket{objects: map[string][]byte{}}
+	l, err = landing.New(landing.Config{Store: st, Blobs: landing.OpenBucketBlobs(bucket, volume), Homes: homes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inBucket := []byte("a page kept in the bucket alone")
+	if _, _, err := l.Keep(ctx, bytes.NewReader(inBucket), sha256Hex(string(inBucket)), "text/html", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	l, err = landing.New(landing.Config{Store: st, Blobs: landing.OpenBucketBlobs(downBucket{bucket}, volume), Homes: homes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readBlob(t, l, book.SHA256); !bytes.Equal(got, pdf) {
+		t.Errorf("the book read %q from its home while the store was down, want %q", got, pdf)
+	}
+	if got := readBlob(t, l, landed.SHA256); !bytes.Equal(got, page) {
+		t.Errorf("the page read %q from the volume while the store was down, want %q", got, page)
+	}
+	_, err = l.Open(ctx, sha256Hex(string(inBucket)))
+	if !errors.Is(err, errStoreDown) || errors.Is(err, landing.ErrBytesMissing) {
+		t.Errorf("a blob in the bucket alone answered %v while the store was down, want the store's refusal", err)
 	}
 }
 
