@@ -17,7 +17,11 @@ Compares each OpenAPI document with its copy at the base, and fails on any
 change that `oasdiff breaking --fail-on ERR` reports. A removed operation id and
 a removed request property count as errors, because a generated client names
 each call after its operation id, and an API refusing unknown fields refuses a
-reader that still sends one.
+reader that still sends one. An optional property added to an answer counts as
+information, even where the answer's schema sets additionalProperties to false.
+A generated client decodes an answer and drops a key its type lacks. Ranked as
+an error, every added answer field would fail a repo whose server closes its
+answer schemas so that its own tests catch an undeclared key.
 
 In GitHub Actions the event names the base. A pull request's run checks out its
 merge commit, whose first parent is the base branch as GitHub merged it. A
@@ -26,6 +30,12 @@ neither, as a hand-started run does, the newest tag matching the spec's
 --release-tags stands in, and a spec with no --release-tags is not compared.
 Outside Actions the base is pre-commit's --from-ref where the run names one,
 and HEAD otherwise, so a commit is compared with the commit before it.
+
+A merge committed outside Actions with no --from-ref is compared with
+MERGE_HEAD too. It fails only where the document breaks a reader of each
+parent. Each side's own commits were compared with their parents when they were
+made. So a change that the merged branch already carries is not a break here,
+such as a route that its base deprecated and then removed.
 
 --compare-pushes-with-release compares a push with the newest release too. It
 suits a repo whose push releases the document to its readers. Compared only
@@ -144,9 +154,10 @@ newest_release() {
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 levels=$scratch/severity-levels
-printf '%s\n' 'api-operation-id-removed ERR' 'request-property-removed ERR' >"$levels"
+printf '%s\n' 'api-operation-id-removed ERR' 'request-property-removed ERR' 'response-optional-property-added INFO' >"$levels"
 
 base=
+merged_in=
 in_actions=
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
   in_actions=yes
@@ -158,7 +169,29 @@ else
     echo "$base names no commit, so no breaking change is checked"
     exit 0
   fi
+  if [ -z "${PRE_COMMIT_FROM_REF:-}" ]; then
+    merged_in=$(git rev-parse --quiet --verify 'MERGE_HEAD^{commit}' || true)
+  fi
 fi
+
+# Whether a merge's document reads as no break against the branch it brings in.
+# A copy that matches, or that holds no document, leaves the break to HEAD's line.
+passes_against_merged_in() {
+  local spec=$1 copy=$2
+  [ -n "$merged_in" ] || return 1
+  git cat-file -e "$merged_in:$spec" 2>/dev/null || return 1
+  if git diff --quiet "$merged_in" -- "$spec"; then
+    echo "$spec matches its copy at MERGE_HEAD, so each break above came from the merged branch"
+    return 0
+  fi
+  git show "$merged_in:$spec" >"$copy"
+  echo "comparing $spec with its copy at MERGE_HEAD, the branch this merge brings in"
+  if oasdiff breaking --fail-on ERR --severity-levels "$levels" "$copy" "$spec"; then
+    echo "$spec breaks no reader of MERGE_HEAD's copy, so each break above came from the merged branch"
+    return 0
+  fi
+  return 1
+}
 
 status=0
 for i in "${!specs[@]}"; do
@@ -196,6 +229,8 @@ for i in "${!specs[@]}"; do
   copy=$scratch/$i-${spec##*/}
   git show "$against:$spec" >"$copy"
   echo "comparing $spec with its copy at $against"
-  oasdiff breaking --fail-on ERR --severity-levels "$levels" "$copy" "$spec" || status=1
+  if ! oasdiff breaking --fail-on ERR --severity-levels "$levels" "$copy" "$spec"; then
+    passes_against_merged_in "$spec" "$scratch/$i-merged-in-${spec##*/}" || status=1
+  fi
 done
 exit "$status"
