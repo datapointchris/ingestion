@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# forge-managed
+#
+# forge writes this whole into each repo whose registry entry declares
+# openapi_specs, as tools/openapi-breaking, and its next apply replaces an edit
+# made to a repo's copy. The openapi-breaking pre-commit hook runs it.
+#
+# Fails when an OpenAPI document breaks a reader of its copy at the base.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: openapi-breaking --spec <path> [--release-tags <glob>]
+                        [--compare-pushes-with-release] [--spec <path> ...]
+
+Compares each OpenAPI document with its copy at the base, and fails on any
+change that `oasdiff breaking --fail-on ERR` reports. A removed operation id and
+a removed request property count as errors, because a generated client names
+each call after its operation id, and an API refusing unknown fields refuses a
+reader that still sends one.
+
+In GitHub Actions the event names the base. A pull request's run checks out its
+merge commit, whose first parent is the base branch as GitHub merged it. A
+push's base is the commit the push moved the branch from. Where the event names
+neither, as a hand-started run does, the newest tag matching the spec's
+--release-tags stands in, and a spec with no --release-tags is not compared.
+Outside Actions the base is pre-commit's --from-ref where the run names one,
+and HEAD otherwise, so a commit is compared with the commit before it.
+
+--compare-pushes-with-release compares a push with the newest release too. It
+suits a repo whose push releases the document to its readers. Compared only
+with the push before it, a push would pass a break that the run before refused.
+
+Reaching origin is required wherever the base is not in the checkout. A failed
+fetch or tag listing fails the run. A base that holds no copy of the document
+has nothing to compare, and neither does a document that matches its copy. A
+declared document missing from the checkout fails the run.
+
+oasdiff reads the repo's own .oasdiff.yaml from the working directory, so a
+repo names the breaks a release makes on purpose there, under err-ignore.
+--fail-on and --severity-levels are passed here, and a flag outranks that file.
+EOF
+}
+
+no_commit=0000000000000000000000000000000000000000
+
+specs=()
+release_tags=()
+pushes_with_release=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --spec)
+      [ $# -ge 2 ] || {
+        usage >&2
+        exit 2
+      }
+      specs+=("$2")
+      release_tags+=("")
+      pushes_with_release+=("")
+      shift 2
+      ;;
+    --release-tags)
+      if [ $# -lt 2 ] || [ ${#specs[@]} -eq 0 ]; then
+        usage >&2
+        exit 2
+      fi
+      release_tags[${#release_tags[@]} - 1]=$2
+      shift 2
+      ;;
+    --compare-pushes-with-release)
+      [ ${#specs[@]} -gt 0 ] || {
+        usage >&2
+        exit 2
+      }
+      pushes_with_release[${#pushes_with_release[@]} - 1]=yes
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+[ ${#specs[@]} -gt 0 ] || {
+  usage >&2
+  exit 2
+}
+for i in "${!specs[@]}"; do
+  if [ -n "${pushes_with_release[$i]}" ] && [ -z "${release_tags[$i]}" ]; then
+    echo "${specs[$i]} compares pushes with a release, and names no --release-tags to find one" >&2
+    exit 2
+  fi
+done
+
+# The commit the event names as the base, or nothing where it names none.
+event_base() {
+  case ${GITHUB_EVENT_NAME:-} in
+    pull_request)
+      git cat-file -p HEAD | awk '$1 == "parent" { print $2; exit }'
+      ;;
+    push)
+      command -v jq >/dev/null || {
+        echo "jq is not on PATH, and the push's base is read from the event with it" >&2
+        return 1
+      }
+      jq -r '.before // empty' "$GITHUB_EVENT_PATH"
+      ;;
+  esac
+}
+
+# Fetches a commit the checkout lacks. A shallow checkout holds only its head.
+have_commit() {
+  git cat-file -e "$1^{commit}" 2>/dev/null && return 0
+  git fetch --quiet --no-tags --depth=1 origin "$1" || {
+    echo "fetching $1 from origin failed, so its documents cannot be compared" >&2
+    return 1
+  }
+}
+
+# The newest tag matching a glob, fetched, or nothing where none matches. It
+# runs inside a command substitution, where errexit is off, so each step's
+# failure is tested here.
+newest_release() {
+  local refs tag
+  refs=$(git ls-remote --tags --refs origin "refs/tags/$1") || {
+    echo "listing the tags on origin failed, so no tag matching $1 can be compared" >&2
+    return 1
+  }
+  tag=$(printf '%s\n' "$refs" | cut -f2 | sed 's|^refs/tags/||' | sort -V | tail -1)
+  [ -n "$tag" ] || return 0
+  if ! git cat-file -e "refs/tags/$tag^{commit}" 2>/dev/null; then
+    git fetch --quiet --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag" || {
+      echo "fetching the tag $tag from origin failed, so its documents cannot be compared" >&2
+      return 1
+    }
+  fi
+  echo "$tag"
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+levels=$scratch/severity-levels
+printf '%s\n' 'api-operation-id-removed ERR' 'request-property-removed ERR' >"$levels"
+
+base=
+in_actions=
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  in_actions=yes
+  base=$(event_base)
+  [ "$base" != "$no_commit" ] || base=
+else
+  base=${PRE_COMMIT_FROM_REF:-HEAD}
+  if ! git rev-parse --quiet --verify "$base^{commit}" >/dev/null; then
+    echo "$base names no commit, so no breaking change is checked"
+    exit 0
+  fi
+fi
+
+status=0
+for i in "${!specs[@]}"; do
+  spec=${specs[$i]}
+  against=$base
+  if [ -n "$in_actions" ] && [ "${GITHUB_EVENT_NAME:-}" = push ] && [ -n "${pushes_with_release[$i]}" ]; then
+    against=
+  fi
+  if [ -z "$against" ]; then
+    if [ -z "${release_tags[$i]}" ]; then
+      echo "this run names no base commit, and $spec declares no release tags, so no breaking change is checked"
+      continue
+    fi
+    against=$(newest_release "${release_tags[$i]}")
+    if [ -z "$against" ]; then
+      echo "no tag matches ${release_tags[$i]}, so no breaking change to $spec is checked"
+      continue
+    fi
+  else
+    have_commit "$against"
+  fi
+  if ! git cat-file -e "$against:$spec" 2>/dev/null; then
+    echo "$against holds no $spec, so no breaking change is checked"
+    continue
+  fi
+  if [ ! -f "$spec" ]; then
+    echo "$spec is missing, so each reader of its copy at $against breaks" >&2
+    status=1
+    continue
+  fi
+  if git diff --quiet "$against" -- "$spec"; then
+    echo "$spec matches its copy at $against"
+    continue
+  fi
+  copy=$scratch/$i-${spec##*/}
+  git show "$against:$spec" >"$copy"
+  echo "comparing $spec with its copy at $against"
+  oasdiff breaking --fail-on ERR --severity-levels "$levels" "$copy" "$spec" || status=1
+done
+exit "$status"

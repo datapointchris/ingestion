@@ -1,4 +1,4 @@
-# forge-toolchain: 81
+# forge-toolchain: 84
 name: CI
 
 # A pull request's run tests the pull request merged into its base. Its
@@ -23,7 +23,7 @@ jobs:
   # The shared workflow runs forge's CI blocks for the stacks and components
   # named here, at the release the toolchain declaration pins.
   validate:
-    uses: datapointchris/reusable-workflows/.github/workflows/validate-stacks.yml@v1.15.0
+    uses: datapointchris/reusable-workflows/.github/workflows/validate-stacks.yml@v1.18.0
     permissions:
       actions: write
       contents: read
@@ -31,13 +31,206 @@ jobs:
     with:
       stacks: '["go","docker"]'
       components: '{"docker":[{"dir":"."}],"go":[{"dir":"."},{"dir":"client"}]}'
-      hooks: '["check-yaml","check-toml","check-json","end-of-file-fixer","trailing-whitespace","check-executables-have-shebangs","check-shebang-scripts-are-executable","check-added-large-files","check-merge-conflict","mixed-line-ending","check-case-conflict","detect-private-key","gitleaks","check-json5","markdownlint","shellcheck","shfmt","bats","codespell","gofumpt","golangci-lint","gofumpt-client","golangci-lint-client","go-vet-repo-mod","go-build-repo-mod","go-mod-tidy-repo","hadolint","docker-compose-config","jactionlint","sqlfluff-lint","kubernetes-manifests"]'
+      hooks: '["check-yaml","check-toml","check-json","end-of-file-fixer","trailing-whitespace","check-executables-have-shebangs","check-shebang-scripts-are-executable","check-added-large-files","check-merge-conflict","mixed-line-ending","check-case-conflict","detect-private-key","gitleaks","check-json5","markdownlint","shellcheck","shfmt","bats","codespell","gofumpt","golangci-lint","gofumpt-client","golangci-lint-client","go-vet-repo-mod","go-build-repo-mod","go-mod-tidy-repo","api-spec-check","hadolint","docker-compose-config","jactionlint","sqlfluff-lint","kubernetes-manifests","openapi-breaking"]'
       runs-on: '["ubuntu-26.04"]'
+
+  already-passed:
+    name: "Whether this commit's tree already passed this workflow"
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      # The find step lists this workflow's earlier runs and their jobs.
+      actions: read
+      contents: read
+    outputs:
+      passed: ${{ steps.find.outputs.passed }}
+    steps:
+
+      # A release calls this workflow on each push to main. A merged pull
+      # request's tree is usually the one that pull request's own run passed.
+      # Where a run of this workflow passed this tree, every other job skips.
+      # This job still passes, so a job that needs this workflow goes on.
+      #
+      # Neither step can fail the job. A failed step leaves passed as false, and
+      # every job runs. So an unknown costs a repeat run, never an unvalidated
+      # release. Each step's deadline ends inside the job's, because a job that
+      # runs out of time fails whatever its steps allow.
+      #
+      # jq installs from its release, checked against its declared sha256. Each
+      # runner then runs the release the declaration pins, whatever jq its image
+      # carries. The download reads the runner's release mirror first where
+      # DOWNLOAD_MIRROR names one, and github.com where it names none or the
+      # mirror fails.
+      - name: Install jq
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          jq_version="1.8.2"
+          jq_sha256="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+          jq_sha256_arm64="8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309"
+
+          download_release_asset() {
+            if [ -n "${DOWNLOAD_MIRROR:-}" ] &&
+              curl -fsSL --connect-timeout 10 --max-time 15 --retry 2 -o "$1" "$DOWNLOAD_MIRROR/${2#https://}"; then
+              return
+            fi
+            curl -fsSL --connect-timeout 10 --max-time 15 --retry 2 -o "$1" "$2"
+          }
+
+          case "$RUNNER_ARCH" in
+            X64) arch=amd64 ;;
+            ARM64) arch=arm64 jq_sha256=$jq_sha256_arm64 ;;
+            *) echo "::error::no jq release is pinned for runner architecture ${RUNNER_ARCH}"; exit 1 ;;
+          esac
+
+          mkdir -p "$RUNNER_TEMP/jq"
+          download_release_asset "$RUNNER_TEMP/jq/jq" \
+            "https://github.com/jqlang/jq/releases/download/jq-${jq_version}/jq-linux-${arch}"
+          echo "${jq_sha256}  $RUNNER_TEMP/jq/jq" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/jq/jq"
+          echo "$RUNNER_TEMP/jq" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/jq/jq" --version
+
+      # The candidates are the commit's second parent, which a merge brought
+      # in, and the head of each pull request the API names for the commit,
+      # which covers a squash. A run of this workflow on a candidate counts
+      # only where the commit it tested holds this commit's tree. A pull
+      # request's run tests the pull request merged into its base, and its
+      # title records that merge. A run whose title records none counts for
+      # nothing. A run counts only where every job but this one concluded
+      # success. A job named with CANCEL_JOBS is left out of that count, because
+      # it runs only once another job fails. So is the caller's job named
+      # MAIN_CACHES_JOB, because it runs only on the caller's own push run on
+      # main. A draft's run skips every job and still concludes success, so that
+      # run counts for nothing.
+      #
+      # Each job is matched by its innermost name. A job of a called workflow
+      # is listed under its caller's job, as `validate / <name>`, and one more
+      # call deep as `validate / validate / <name>`.
+      #
+      # Where CACHE_KEY_FILES matches a file this push changed, every job runs,
+      # so that its run saves the cache that key names on this branch.
+      #
+      # Reading the pull requests needs pull-requests: read, which a caller may
+      # not grant. Where that read is refused, the second parent is the only
+      # candidate. Any other read that fails is named, and every job runs.
+      - name: Find a passed run of this workflow on the same tree
+        id: find
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWN_JOB: "Whether this commit's tree already passed this workflow"
+          WORKFLOW_FILE: "validate.yml"
+          CANCEL_JOBS: "Cancel the run when "
+          MAIN_CACHES_JOB: "main-caches"
+          CACHE_KEY_FILES: '(^|/)(\.pre-commit-config\.yaml|go\.sum|package-lock\.json|Package\.resolved|uv\.lock|pyproject\.toml|[^/]*(requirements|constraints)[^/]*\.(txt|in)|[^/]*\.py\.lock)$'
+        run: |
+          passed=false
+          unread=()
+          trap 'echo "passed=$passed" >>"$GITHUB_OUTPUT"' EXIT
+
+          # api prints one API reply. It fails where the reply went unread or
+          # came back empty. Each caller tests that status and jq's apart, so
+          # no failed read reaches a verdict.
+          api() {
+            local body
+            body=$(curl -fsS --connect-timeout 10 --max-time 20 --retry 2 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/$1") || return 1
+            [ -n "$body" ] || return 1
+            printf '%s\n' "$body"
+          }
+          sha='^[0-9a-f]{40}$'
+          recorded=' \(tests ([0-9a-f]{40})\)$'
+
+          if ! body=$(api "git/commits/$GITHUB_SHA") ||
+            ! pushed=$(jq -r '[.tree.sha, (.parents[0].sha // ""), (.parents[1].sha // "")] | @tsv' <<<"$body"); then
+            echo "::notice::The commit $GITHUB_SHA went unread, so every job runs."
+            exit 0
+          fi
+          IFS=$'\t' read -r tree parent candidates <<<"$pushed"
+          if ! [[ $tree =~ $sha ]]; then
+            echo "::notice::The commit $GITHUB_SHA named no tree, so every job runs."
+            exit 0
+          fi
+          if body=$(api "commits/$GITHUB_SHA/pulls") && heads=$(jq -r '.[].head.sha' <<<"$body"); then
+            candidates+=$'\n'$heads
+          else
+            unread+=("the pull requests naming $GITHUB_SHA")
+          fi
+
+          while read -r candidate; do
+            [[ $candidate =~ $sha ]] || continue
+            if ! body=$(api "actions/workflows/$WORKFLOW_FILE/runs?head_sha=$candidate&status=success&per_page=100") ||
+              ! runs=$(jq -r '.workflow_runs[] | [.id, .display_title] | @tsv' <<<"$body"); then
+              unread+=("the runs of $WORKFLOW_FILE on $candidate")
+              continue
+            fi
+            while IFS=$'\t' read -r run title; do
+              [ -n "$run" ] || continue
+              if ! [[ $title =~ $recorded ]]; then
+                echo "Run $run on $candidate records no commit it tested."
+                continue
+              fi
+              tested=${BASH_REMATCH[1]}
+              if ! body=$(api "git/commits/$tested") || ! tested_tree=$(jq -r '.tree.sha' <<<"$body"); then
+                unread+=("the commit $tested that run $run tested")
+                continue
+              fi
+              if [ "$tested_tree" != "$tree" ]; then
+                echo "Run $run tested $tested, which holds another tree."
+                continue
+              fi
+              # A job listed inside the call that skipped is a shared job the
+              # caller's stacks or hooks switched off. A skipped job of the
+              # caller's own never ran on this tree, so it counts against the
+              # run, and so does a run where no job passed, as a draft's.
+              if ! body=$(api "actions/runs/$run/jobs?per_page=100") ||
+                ! verdict=$(jq -r --arg own "$OWN_JOB" --arg cancel "$CANCEL_JOBS" --arg caches "$MAIN_CACHES_JOB" '[.jobs[] | (.name | split(" / ")) as $path | ($path | last) as $job | select($job != $own and ($job | startswith($cancel) | not) and $path != [$caches]) | {conclusion, called: ($path | length > 1)}] | any(.conclusion == "success") and all(.conclusion == "success" or (.called and .conclusion == "skipped"))' <<<"$body"); then
+                unread+=("the jobs of run $run")
+                continue
+              fi
+              if [ "$verdict" != true ]; then
+                echo "Run $run tested this tree, and a job in it did not pass."
+                continue
+              fi
+              url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+              if [ -n "$CACHE_KEY_FILES" ]; then
+                if ! [[ $parent =~ $sha ]] || ! body=$(api "compare/$parent...$GITHUB_SHA") ||
+                  ! changed=$(jq -r --arg keys "$CACHE_KEY_FILES" 'if (.files | length) >= 300 then error("the change lists 300 files or more") else [.files[] | .filename, (.previous_filename // empty) | select(test($keys))] | first // "" end' <<<"$body"); then
+                  echo "::notice::$url passed this tree, and the files this push changed went unread, so every job runs."
+                  exit 0
+                fi
+                if [ -n "$changed" ]; then
+                  echo "$url passed this tree, and this push changed $changed, which a cache key hashes. So every job runs, and saves that cache on this branch."
+                  exit 0
+                fi
+              fi
+              passed=true
+              echo "$url passed this tree on $tested, so every other job skips."
+              echo "Every job skipped: $url passed this tree on ${tested:0:12}." >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            done <<<"$runs"
+          done < <(sort -u <<<"$candidates")
+
+          for each in "${unread[@]}"; do
+            echo "::notice::$each went unread."
+          done
+          if [ ${#unread[@]} -gt 0 ]; then
+            echo "No passed run of $WORKFLOW_FILE on this tree was found, and ${#unread[@]} reads failed, so every job runs."
+          else
+            echo "No run of $WORKFLOW_FILE passed this tree, so every job runs."
+          fi
 
   after-go:
     name: "the tests that run yr"
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.validate.outputs.passed != 'true' && needs.validate.result == 'success' }}
-    needs: validate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.already-passed.outputs.passed != 'true' }}
+    needs: already-passed
     runs-on: ubuntu-26.04
     env:
       GOFLAGS: -trimpath
@@ -82,422 +275,24 @@ jobs:
       - name: Run the test that records a take
         run: go test -run Recorded ./cmd/
 
-  after-hooks:
-    name: "openapi.json breaks no reader, and every generated copy is current"
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.validate.outputs.passed != 'true' && needs.validate.result == 'success' }}
-    needs: validate
+  cancel-run-after-after-go:
+    name: "Cancel the run when after-go fails"
+    if: ${{ failure() && needs.after-go.result == 'failure' }}
+    needs: after-go
     runs-on: ubuntu-26.04
-    env:
-      GOFLAGS: -trimpath
+    timeout-minutes: 2
+    permissions:
+      # The cancel request below is the one call any job makes with it.
+      actions: write
     steps:
-
-      - name: Check out the commit
-        uses: actions/checkout@v7
-
-      # generated:after-hooks
-      # The go on PATH, which this job's tests or its Go hooks call. Each
-      # job that needs Go installs it here.
-      - name: Install the Go ./go.mod names
-        uses: actions/setup-go@v7
-        with:
-          # Action inputs resolve from the workspace root, not the job's
-          # working-directory, so this needs the component path.
-          go-version-file: "./go.mod"
-          cache: true
-          cache-dependency-path: |
-            ./go.sum
-            client/go.sum
-
-      # The go on PATH, which this job's tests or its Go hooks call. Each
-      # job that needs Go installs it here.
-      - name: Install the Go client/go.mod names
-        uses: actions/setup-go@v7
-        with:
-          # Action inputs resolve from the workspace root, not the job's
-          # working-directory, so this needs the component path.
-          go-version-file: "client/go.mod"
-          cache: false
-          cache-dependency-path: "client/go.sum"
-
-      # The docker block's compose hooks call `docker compose`. The image a
-      # self-hosted runner starts from ships the Docker CLI without the compose
-      # plugin, and a hosted image ships whichever release it was built with. So
-      # the job installs the pinned release as a plugin under a DOCKER_CONFIG of
-      # its own, which the CLI searches before its system directories. Every
-      # runner then parses with the same release, and parsing needs no daemon.
-      #
-      # A repo with no compose file has nothing for those hooks to read, so the
-      # step downloads nothing there. The pattern is the hook's files pattern.
-      # The file list arrives by process substitution rather than a pipe. Under
-      # pipefail, git ls-files can die of SIGPIPE once grep -q matches, and
-      # `if !` would read that as no compose file.
-      #
-      # The download reads the runner's release mirror first where
-      # DOWNLOAD_MIRROR names one, and github.com where it names none or the
-      # mirror fails.
-      - name: Install Docker Compose
-        run: |
-          docker_compose_version="5.7.1"
-          docker_compose_sha256="af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf"
-          docker_compose_sha256_arm64="f2f49f903240895fa764c0dca3a14548b754ad9426f6b609ccaf55ec5a3aa2a5"
-
-          if ! grep -qE '(^|/)(docker-)?compose([.-][^/]*)?\.ya?ml$' < <(git ls-files); then
-            echo "No compose file is tracked, so the compose hooks have nothing to parse."
-            exit 0
-          fi
-
-          download_release_asset() {
-            if [ -n "${DOWNLOAD_MIRROR:-}" ] &&
-              curl -fsSL --retry 3 -o "$1" "$DOWNLOAD_MIRROR/${2#https://}"; then
-              return
-            fi
-            curl -fsSL --retry 3 -o "$1" "$2"
-          }
-
-          case "$RUNNER_ARCH" in
-            X64) arch=x86_64 ;;
-            ARM64) arch=aarch64 docker_compose_sha256=$docker_compose_sha256_arm64 ;;
-            *) echo "::error::no Docker Compose release is pinned for runner architecture ${RUNNER_ARCH}"; exit 1 ;;
-          esac
-
-          config="$RUNNER_TEMP/docker-config"
-          mkdir -p "$config/cli-plugins"
-          download_release_asset "$config/cli-plugins/docker-compose" \
-            "https://github.com/docker/compose/releases/download/v${docker_compose_version}/docker-compose-linux-${arch}"
-          echo "${docker_compose_sha256}  $config/cli-plugins/docker-compose" | sha256sum -c -
-          chmod +x "$config/cli-plugins/docker-compose"
-          echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
-          DOCKER_CONFIG="$config" docker compose version
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          version: "0.12.24"
-
-      # pre-commit takes a `language: node` hook's Node from PATH where node and
-      # npm are there, and otherwise downloads the newest release. That release
-      # can need libraries a runner image lacks, as Node 25 needs libatomic. So
-      # the job puts the declared Node on PATH, on every runner alike.
-      - name: Install Node for the hooks
-        uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-
-      # A self-hosted job's pre-commit cache is its node's, or the cache
-      # registry's archive that the restore above fetched. So this archive is
-      # a hosted runner's alone.
-      - name: Restore the pre-commit cache
-        uses: actions/cache@v6
-        if: runner.environment == 'github-hosted'
-        with:
-          path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
-
-      # The bats hook is `language: system`, so bats has to be on PATH. The step
-      # does nothing where tests/ holds no suites.
-      #
-      # All three are cloned at a tag rather than from main: a test harness
-      # that moves on its own turns an unrelated upstream change into a failing
-      # build, and nothing records which version a green run used.
-      #
-      # bats-core runs from its clone in RUNNER_TEMP, by PATH. Installed into
-      # /usr/local, it would be one copy every runner on a self-hosted box
-      # rewrites while the others execute it.
-      #
-      # The helper libraries go under ~/.local/lib because that is where the
-      # suites `load` them from — the same path they use on a workstation, so a
-      # test cannot pass locally and fail here over a lookup path. The suites
-      # name that path literally, and `load` resolves nothing, so BATS_LIB_PATH
-      # cannot move the libraries anywhere cheaper.
-      #
-      # On a self-hosted runner, $HOME can outlive the job and be shared by
-      # several repos' runners, so concurrent jobs meet at ~/.local/lib. Each
-      # release is cloned once, into a directory named for its version, and
-      # nothing that has been loaded from is ever removed. The clone is staged
-      # beside its target and renamed into place, so a reader never sees a
-      # partial one, and a job that loses the race keeps the winner's copy. The
-      # path the suites load is a symlink to the pinned release, replaced by
-      # rename. A new pin names a new directory, so a runner never serves the
-      # tag it cloned first while CI reports the pin. A real directory at the
-      # symlink's path cannot be renamed over, so it is removed first.
-      #
-      # The hook runs tests/*.bats, flat. Recursing would sweep an integration
-      # tier in beside the unit one, and only the repo knows which of its tiers
-      # is runner-safe. A nested layout is named in a notice rather than passed
-      # over in silence.
-      #
-      # jq is installed ahead of the runner's own, because the scripts under
-      # test evaluate jq programs and jq's grammar moves between releases. 1.8
-      # accepts an object value piped into `//` without parentheses, and 1.7
-      # rejects the whole program. The version is pinned to the jq developers
-      # run locally, so a program parses here exactly when it parses there.
-      #
-      # yq and rg are installed for the same scripts, which read YAML and
-      # search with them. A self-hosted runner image ships neither, so every
-      # test reaching one exits 127. Each is pinned to the release developers
-      # run, as jq is.
-      #
-      # A version names a release, not its bytes. A release asset can be
-      # replaced and a tag moved after the pin was chosen, so each download is
-      # checked against the sha256 the declaration records, and each clone's
-      # HEAD against the commit its tag pointed at. A mismatch fails the job
-      # before anything it fetched runs. A helper library already on a
-      # self-hosted runner's disk is checked too, because it may predate the
-      # check.
-      #
-      # Each release download reads the runner's release mirror first where
-      # DOWNLOAD_MIRROR names one, and github.com where it names none or the
-      # mirror fails. The mirror serves release assets alone, so the clones go
-      # to github.com.
-      - name: Set up bats
-        run: |
-          bats_version="1.14.0"
-          bats_commit="eb7f42f8d608ac693d7a4b67474f6714ea68cfc5"
-          bats_support_version="0.3.0"
-          bats_support_commit="24a72e14349690bcbf7c151b9d2d1cdd32d36eb1"
-          bats_assert_version="2.2.4"
-          bats_assert_commit="f1e9280eaae8f86cbe278a687e6ba755bc802c1a"
-          jq_version="1.8.2"
-          jq_sha256="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
-          jq_sha256_arm64="8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309"
-          yq_version="4.54.1"
-          yq_sha256="8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f"
-          yq_sha256_arm64="189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b"
-          rg_version="15.2.0"
-          rg_sha256="33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c"
-          rg_sha256_arm64="800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915"
-
-          if ! compgen -G "tests/*.bats" > /dev/null; then
-            if [ -n "$(find tests -name '*.bats' -print -quit 2>/dev/null)" ]; then
-              echo "::notice::bats suites exist under tests/ but none at its root, and the bats hook runs tests/*.bats only"
-            fi
-            exit 0
-          fi
-
-          at_commit() {
-            actual=$(git -C "$1" rev-parse HEAD)
-            [ "$actual" = "$2" ] && return 0
-            echo "::error::$1 is at commit $actual, and the pin names $2"
-            return 1
-          }
-
-          git clone --depth 1 --branch "v${bats_version}" \
-            https://github.com/bats-core/bats-core.git "$RUNNER_TEMP/bats"
-          at_commit "$RUNNER_TEMP/bats" "$bats_commit"
-          echo "$RUNNER_TEMP/bats/bin" >> "$GITHUB_PATH"
-
-          lib="$HOME/.local/lib"
-          mkdir -p "$lib"
-          for helper in "bats-support:${bats_support_version}:${bats_support_commit}" \
-            "bats-assert:${bats_assert_version}:${bats_assert_commit}"; do
-            IFS=: read -r name version commit <<< "$helper"
-            release="${name}-v${version}"
-            if [ ! -d "$lib/$release" ]; then
-              staged=$(mktemp -d "$lib/.$release.XXXXXX")
-              git clone --depth 1 --branch "v${version}" \
-                "https://github.com/bats-core/$name.git" "$staged"
-              at_commit "$staged" "$commit" || { rm -rf "$staged"; exit 1; }
-              mv -T "$staged" "$lib/$release" 2>/dev/null || rm -rf "$staged"
-            fi
-            at_commit "$lib/$release" "$commit"
-            [ -L "$lib/$name" ] || rm -rf "${lib:?}/$name"
-            ln -s "$release" "$lib/.$name.$$"
-            mv -T "$lib/.$name.$$" "$lib/$name"
-          done
-
-          download_release_asset() {
-            if [ -n "${DOWNLOAD_MIRROR:-}" ] &&
-              curl -fsSL --retry 3 -o "$1" "$DOWNLOAD_MIRROR/${2#https://}"; then
-              return
-            fi
-            curl -fsSL --retry 3 -o "$1" "$2"
-          }
-
-          case "$RUNNER_ARCH" in
-            X64) arch=amd64 rg_arch=x86_64 ;;
-            ARM64)
-              arch=arm64 rg_arch=aarch64
-              jq_sha256=$jq_sha256_arm64 yq_sha256=$yq_sha256_arm64 rg_sha256=$rg_sha256_arm64
-              ;;
-            *) echo "::error::no jq, yq or rg release is pinned for runner architecture ${RUNNER_ARCH}"; exit 1 ;;
-          esac
-
-          mkdir -p "$RUNNER_TEMP/jq"
-          download_release_asset "$RUNNER_TEMP/jq/jq" \
-            "https://github.com/jqlang/jq/releases/download/jq-${jq_version}/jq-linux-${arch}"
-          echo "${jq_sha256}  $RUNNER_TEMP/jq/jq" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/jq/jq"
-          echo "$RUNNER_TEMP/jq" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/jq/jq" --version
-
-          mkdir -p "$RUNNER_TEMP/yq"
-          download_release_asset "$RUNNER_TEMP/yq/yq" \
-            "https://github.com/mikefarah/yq/releases/download/v${yq_version}/yq_linux_${arch}"
-          echo "${yq_sha256}  $RUNNER_TEMP/yq/yq" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/yq/yq"
-          echo "$RUNNER_TEMP/yq" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/yq/yq" --version
-
-          rg_release="ripgrep-${rg_version}-${rg_arch}-unknown-linux-musl"
-          mkdir -p "$RUNNER_TEMP/rg"
-          download_release_asset "$RUNNER_TEMP/rg/${rg_release}.tar.gz" \
-            "https://github.com/BurntSushi/ripgrep/releases/download/${rg_version}/${rg_release}.tar.gz"
-          echo "${rg_sha256}  $RUNNER_TEMP/rg/${rg_release}.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/rg/${rg_release}.tar.gz" -C "$RUNNER_TEMP/rg" --strip-components=1 "${rg_release}/rg"
-          rm "$RUNNER_TEMP/rg/${rg_release}.tar.gz"
-          echo "$RUNNER_TEMP/rg" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/rg/rg" --version
-
-      # Over what the push or pull request changed, which is what the hooks
-      # would have seen at commit time. --all-files would fail a push on every
-      # finding in a file it never touched, so it is the scope only where no
-      # earlier commit can be fetched, as on a repo's first push.
-      #
-      # Or where the change touches a file that configures a hook or pins what
-      # it checks against: the hook config, a tool's config, a manifest, a lock
-      # or a toolchain file. None of those matches a hook's own file types, so
-      # a new release or rule would otherwise grade nothing in the commit that
-      # brought it, and its findings would land on the next author to touch the
-      # code.
-      #
-      # validate.yml is on the list too. A new hook joins this job through a
-      # change to validate.yml alone, one apply after the change to the hook
-      # config. Without it, no run would check a whole tree with the new hook.
-      #
-      # A push's base is the commit the push moved the branch from. A pull
-      # request's run checks out its merge ref, and that commit's first parent
-      # is the base branch as GitHub merged it. The pull request's base.sha can
-      # sit behind that parent. Diffing against it would count the base
-      # branch's later changes as the pull request's.
-      #
-      # The checkout is one commit deep, and diffing needs one more. Its commit
-      # object still names its parents, so the first parent is read from there.
-      # pre-commit falls back to a two-dot diff where the two commits share no
-      # history on disk, so the base commit alone is enough.
-      #
-      # The scope is chosen once, and written to a file beside the script every
-      # hook's step runs, so each hook checks the same files.
-      - name: Choose the files the hooks check
-        id: hook-scope
+      - name: Cancel the rest of this run
         env:
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          BASE=$PUSH_BEFORE
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            BASE=$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -1)
-          fi
-          from=
-          if [ -n "$BASE" ] && git fetch --quiet --depth=1 --no-tags origin "$BASE" 2>/dev/null; then
-            from=$BASE
-            reason="the change from ${BASE:0:12}"
-          elif git fetch --quiet --depth=2 --no-tags origin "$(git rev-parse HEAD)" &&
-            git rev-parse --quiet --verify HEAD~1 >/dev/null; then
-            echo "::notice::this event names no base commit, so only the head commit's change is checked"
-            from=HEAD~1
-            reason="the head commit's change, because this event names no base commit"
-          else
-            echo "::notice::no earlier commit to diff against, so every file is checked"
-            reason="every file, because there is no earlier commit to diff against"
-          fi
-          scope=(--all-files)
-          if [ -n "$from" ]; then
-            scope=(--from-ref "$from" --to-ref HEAD)
-            while IFS= read -r changed; do
-              case "${changed##*/}" in
-                .pre-commit-config.yaml | .nvmrc | validate.yml | .markdownlint.yaml | .editorconfig | .shellcheckrc | .golangci.yml | rustfmt.toml | rust-toolchain.toml | .prettierrc.yaml | .prettierignore | .sqlfluff | .swift-format | \
-                  .codespellrc | .tflint.hcl | .rustfmt.toml | .gitleaks.toml | .gitleaksignore | \
-                  eslint.config.* | tsconfig*.json | stylua.toml | .stylua.toml | \
-                  pyproject.toml | uv.lock | go.mod | go.sum | Cargo.toml | Cargo.lock | \
-                  package.json | package-lock.json | .terraform.lock.hcl)
-                  echo "::notice::$changed changed, so every file is checked"
-                  scope=(--all-files)
-                  reason="every file, because $changed changed"
-                  break
-                  ;;
-              esac
-            done < <(git diff --name-only "$from" HEAD)
-          fi
-          printf '%s\n' "${scope[@]}" > "$RUNNER_TEMP/hook-scope"
-          echo "$reason" > "$RUNNER_TEMP/hook-scope-reason"
-          : > "$RUNNER_TEMP/hook-results"
-          echo "The hooks check $reason."
-
-          # pre-commit builds each `language: python` hook on the interpreter
-          # running it. Left to uv, that is whatever Python the runner ships,
-          # so pre-commit runs on the declared floor instead. uv ignores every
-          # package uploaded after the date, so pre-commit's dependencies stay
-          # the ones its version was pinned with.
-          #
-          # setup-go exports GOTOOLCHAIN=local. Under local, a later setup-go
-          # ignores its go.mod's toolchain line, and a module's go refuses a
-          # go.mod asking for a newer release than the one set up. auto lets
-          # each module's go switch to the toolchain its go.mod names. It is
-          # exported in the script, where no GITHUB_ENV write can override it.
-          #
-          # A hook that passes prints a line ending in Passed, and one with no
-          # files to check prints Skipped, both exiting 0.
-          #
-          # Each hook's output goes under RUNNER_TEMP, which the runner empties
-          # before every job. A self-hosted runner keeps its TMPDIR between
-          # jobs, so a file there outlives the job that wrote it.
-          cat > "$RUNNER_TEMP/run-hook" <<'SCRIPT'
-          hook=$1
-          export GOTOOLCHAIN=auto
-          mapfile -t scope < "$RUNNER_TEMP/hook-scope"
-          output=$(mktemp -p "$RUNNER_TEMP")
-          start=$EPOCHREALTIME
-          uvx --python 3.13 --exclude-newer 2026-12-08T00:00:00Z pre-commit@4.7.0 run "$hook" "${scope[@]}" --show-diff-on-failure 2>&1 | tee "$output"
-          status=${PIPESTATUS[0]}
-          seconds=$(awk -v start="$start" -v end="$EPOCHREALTIME" 'BEGIN { printf "%.1f", end - start }')
-          if [ "$status" -ne 0 ]; then
-            result=failed
-          elif grep -q 'Passed$' "$output"; then
-            result=passed
-          else
-            result=skipped
-          fi
-          printf '| `%s` | %s | %s |\n' "$hook" "$result" "$seconds" >> "$RUNNER_TEMP/hook-results"
-          exit "$status"
-          SCRIPT
-
-      # > custom:after:hooks - openapi.json breaks no reader, and every generated copy is current
-      #
-      # BASE is the base of the pull request, or the commit before the push. A hand-run release
-      # and a branch's first push name none, so the newest release stands in. That release is
-      # the nearest thing to the routes that deployed readers call. The checkout is shallow, so
-      # the base is fetched, and a failed fetch fails the step rather than skipping the check.
-      # Only a base that holds no openapi.json has nothing to compare.
-      #
-      # oasdiff exits 0 on a breaking change unless --fail-on names a level. The client names
-      # each request function after its operation id. So the severity levels raise changes such
-      # as a renamed operation id to errors.
-      - name: Refuse a change to openapi.json that breaks a reader
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          set -o pipefail
-          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
-            BASE=$(git ls-remote --tags --refs origin 'refs/tags/v*' | cut -f2 | sort -V | sed -n '$s|^refs/tags/||p')
-            if [ -z "$BASE" ]; then
-              echo "::notice::no release exists yet, so no breaking change is checked"
-              exit 0
-            fi
-            git fetch --quiet --no-tags --depth=1 origin "refs/tags/$BASE:refs/tags/$BASE"
-          else
-            git fetch --quiet --no-tags --depth=1 origin "$BASE"
-          fi
-          if ! git cat-file -e "$BASE:openapi.json" 2>/dev/null; then
-            echo "::notice::$BASE holds no openapi.json, so no breaking change is checked"
-            exit 0
-          fi
-          git show "$BASE:openapi.json" >"$RUNNER_TEMP/base-openapi.json"
-          go -C tools tool oasdiff breaking --fail-on ERR \
-            --severity-levels "$GITHUB_WORKSPACE/tools/oasdiff-severity-levels" \
-            "$RUNNER_TEMP/base-openapi.json" "$GITHUB_WORKSPACE/openapi.json"
-
-      # The hooks job above has no step for the api-spec-check hook, so it runs here.
-      - name: Refuse a stale openapi.json, client or server interface
-        run: tools/check-api-spec-is-current
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          curl -fsS -X POST
+          -H "Authorization: Bearer $GH_TOKEN"
+          -H "Accept: application/vnd.github+json"
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
 # > custom:after:all - the image, and yr scanning in it
 
@@ -506,8 +301,8 @@ jobs:
   # would otherwise surface with the version already cut.
   image:
     # forge guard: the job's own condition is the last term
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.validate.outputs.passed != 'true' && needs.validate.result == 'success' }}
-    needs: validate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.already-passed.outputs.passed != 'true' }}
+    needs: already-passed
     name: "Image, and yr scanning in it"
     runs-on: ubuntu-26.04
     steps:

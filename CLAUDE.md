@@ -553,8 +553,9 @@ inputs and its version, and gets back the structured answer.
 - **Every route is a row of `routeTable`, and `Router.Handle` refuses one that is not.** A row
   names its types, or says in `Untyped` why the document leaves it out. A handler reads its query
   through `readQuery` and its body through `decode`, and each panics on a type that the row does
-  not name. A change to a typed row's types changes `openapi.json`. CI refuses a change that
-  breaks a reader, by `oasdiff breaking --fail-on ERR` against the base.
+  not name. A change to a typed row's types changes `openapi.json`. forge's `openapi-breaking`
+  hook refuses a change that breaks a reader, by `oasdiff breaking --fail-on ERR` against the
+  base, at each commit and in CI's hooks job.
 - **A blob that no item names is kept for its owner.** A blob write's `Blob-Owner` header names the
   record outside ingestion whose file the bytes are, such as `capture/<id>` for the screenshot of a
   fleet capture. The owner is a row of `blob_owners`, which keeps the blob out of the unpaired
