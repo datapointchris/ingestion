@@ -58,6 +58,14 @@ var capturesCmd = &cobra.Command{
 var capturesHeldCmd = &cobra.Command{
 	Use:   "held",
 	Short: "List the captures that this desk holds, send them again, or drop them",
+	Example: "  # what this desk still holds, refused captures included\n" +
+		"  ingestion captures held list --json\n" +
+		"\n" +
+		"  # push every held capture again, refused ones passed\n" +
+		"  ingestion captures held send\n" +
+		"\n" +
+		"  # remove one capture from this desk\n" +
+		"  ingestion captures held drop 2f6c0e9b41d8a7350c1e4b9f8a6d2e17",
 }
 
 var capturesOpenCmd = &cobra.Command{
