@@ -50,9 +50,19 @@ var authLoginCmd = &cobra.Command{
 var authStatusCmd = &cobra.Command{
 	Use:     "status",
 	Short:   "Print where this machine is pointed, and whether its login still holds",
-	Example: "  ingestion auth status",
+	Example: "  ingestion auth status\n  ingestion auth status --json",
 	Args:    cobra.NoArgs,
 	RunE:    runAuthStatus,
+}
+
+// authStatusReport is what `auth status --json` prints: the deployment's
+// settings in goclilogin's JSON shape, whether the config file names all of
+// them, and the login's session. Session is empty where token_command hands
+// out the tokens, because that machine holds no login.
+type authStatusReport struct {
+	Configured bool `json:"configured"`
+	goclilogin.Deployment
+	Session goclilogin.SessionState `json:"session,omitempty"`
 }
 
 var authLogoutCmd = &cobra.Command{
@@ -81,6 +91,7 @@ func init() {
 	// A login fills in the file and writes it, so its --config may name a file
 	// that does not exist yet.
 	authLoginCmd.Flags().String("config", "", "Fill in this config file, created where it does not exist (default $XDG_CONFIG_HOME/ingestion/config.toml)")
+	authStatusCmd.Flags().Bool("json", false, "Output status as JSON to stdout")
 	for _, c := range []*cobra.Command{authStatusCmd, authLogoutCmd, authTokenCmd} {
 		addConfigFlag(c)
 	}
@@ -161,21 +172,35 @@ func runAuthLogin(cmd *cobra.Command, args []string) error {
 }
 
 func runAuthStatus(cmd *cobra.Command, _ []string) error {
+	asJSON, _ := cmd.Flags().GetBool("json")
 	d, err := loadDeployment(cmd.Context(), configPath(cmd), "")
 	out := cmd.OutOrStdout()
-	goclilogin.WriteDeployment(out, d)
+	report := authStatusReport{Configured: err == nil, Deployment: d}
+	if err == nil && !d.HandsTokens() {
+		login := loginConfig(d)
+		report.Session, _ = goclilogin.VerifySession(cmd.Context(), login, goclilogin.NewTokenStore(login))
+	}
+	if asJSON {
+		if jsonErr := printJSON(out, report); jsonErr != nil {
+			return jsonErr
+		}
+	} else {
+		goclilogin.WriteDeployment(out, d)
+	}
 	if err != nil {
 		return err
 	}
 	if d.HandsTokens() {
-		_, _ = fmt.Fprintln(out, "\ntoken_command hands this machine its tokens. It prints an OAuth token response,\n"+
-			"the JSON {\"access_token\": ..., \"expires_in\": ...}.")
+		if !asJSON {
+			_, _ = fmt.Fprintln(out, "\ntoken_command hands this machine its tokens. It prints an OAuth token response,\n"+
+				"the JSON {\"access_token\": ..., \"expires_in\": ...}.")
+		}
 		return nil
 	}
-	login := loginConfig(d)
-	state, _ := goclilogin.VerifySession(cmd.Context(), login, goclilogin.NewTokenStore(login))
-	_, _ = fmt.Fprintf(out, "\nsession: %s\n", state)
-	if state != goclilogin.SessionLive {
+	if !asJSON {
+		_, _ = fmt.Fprintf(out, "\nsession: %s\n", report.Session)
+	}
+	if report.Session != goclilogin.SessionLive {
 		return errors.New("this machine holds no live session; run `ingestion auth login`")
 	}
 	return nil
