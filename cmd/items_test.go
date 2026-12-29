@@ -85,7 +85,7 @@ func TestItemsListAndShowReadTheServiceAndUnpairedExits3OnAStrayBlob(t *testing.
 	if _, err := runCLI(t, "items", "show", "reddit/aq7ggd", "--config", config); exitCode(io.Discard, err) != 2 {
 		t.Errorf("items show of a key that is not one answered %v, want exit 2", err)
 	}
-	stray, err := blobs.Write(strings.NewReader("a stray"), "")
+	stray, err := blobs.Write(t.Context(), strings.NewReader("a stray"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

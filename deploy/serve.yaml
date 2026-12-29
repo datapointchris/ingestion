@@ -7,10 +7,14 @@
 #   the outbox's collector, and public_url names the API's public address.
 #   Set records_otlp_url only once the collector routes ingestion.record to a
 #   table that folds on kind, id and version. Once
-#   the collector accepts a record, the outbox moves past it.
+#   the collector accepts a record, the outbox moves past it. [serve.blobs]
+#   bucket names the bucket that keeps every blob.
+# - A Secret named object-store, holding the S3 client's AWS_* settings and
+#   ca.crt, the certificate that the store's listener is issued from.
 # - Node placement, by a patch on this StatefulSet.
 # - A route to the Service for each caller outside the namespace.
-# - A NetworkPolicy for each egress: the identity provider and the collector.
+# - A NetworkPolicy for each egress: the identity provider, the collector and
+#   the object store.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -89,12 +93,18 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          # The S3 client's endpoint, region and key, for [serve.blobs] bucket.
+          envFrom:
+            - secretRef:
+                name: object-store
           env:
             # The outbox names the node in each record's resource.
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            - name: AWS_CA_BUNDLE
+              value: /etc/object-store/ca.crt
           # /ready answers 503 until the store answers and the identity
           # provider's keys are read.
           readinessProbe:
@@ -138,12 +148,23 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            - name: object-store-ca
+              mountPath: /etc/object-store
+              readOnly: true
       volumes:
         - name: config
           configMap:
             name: ingestion-config
+        # A blob write spools here before its put, so a blob of up to
+        # server.MaxBlobBytes passes through the node's disk.
         - name: tmp
           emptyDir: {}
+        - name: object-store-ca
+          secret:
+            secretName: object-store
+            items:
+              - key: ca.crt
+                path: ca.crt
   volumeClaimTemplates:
     - metadata:
         name: state

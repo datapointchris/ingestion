@@ -53,7 +53,7 @@ type UnpairedAnswer struct {
 	Unnamed       []BlobAnswer   `json:"unnamed"`
 }
 
-// UnpairedFile is one file in the volume that no row pairs with.
+// UnpairedFile is one file in the blob store that no row pairs with.
 type UnpairedFile struct {
 	SHA256     *string `json:"sha256"`
 	Path       *string `json:"path"`
@@ -64,7 +64,7 @@ type UnpairedFile struct {
 // BlobRoutes are the routes for a worker to read and write bytes through, for
 // a person to keep the file of a record outside ingestion through, and for a
 // service to read a capture's file through. They also hold the report for a
-// person of where the volume and the blob rows disagree.
+// person of where the blob store and the blob rows disagree.
 func BlobRoutes(l *landing.Lander, log *slog.Logger) Routes {
 	if log == nil {
 		log = slog.Default()
@@ -84,7 +84,7 @@ type blobHandlers struct {
 
 // read serves the bytes with their media type, and answers a range or a HEAD
 // as http.ServeContent does. The ETag and Repr-Digest carry the SHA-256. The
-// volume's copy never changes, so a cache keeps it. A home's file can change,
+// blob store's copy never changes, so a cache keeps it. A home's file can change,
 // so a cache asks again before each use. Where the caller's scope reaches
 // captures alone, any blob that no capture owns answers as one the store lacks.
 func (h blobHandlers) read(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +178,7 @@ func (h blobHandlers) write(w http.ResponseWriter, r *http.Request) {
 func (h blobHandlers) unpaired(w http.ResponseWriter, r *http.Request) {
 	u, err := h.lander.Unpaired(r.Context())
 	if err != nil {
-		h.internal(w, r, "compare the blob volume with its rows", err)
+		h.internal(w, r, "compare the blob store with its rows", err)
 		return
 	}
 	answer := UnpairedAnswer{

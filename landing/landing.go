@@ -192,8 +192,8 @@ type Prepared struct {
 // Key is the key that the arrival lands under.
 func (p Prepared) Key() string { return p.key }
 
-// Prepare does what Land does before its write. It checks a, writes its bytes
-// to the volume or hashes its home, and settles its key. An item that already
+// Prepare does what Land does before its write. It checks a, keeps its bytes
+// in the blob store or hashes its home, and settles its key. An item that already
 // holds bytes keeps them, so a's bytes are not written. A stop between Prepare
 // and the write leaves bytes that no row names, as a stopped Land does.
 func (l *Lander) Prepare(ctx context.Context, a Arrival) (Prepared, error) {
@@ -229,7 +229,7 @@ func (l *Lander) Prepare(ctx context.Context, a Arrival) (Prepared, error) {
 			holds = found && item.BlobSHA256 != nil
 		}
 		if !holds {
-			w, err := l.blobs.Write(a.Body, "")
+			w, err := l.blobs.Write(ctx, a.Body, "")
 			if err != nil {
 				return Prepared{}, err
 			}
@@ -745,7 +745,7 @@ func (l *Lander) Keep(ctx context.Context, r io.Reader, sum, mediaType, owner st
 			return store.Blob{}, false, err
 		}
 	}
-	w, err := l.blobs.Write(r, sum)
+	w, err := l.blobs.Write(ctx, r, sum)
 	if err != nil {
 		return store.Blob{}, false, err
 	}
@@ -786,26 +786,33 @@ func (l *Lander) OwnedBy(ctx context.Context, sum, kind string) (bool, error) {
 
 // Bytes is an open copy of a blob's bytes, which the caller closes.
 type Bytes struct {
-	*os.File
+	io.ReadSeekCloser
 	Blob store.Blob
-	// Home is where the bytes were read, and nil for the volume's copy. A
-	// home's file can change after it is read, and the volume's never does.
+	// Home is where the bytes were read, and nil for the blob store's copy. A
+	// home's file can change after it is read, and the blob store's never does.
 	Home *store.Home
 }
 
-// Open opens the bytes named sum: the volume's copy, or else a live home whose
-// file still holds them. A home's file with the blob's size and the
+// Open opens the bytes named sum: the blob store's copy, or else a live home
+// whose file still holds them. A home's file with the blob's size and the
 // modification time recorded for it is taken as the blob, as git takes a file
 // whose stat matches its index. Any other is hashed again first. It answers
 // store.ErrNoBlob where no row names sum, and ErrBytesMissing where no copy of
-// the bytes is left.
+// the bytes is left. Where the bucket could not answer, it still reads the
+// volume and each home, and answers the bucket's error only where neither
+// holds the bytes.
 func (l *Lander) Open(ctx context.Context, sum string) (Bytes, error) {
 	blob, err := l.store.Blob(ctx, sum)
 	if err != nil {
 		return Bytes{Blob: blob}, err
 	}
-	if f, err := os.Open(l.blobs.Path(sum)); err == nil {
-		return Bytes{File: f, Blob: blob}, nil
+	held, err := l.blobs.Open(ctx, sum)
+	if err == nil {
+		return Bytes{ReadSeekCloser: held, Blob: blob}, nil
+	}
+	var unread *bucketUnread
+	if !errors.Is(err, errNotHeld) && !errors.As(err, &unread) {
+		return Bytes{Blob: blob}, err
 	}
 	homes, err := l.store.LiveHomes(ctx, sum)
 	if err != nil {
@@ -817,9 +824,12 @@ func (l *Lander) Open(ctx context.Context, sum string) (Bytes, error) {
 			continue
 		}
 		if holds(f, info, h, blob) {
-			return Bytes{File: f, Blob: blob, Home: &h}, nil
+			return Bytes{ReadSeekCloser: f, Blob: blob, Home: &h}, nil
 		}
 		_ = f.Close()
+	}
+	if unread != nil {
+		return Bytes{Blob: blob}, unread
 	}
 	return Bytes{Blob: blob}, fmt.Errorf("%s: %w", sum, ErrBytesMissing)
 }

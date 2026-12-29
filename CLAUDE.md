@@ -271,14 +271,14 @@ Docling, and the newest done parse otherwise.
   M4A, MP3 or WAV header as a memo. Any other body
   answers 415 `media_not_read` before anything is stored. A memo's key, `memo/<hash>`, hashes the
   caller and the `Idempotency-Key`, so a retry lands on the first attempt's item. The route
-  streams the recording to the blob volume, and fingerprints the connector and the recording
+  streams the recording to the blob store, and fingerprints the connector and the recording
   alone. So a re-share replays, however it spells `recorded_at`. A note's key, `note/<hash>`,
   hashes the same pair, and the note lands as the owner's `text/markdown`.
 - **A pushed Reddit thread lands as a drop of its export lands, in the push's one write.**
   Reddit answers a thread's JSON only to a signed-in page, so a client reads the thread and
   pushes the bookmarklet's export whole as `reddit_export`. `redditexport.OneThread` refuses an
   export that carries other than one save with its thread. `redditexport.Prepare` puts the
-  export's bytes and the save's on the volume, and `Prepared.LandIn` lands both in the write that
+  export's bytes and the save's in the blob store, and `Prepared.LandIn` lands both in the write that
   keeps the answer under its key. The label, the marks and the context land on the save's
   sighting alone, so the export routes nothing. A save keeps its first bytes, so a thread whose
   held save carries none answers 409 `save_held_without_thread` rather than drop the thread.
@@ -469,8 +469,16 @@ inputs and its version, and gets back the structured answer.
 ## The service is the one writer, and a worker does the heavy work
 
 - **`ingestion serve` is the single writer**, run as a one-replica StatefulSet. It holds the SQLite
-  store and the blob volume, serves the API, schedules polls, runs the cheap stages and ships the
+  store and the blob store, serves the API, schedules polls, runs the cheap stages and ships the
   outbox.
+- **The blob store is the S3 bucket that `[serve.blobs] bucket` names, or else a volume.**
+  `blobbucket` reaches the bucket through aws-sdk-go-v2, with the SDK's default checksums and
+  path-style addressing. Each put names the bytes' SHA-256, so the store refuses other bytes. A
+  write spools to the temporary directory first, because the hash names the object.
+  `volume_fallback` reads a blob that the bucket lacks from the volume, until `blobs
+  copy-to-bucket` has put every one there. `deploy/blobs-copy.yaml` runs that copy every hour
+  as a CronJob, so a failed run leaves the release Ready and the next one copies what is left.
+  A read that the bucket cannot answer still reads the volume and each live home.
 - **`ingestion worker run` runs the same image as a Deployment.** It leases tasks by capability
   under a fencing token. It reads and writes bytes through the service's blob routes, so a heavy
   extractor never shares memory with the writer. This is the external task pattern that Camunda

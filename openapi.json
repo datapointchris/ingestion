@@ -6184,7 +6184,7 @@
           "size_bytes",
           "modified_ts"
         ],
-        "description": "UnpairedFile is one file in the volume that no row pairs with."
+        "description": "UnpairedFile is one file in the blob store that no row pairs with."
       },
       "VersionAnswer": {
         "properties": {

@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/datapointchris/ingestion/accuracy"
+	"github.com/datapointchris/ingestion/blobbucket"
 	"github.com/datapointchris/ingestion/chapterdescriptions"
 	"github.com/datapointchris/ingestion/comments"
 	"github.com/datapointchris/ingestion/connectors"
@@ -233,6 +234,28 @@ func replayableStages(st *store.Store, extractors *extract.Registry) map[string]
 	return stages
 }
 
+// openBlobs is the blob store that [serve.blobs] names: the bucket, reading
+// the volume where volume_fallback asks, or the volume alone.
+func openBlobs(ctx context.Context, cfg fileConfig, log *slog.Logger) (*landing.Blobs, error) {
+	table := cfg.Serve.Blobs
+	if table.Bucket == "" {
+		if table.VolumeFallback {
+			return nil, errors.New("volume_fallback reads the volume where a bucket lacks a blob, and names no bucket")
+		}
+		return landing.OpenBlobs(blobVolume(cfg))
+	}
+	bucket, err := blobbucket.Open(ctx, table.Bucket, log)
+	if err != nil {
+		return nil, err
+	}
+	fallback := ""
+	if table.VolumeFallback {
+		fallback = blobVolume(cfg)
+	}
+	log.Info("blobs live in a bucket", "bucket", table.Bucket, "volume_fallback", fallback)
+	return landing.OpenBucketBlobs(bucket, fallback), nil
+}
+
 func runServe(cmd *cobra.Command, _ []string) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
@@ -268,9 +291,9 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	if named := st.InputsNamedAtOpen(); named > 0 {
 		log.Info("named the parse that each stored model answer read, where it named none", "outputs", named)
 	}
-	blobs, err := landing.OpenBlobs(filepath.Join(stateDir(cfg), "blobs"))
+	blobs, err := openBlobs(ctx, cfg, log)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: [serve.blobs] %w", path, err)
 	}
 	extractors := extract.Builtin()
 	lander, err := landing.New(landing.Config{

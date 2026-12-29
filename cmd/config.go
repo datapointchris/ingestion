@@ -76,6 +76,7 @@ type fileConfig struct {
 		// Homes maps each named root to the directory it names, where a file
 		// already lives and is referenced rather than copied.
 		Homes map[string]string `toml:"homes"`
+		Blobs blobsTable        `toml:"blobs"`
 	} `toml:"serve"`
 	Worker struct {
 		Slots int `toml:"slots"`
@@ -280,6 +281,19 @@ func readConfig(path string) (fileConfig, error) {
 	}
 	return c, nil
 }
+
+// blobsTable is [serve.blobs], where serve keeps each blob's bytes.
+type blobsTable struct {
+	// Bucket names the S3 bucket that keeps every blob, reached through the
+	// AWS_* environment. Empty keeps them on the volume below state_dir.
+	Bucket string `toml:"bucket"`
+	// VolumeFallback reads a blob that the bucket lacks from the volume below
+	// state_dir, until `blobs copy-to-bucket` has put every one there.
+	VolumeFallback bool `toml:"volume_fallback"`
+}
+
+// blobVolume is the directory below state_dir that keeps blobs on a volume.
+func blobVolume(c fileConfig) string { return filepath.Join(stateDir(c), "blobs") }
 
 // stateDir is where serve keeps its store: the file's state_dir, or
 // $XDG_STATE_HOME/ingestion.

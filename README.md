@@ -132,9 +132,19 @@ public_url = "https://ingestion.example.com"
 records_otlp_url = "http://collector.example.com:4318/v1/logs"
 
 # Each named root's directory. A file under a root lands by reference, as
-# <root>:<path below it>, rather than as a copy in the blob volume.
+# <root>:<path below it>, rather than as a copy in the blob store.
 [serve.homes]
 books = "/srv/books"
+
+# The S3 bucket that keeps every blob, reached through the AWS_* environment:
+# AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+# and AWS_CA_BUNDLE where the store's certificate needs one. With none, blobs
+# stay on the volume below state_dir. volume_fallback reads a blob that the
+# bucket lacks from that volume, until `ingestion blobs copy-to-bucket` has
+# put every one there.
+[serve.blobs]
+bucket = "ingestion-blobs"
+volume_fallback = true
 
 # serve reads it: the playlist that a sort by watch adds a video to where the
 # person picks none. With none, such a watch is refused.
@@ -347,14 +357,34 @@ for the side gate itself, or `book` for a chapter that takes its book's decision
 take its decisions, so the list leaves them out. `items list --chapters` and `?chapters=true` list
 them too.
 
-The service keeps each item's bytes under their SHA-256 in `blobs/sha256/<first two>/<rest>` below
-`state_dir`, with their MD5 beside them. A file under a `[serve.homes]` root is read where it lies
-instead. Its size and modification time are recorded when it lands. A file whose size or time
-differs is hashed again before it is served, and is not served where its bytes changed.
-`ingestion blobs unpaired` names each blob in the volume that no row names, and each row whose
-bytes are missing. It exits 3 where it names any, and 1 where it could not compare. It also names
-each row older than an hour that no item, owner, home or output names, such as a page that a poll
-kept for an item that already held its bytes. Those set no exit code. It deletes nothing.
+The service keeps each item's bytes under their SHA-256, with their MD5 in the blob's row. Where
+`[serve.blobs] bucket` names an S3 bucket, each blob is the object `sha256/<hash>` there. Each put
+names the bytes' SHA-256, so the store refuses other bytes and keeps that checksum beside the
+object. A write spools to the temporary directory first, because the hash names the object. With
+no bucket, each blob is the file `blobs/sha256/<first two>/<rest>` below `state_dir`. A file under
+a `[serve.homes]` root is read where it lies instead. Its size and modification time are recorded
+when it lands. A file whose size or time differs is hashed again before it is served, and is not
+served where its bytes changed. `ingestion blobs unpaired` names each blob in the store that no
+row names, and each row whose bytes are missing. It exits 3 where it names any, and 1 where it
+could not compare. It also names each row older than an hour that no item, owner, home or output
+names, such as a page that a poll kept for an item that already held its bytes. Those set no exit
+code. It deletes nothing.
+
+`ingestion blobs copy-to-bucket` moves a volume's blobs into the bucket. It puts each blob that the
+bucket lacks, or holds under no SHA-256 it checked, then lists the bucket again and compares it
+with the volume by key and size. It prints how many blobs the volume holds, its progress every ten
+seconds, how many objects the bucket lists, and each blob that the bucket lacks or holds at
+another size. A volume with no `blobs/sha256` holds no blob to copy. It asks the bucket once a
+second for up to a minute before it starts, because a new pod's traffic is refused until its
+network policy admits it. It exits 0 where the bucket holds every blob, and 3 where it lacks one
+that only a person can mend, such as a file that does not hash to its name. It exits 1 where the
+store failed a put or a check, `state_dir` is missing, the bucket did not answer, or it could not
+list either side, so a later run may finish. It
+writes nothing on the volume, so it can stop and run again, and a run after a whole copy puts
+nothing. `deploy/blobs-copy.yaml` runs it every hour as a CronJob, so a failed run leaves the
+release Ready, and the next run copies what is left. Until it passes, `volume_fallback = true`
+reads each blob that the bucket lacks from the volume. A read that the bucket cannot answer, such
+as one while its store restarts, still reads the volume and each live home.
 
 A record outside ingestion can keep its file here too. A `PUT /api/v1/blobs/{sha256}` whose
 `Blob-Owner` header names that record as `<kind>/<id>` writes a `blob_owners` row beside the blob.
@@ -571,7 +601,7 @@ newest task past its parse failed.
     `recorded_at`, in RFC 3339, is the memo's source time.
   - **A memo lands as the owner's**, one item in the `owner` zone under `memo/<hash>`. The hash
     names the caller and the `Idempotency-Key`, so a retry lands on the first attempt's item. The
-    route streams the recording to the blob volume under its SHA-256, and queues its parse at
+    route streams the recording to the blob store under its SHA-256, and queues its parse at
     `audio-whisper`. Under one key, a retry answers the first landing, whatever `recorded_at` it
     names. Another recording under that key answers 409.
   - **A typed note is a JSON body with `text` in place of `url`**, as markdown. It lands as the
@@ -2464,9 +2494,9 @@ queues each delivery that is still pending.
 ### Running it in a container
 
 Each release publishes the image `ghcr.io/datapointchris/ingestion:<version>`. It runs `serve`
-by default, and `worker run` when given those arguments. The store and its blobs live on a volume at
-`/var/lib/ingestion`, and the config is read from `/etc/ingestion/config.toml`. The image runs as
-uid and gid 10600.
+by default, and `worker run` when given those arguments. The store lives on a volume at
+`/var/lib/ingestion`, beside its blobs where `[serve.blobs]` names no bucket. The config is read
+from `/etc/ingestion/config.toml`. The image runs as uid and gid 10600.
 
 `deploy/` holds the Kubernetes manifests: a StatefulSet of one for `serve`, and a Deployment for
 `worker run`. Each release publishes them as the OCI artifact
