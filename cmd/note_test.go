@@ -5,8 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,7 +14,6 @@ import (
 	"time"
 
 	"github.com/datapointchris/goapiauth/authtest"
-	"github.com/datapointchris/slate/client/slatefake"
 
 	"github.com/datapointchris/ingestion/accuracy"
 	"github.com/datapointchris/ingestion/connectors"
@@ -53,11 +50,7 @@ func newStandInSlate(t *testing.T, provider *authtest.Provider) *standInSlate {
 	t.Helper()
 	provider.Register(slateClient, slateSecret, lens.SlateScopes...)
 	verifier := provider.Verifier(t, "slate-cli-", "slate-svc-")
-	fake, err := url.Parse(slatefake.Serve(t, slatestandin.Answers{}).URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proxy := httputil.NewSingleHostReverseProxy(fake)
+	proxy := slatestandin.ProxyNamingCutFields(t)
 	s := &standInSlate{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -202,7 +195,7 @@ func TestOnlyARulesUnclearDraftWaitsOnAPersonAndAPersonsPlacementIsReadAtOnce(t 
 			}
 		}
 	}
-	if got := slate.requests(); !slices.Equal(got, []string{"/api/v1/focus", "/api/v1/initiatives?status=active"}) {
+	if got := slate.requests(); !slices.Equal(got, []string{"/api/v1/focus", "/api/v1/initiatives?fields=spec.title%2Cspec.summary%2Cspec.pursuits&status=active"}) {
 		t.Errorf("slate answered %q, want the focus and the active initiatives once for the batch", got)
 	}
 

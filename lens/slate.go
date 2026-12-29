@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/datapointchris/gofleetresources"
 	slateclient "github.com/datapointchris/slate/client"
+	"go.opentelemetry.io/otel/baggage"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 // Slate is the context reader of a slate tracker: its focus in force and its
@@ -21,6 +24,19 @@ const Slate = "slate"
 
 // SlateScopes is what the slate reader's service client asks for.
 var SlateScopes = []string{"slate.records.read"}
+
+// slateCaller names the reader on slate's spans. slate's API copies each baggage member onto its
+// spans, and fleet's spawners name their slate reads under the same member.
+const (
+	slateCallerMember = "fleet.caller.name"
+	slateCaller       = "ingestion/lens/slate"
+)
+
+// initiativeFields are the paths of an initiative that Read quotes, and all the list asks slate
+// for. slate names the paths it cut in its Slate-Fields header.
+var initiativeFields = []string{"spec.title", "spec.summary", "spec.pursuits"}
+
+const slateFieldsHeader = "Slate-Fields"
 
 func init() {
 	Register(Slate, Registration{Scopes: SlateScopes, Open: func(api string, client *http.Client) Reader {
@@ -40,7 +56,11 @@ func (r slateReader) Read(ctx context.Context) (Context, error) {
 	if r.opened != nil {
 		return Context{}, r.opened
 	}
-	focus, err := r.client.FocusReadStandingWithResponse(ctx, nil)
+	ctx, err := namedCaller(ctx)
+	if err != nil {
+		return Context{}, err
+	}
+	focus, err := r.client.FocusReadStandingWithResponse(ctx, nil, sendBaggage)
 	if err != nil {
 		return Context{}, fmt.Errorf("GET /api/v1/focus: %w", err)
 	}
@@ -100,7 +120,7 @@ func (r slateReader) walkActiveInitiatives(ctx context.Context) ([]slateclient.I
 	params := slateclient.InitiativesReadManyParams{Status: &active}
 	var items []slateclient.InitiativeListedResource
 	for {
-		page, err := r.client.InitiativesReadManyWithResponse(ctx, &params, askForResources)
+		page, err := r.client.InitiativesReadManyWithResponse(ctx, &params, askForResources, selectInitiativeFields, sendBaggage)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", activeInitiativesRoute, err)
 		}
@@ -109,6 +129,9 @@ func (r slateReader) walkActiveInitiatives(ctx context.Context) ([]slateclient.I
 		}
 		if page.ApplicationVndFleetResourceJSON200 == nil {
 			return nil, unread(activeInitiativesRoute, page.HTTPResponse, page.Body)
+		}
+		if err := cutToInitiativeFields(page.HTTPResponse); err != nil {
+			return nil, err
 		}
 		items = append(items, page.ApplicationVndFleetResourceJSON200.Items...)
 		token, err := nextPageToken(page.HTTPResponse.Header.Get("Link"))
@@ -134,6 +157,47 @@ func nextPageToken(link string) (string, error) {
 
 func askForResources(_ context.Context, req *http.Request) error {
 	req.Header.Set("Accept", gofleetresources.MediaType)
+	return nil
+}
+
+func selectInitiativeFields(_ context.Context, req *http.Request) error {
+	query := req.URL.Query()
+	query.Set("fields", strings.Join(initiativeFields, ","))
+	req.URL.RawQuery = query.Encode()
+	return nil
+}
+
+// cutToInitiativeFields refuses a list that slate did not cut to initiativeFields. An API older
+// than field selection answers whole with no Slate-Fields header, as slate's CLI refuses it.
+func cutToInitiativeFields(resp *http.Response) error {
+	named := resp.Header.Get(slateFieldsHeader)
+	for _, field := range initiativeFields {
+		if !slices.Contains(strings.Split(named, ","), field) {
+			return fmt.Errorf("%s answered %s %q, which leaves out %s, so slate's API is older than field selection",
+				activeInitiativesRoute, slateFieldsHeader, named, field)
+		}
+	}
+	return nil
+}
+
+// namedCaller is ctx whose baggage names the reader. The worker's transport writes a request's
+// baggage header from its context, so the member rides in the context rather than a header alone.
+func namedCaller(ctx context.Context) (context.Context, error) {
+	member, err := baggage.NewMemberRaw(slateCallerMember, slateCaller)
+	if err != nil {
+		return ctx, err
+	}
+	named, err := baggage.FromContext(ctx).SetMember(member)
+	if err != nil {
+		return ctx, err
+	}
+	return baggage.ContextWithBaggage(ctx, named), nil
+}
+
+// sendBaggage writes ctx's baggage as the request's header, for a client with no transport that
+// forwards it.
+func sendBaggage(ctx context.Context, req *http.Request) error {
+	propagation.Baggage{}.Inject(ctx, propagation.HeaderCarrier(req.Header))
 	return nil
 }
 

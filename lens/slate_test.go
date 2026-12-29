@@ -6,37 +6,31 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"slices"
 	"sync"
 	"testing"
 
 	"github.com/datapointchris/gofleetresources"
-	"github.com/datapointchris/slate/client/slatefake"
 
 	"github.com/datapointchris/ingestion/lens/slatestandin"
 )
 
 // TestSlateReaderReadsSlatesResources reads what slate's generated fake
 // answers through the registered reader, and records each request on the way,
-// so the reader asks for the initiatives as resources and decodes them.
+// so the reader asks for the initiatives as resources cut to its fields, names
+// itself in the baggage, and decodes them.
 func TestSlateReaderReadsSlatesResources(t *testing.T) {
-	fake, err := url.Parse(slatefake.Serve(t, slatestandin.Answers{}).URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proxy := httputil.NewSingleHostReverseProxy(fake)
+	proxy := slatestandin.ProxyNamingCutFields(t)
 	var mu sync.Mutex
-	var asked [][2]string
+	var asked [][3]string
 	slate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		asked = append(asked, [2]string{r.URL.RequestURI(), r.Header.Get("Accept")})
+		asked = append(asked, [3]string{r.URL.RequestURI(), r.Header.Get("Accept"), r.Header.Get("Baggage")})
 		mu.Unlock()
 		proxy.ServeHTTP(w, r)
 	}))
 	defer slate.Close()
-	requests := func() [][2]string {
+	requests := func() [][3]string {
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Clone(asked)
@@ -67,7 +61,11 @@ func TestSlateReaderReadsSlatesResources(t *testing.T) {
 	if !bytes.Equal(gotJSON, wantJSON) {
 		t.Fatalf("read\n%s\nwant\n%s", gotJSON, wantJSON)
 	}
-	wantAsked := [][2]string{{"/api/v1/focus", ""}, {"/api/v1/initiatives?status=active", gofleetresources.MediaType}}
+	const named = "fleet.caller.name=ingestion/lens/slate"
+	wantAsked := [][3]string{
+		{"/api/v1/focus", "", named},
+		{"/api/v1/initiatives?fields=spec.title%2Cspec.summary%2Cspec.pursuits&status=active", gofleetresources.MediaType, named},
+	}
 	if got := requests(); !slices.Equal(got, wantAsked) {
 		t.Fatalf("asked %q, want %q", got, wantAsked)
 	}
