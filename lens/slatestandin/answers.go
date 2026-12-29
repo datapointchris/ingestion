@@ -1,17 +1,40 @@
 // Package slatestandin is what a stand-in slate answers to the lens's slate
 // reader in a test: a focus naming two pursuits, and two active initiatives.
-// A test serves it with slate's own fake:
-//
-//	server := slatefake.Serve(t, slatestandin.Answers{})
+// A test serves it through ProxyNamingCutFields, in front of slate's own fake.
 package slatestandin
 
 import (
 	"context"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"strconv"
+	"testing"
 	"time"
 
 	slateclient "github.com/datapointchris/slate/client"
+	"github.com/datapointchris/slate/client/slatefake"
 )
+
+// ProxyNamingCutFields serves Answers through slate's generated fake, and names
+// the fields that a read asked for in its answer's Slate-Fields header, as
+// slate names the paths it cut. The fake predates field selection, so it sends
+// no such header and answers whole.
+func ProxyNamingCutFields(t testing.TB) *httputil.ReverseProxy {
+	t.Helper()
+	fake, err := url.Parse(slatefake.Serve(t, Answers{}).URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(fake)
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		if fields := resp.Request.URL.Query().Get("fields"); fields != "" {
+			resp.Header.Set("Slate-Fields", fields)
+		}
+		return nil
+	}
+	return proxy
+}
 
 // Answers answers slate's focus and its active initiatives, as the resources
 // that the reader asks for. Every other route answers 501 through slatefake.

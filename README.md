@@ -2109,8 +2109,11 @@ band, so its rows show where the floor would sit.
 config opens a reader that this build registers. The note and the model read under that lens read
 the context beside each item. The `slate` reader reads a
 [slate](https://github.com/datapointchris/slate) tracker's focus and its active initiatives,
-through `GET /api/v1/focus` and `GET /api/v1/initiatives?status=active`. It keeps what it read for
-a short while, so a batch of drafts reads the tracker once. Where no table names a reader, or its
+through `GET /api/v1/focus` and `GET /api/v1/initiatives?status=active`. The list asks only for
+each initiative's title, summary and pursuits, and refuses an answer whose `Slate-Fields` header
+does not name all three. Each request names the reader as `fleet.caller.name=ingestion/lens/slate`
+in its `baggage`, so slate's spans count its reads apart. It keeps what it read for a short while,
+so a batch of drafts reads the tracker once. Where no table names a reader, or its
 table cannot open, each stage under the lens runs without a context, and the note's prompt says
 it has none. A read that fails or runs past its deadline costs only the context. The worker logs
 it, and the stage runs beside the last context read, or none. At start the worker logs each reader
