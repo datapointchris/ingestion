@@ -29,6 +29,7 @@ const (
 	libraryUnknownField       = "unknown_field"
 	libraryInvalidKey         = "invalid_key"
 	libraryItemTypeNotFound   = "item_type_not_found"
+	libraryListNotFound       = "list_not_found"
 )
 
 // The bounds on each call to the content library, past its own deadlines of
@@ -41,10 +42,11 @@ const (
 )
 
 // releaseSkewClaims bounds the wait for a library release that reads a field,
-// a key kind or an item type it refused. ingestion checks each key with its
-// own itemkey before it lands, so a library that refuses one runs an older
-// itemkey. A type that the library does not take waits for the library's
-// release that takes it. On the worker's backoff, ten claims span about three
+// a key kind, an item type or a list it refused. ingestion checks each key with
+// its own itemkey before it lands, so a library that refuses one runs an older
+// itemkey. A type or a list that the library does not keep yet waits for the
+// library's release that adds it, because the declared destinations name lists
+// apart from the library's own releases. On the worker's backoff, ten claims span about three
 // hours, twice what a library release and its deploy take. Past them, the task
 // fails with the refusal and both versions in its error, because a library
 // pinned or rolled back on purpose never takes it. Every claim of the task counts, whatever ended it.
@@ -75,8 +77,8 @@ func (s *Sender) SlotLimit() int { return 1 }
 
 // Run sends the task's item. An item that is not placed, archived or dropped,
 // and one the library holds at a later revision, end it done. A refusal that names what
-// was wrong with the body fails it. A refusal of a field or a key kind that
-// the running library does not read tries again for up to releaseSkewClaims
+// was wrong with the body fails it. A refusal of a field, a key kind, a type or
+// a list that the running library does not read tries again for up to releaseSkewClaims
 // claims, because the library and this service release apart, and the
 // library's release that reads it takes it. Every other failure tries again with the worker's backoff, and a library
 // that asked for a wait spends no attempt.
@@ -163,7 +165,7 @@ func (s *Sender) answer(task worker.Task, what string, req *http.Request) (worke
 			wait = time.Duration(seconds) * time.Second
 		}
 		return worker.Result{Outcome: server.OutcomeRetry, Error: &why, RetryAfter: wait, Wait: true}, false
-	case resp.StatusCode == http.StatusUnprocessableEntity && (refusal.Code == libraryUnknownField || refusal.Code == libraryItemTypeNotFound),
+	case resp.StatusCode == http.StatusUnprocessableEntity && (refusal.Code == libraryUnknownField || refusal.Code == libraryItemTypeNotFound || refusal.Code == libraryListNotFound),
 		resp.StatusCode == http.StatusBadRequest && refusal.Code == libraryInvalidKey:
 		why += "\n" + s.versions(req.Context())
 		if task.Attempts >= releaseSkewClaims {
