@@ -361,7 +361,7 @@ func (s reviewService) Playlists(ctx context.Context) ([]review.Playlist, error)
 		return nil, fmt.Errorf("%s is not on this machine's PATH, so no playlist is listed: type one", playlistsProgram)
 	}
 	var stderr strings.Builder
-	cmd := localprogram.Command(ctx, path, "playlists", "list", "--json")
+	cmd := localprogram.WithoutTerminal(ctx, path, "playlists", "list", "--json")
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {

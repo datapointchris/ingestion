@@ -22,6 +22,19 @@ func Command(ctx context.Context, program string, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, program, args...)
 }
 
+// WithoutTerminal is Command in a session of its own, with no controlling
+// terminal, for a run that a TUI starts in the background while it holds the
+// terminal. A program that would prompt, as ssh, gpg's pinentry and sudo do
+// through the terminal device, fails at once rather than read the keys the
+// TUI owns. When ctx ends, the whole process group is killed, so a helper the
+// program started dies with it.
+func WithoutTerminal(ctx context.Context, program string, args ...string) *exec.Cmd {
+	cmd := Command(ctx, program, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	return cmd
+}
+
 // Detached is a run of program with args under the caller's environment, in
 // a session of its own, so it outlives ctx, the caller and the terminal that
 // started it: a window's close hangs up no process outside its session. Its
