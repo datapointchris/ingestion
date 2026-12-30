@@ -298,7 +298,7 @@ func (s *Store) Update(ctx context.Context, fn func(*Tx) error) error {
 		return fmt.Errorf("begin a write: %w", err)
 	}
 	defer rollback(ctx, pgTx)
-	q := queries.New(pgTx)
+	q := queries.New(withoutNUL{pgTx})
 	if err := q.HoldWriteLock(ctx, writeLock); err != nil {
 		return fmt.Errorf("take the store's write lock: %w", err)
 	}

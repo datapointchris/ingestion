@@ -84,6 +84,8 @@ declared table. Each logged table carries `stored_order`, an identity column tha
 in the order they were written, and the outbox walks a table by its stamp, then `stored_order`.
 Every write runs through `Store.Update`. It holds the database's advisory lock until it commits,
 and reads its stamp once it holds it, so each write's stamp is later than every committed one.
+Its statements' arguments lose each NUL character through `withoutNUL`, because Postgres's text
+refuses the byte and jsonb its `\u0000` escape, which an outsider's PDF can carry.
 Each logged table's triggers refuse a row stamped other than by that write. A derived table, such
 as `sorted_parts`, is declared in `derived` with the function that rebuilds it from the logged
 tables. `Open` rebuilds it where it holds no row while its sources hold some, as after a load of
