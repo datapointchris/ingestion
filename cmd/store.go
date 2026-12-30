@@ -33,8 +33,11 @@ func postgresURL() (string, error) {
 			missing = append(missing, name)
 		}
 	}
-	if len(missing) > 0 {
-		return "", fmt.Errorf("the store is a Postgres database, and %s is not set, so there is no store to open", strings.Join(missing, ", "))
+	if len(missing) == 1 {
+		return "", fmt.Errorf("the store is a Postgres database, and %s is not set, so there is no store to open", missing[0])
+	}
+	if len(missing) > 1 {
+		return "", fmt.Errorf("the store is a Postgres database, and %s are not set, so there is no store to open", strings.Join(missing, ", "))
 	}
 	address := url.URL{
 		Scheme: "postgres",
