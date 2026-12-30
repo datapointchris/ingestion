@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -31,8 +32,21 @@ import (
 )
 
 // ErrBytesMissing is a blob row whose bytes neither the volume nor a live home
-// holds.
+// holds. A live home counts as lacking them only where its file holds other
+// bytes, or where its root lists files and none at its path.
 var ErrBytesMissing = errors.New("the blob's bytes are missing")
+
+// errNoFileAtHome is a home whose root lists files and holds no regular file
+// at the home's path.
+var errNoFileAtHome = errors.New("no file at the home's path")
+
+// HomeUnread is a blob whose bytes are kept only by reference, at a live home
+// that could not be read. The home may still hold them, so a later read may
+// find them.
+type HomeUnread struct{ err error }
+
+func (e *HomeUnread) Error() string { return "a home could not be read: " + e.err.Error() }
+func (e *HomeUnread) Unwrap() error { return e.err }
 
 // ErrKeyMismatch is an arrival naming a key other than the one its link or its
 // bytes derive.
@@ -454,15 +468,34 @@ func (l *Lander) openHome(name, path string) (*os.File, os.FileInfo, error) {
 	}
 	defer func() { _ = root.Close() }()
 	f, err := root.Open(filepath.FromSlash(path))
+	if errors.Is(err, fs.ErrNotExist) && listsAnything(root) {
+		return nil, nil, fmt.Errorf("open %s:%s: %w", name, path, errNoFileAtHome)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("open %s:%s: %w", name, path, err)
 	}
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil {
 		_ = f.Close()
-		return nil, nil, fmt.Errorf("%s:%s is not a regular file", name, path)
+		return nil, nil, fmt.Errorf("stat %s:%s: %w", name, path, err)
+	}
+	if !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("%s:%s is not a regular file: %w", name, path, errNoFileAtHome)
 	}
 	return f, info, nil
+}
+
+// listsAnything says whether root lists an entry. A share that failed to mount
+// lists none, as the folder scan reads it too.
+func listsAnything(root *os.Root) bool {
+	dir, err := root.Open(".")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = dir.Close() }()
+	names, _ := dir.Readdirnames(1)
+	return len(names) > 0
 }
 
 // modifiedStamp is a file's modification time as a home records it, to the
@@ -800,7 +833,8 @@ type Bytes struct {
 // store.ErrNoBlob where no row names sum, and ErrBytesMissing where no copy of
 // the bytes is left. Where the bucket could not answer, it still reads the
 // volume and each home, and answers the bucket's error only where neither
-// holds the bytes.
+// holds the bytes. Where a live home could not be read, and no other copy
+// holds the bytes, it answers a *HomeUnread.
 func (l *Lander) Open(ctx context.Context, sum string) (Bytes, error) {
 	blob, err := l.store.Blob(ctx, sum)
 	if err != nil {
@@ -818,37 +852,50 @@ func (l *Lander) Open(ctx context.Context, sum string) (Bytes, error) {
 	if err != nil {
 		return Bytes{Blob: blob}, err
 	}
+	var homeUnread error
 	for _, h := range homes {
 		f, info, err := l.openHome(h.Root, h.Path)
-		if err != nil {
-			continue
+		if err == nil {
+			var same bool
+			if same, err = holds(f, info, h, blob); same {
+				return Bytes{ReadSeekCloser: f, Blob: blob, Home: &h}, nil
+			}
+			_ = f.Close()
 		}
-		if holds(f, info, h, blob) {
-			return Bytes{ReadSeekCloser: f, Blob: blob, Home: &h}, nil
+		if err != nil && !errors.Is(err, errNoFileAtHome) && homeUnread == nil {
+			homeUnread = err
 		}
-		_ = f.Close()
 	}
 	if unread != nil {
 		return Bytes{Blob: blob}, unread
+	}
+	if homeUnread != nil {
+		return Bytes{Blob: blob}, fmt.Errorf("%s: %w", sum, &HomeUnread{err: homeUnread})
 	}
 	return Bytes{Blob: blob}, fmt.Errorf("%s: %w", sum, ErrBytesMissing)
 }
 
 // holds says whether f, the file at home h, still holds blob's bytes, and
-// leaves f at its start.
-func holds(f *os.File, info os.FileInfo, h store.Home, blob store.Blob) bool {
+// leaves f at its start. It answers an error where a read of f failed, which
+// says nothing of its bytes.
+func holds(f *os.File, info os.FileInfo, h store.Home, blob store.Blob) (bool, error) {
 	if info.Size() != blob.SizeBytes {
-		return false
+		return false, nil
 	}
 	if h.ModifiedTS != nil && *h.ModifiedTS == modifiedStamp(info.ModTime()) {
-		return true
+		return true, nil
 	}
 	w, err := Hash(f)
-	if err != nil || w.SHA256 != blob.SHA256 {
-		return false
+	if err != nil {
+		return false, fmt.Errorf("hash %s:%s: %w", h.Root, h.Path, err)
 	}
-	_, err = f.Seek(0, io.SeekStart)
-	return err == nil
+	if w.SHA256 != blob.SHA256 {
+		return false, nil
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return false, fmt.Errorf("seek %s:%s: %w", h.Root, h.Path, err)
+	}
+	return true, nil
 }
 
 // fill is have, or want where have is unset and want is not empty.
