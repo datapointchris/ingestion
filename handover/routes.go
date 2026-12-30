@@ -52,22 +52,25 @@ type SendAnswer struct {
 }
 
 // Routes are the route that builds a leased hand-over's body and the route
-// that queues the hand-over of past items.
-func Routes(st *store.Store, log *slog.Logger) server.Routes {
+// that queues the hand-over of past items, each under the homes whose files
+// travel whole.
+func Routes(st *store.Store, whole WholeHomes, log *slog.Logger) server.Routes {
 	if log == nil {
 		log = slog.Default()
 	}
 	return func(r *server.Router) {
-		r.Handle(server.RouteTaskHandOver, func(w http.ResponseWriter, req *http.Request) { body(w, req, st, log) })
-		r.Handle(server.RouteHandOvers, func(w http.ResponseWriter, req *http.Request) { send(w, req, st, log) })
+		r.Handle(server.RouteTaskHandOver, func(w http.ResponseWriter, req *http.Request) { body(w, req, st, whole, log) })
+		r.Handle(server.RouteHandOvers, func(w http.ResponseWriter, req *http.Request) { send(w, req, st, whole, log) })
 	}
 }
 
 // body answers the hand-over body of the item whose hand-over task the caller
 // leases, under the lease's token in the token query. It reads the item in one
 // snapshot, and streams the reading parse's units into the body's text, so
-// serve holds one unit at a time rather than the whole text.
-func body(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Logger) {
+// serve holds one unit at a time rather than the whole text. Where whole sends
+// the original's bytes, server.HandOverOriginal says so to the worker, because
+// the body that the library reads holds no such field.
+func body(w http.ResponseWriter, r *http.Request, st *store.Store, whole WholeHomes, log *slog.Logger) {
 	token, err := strconv.ParseInt(r.URL.Query().Get("token"), 10, 64)
 	if err != nil {
 		server.Refuse(w, http.StatusBadRequest, server.CodeInvalidQuery, "token is the lease token of the task, and the query names none")
@@ -95,8 +98,15 @@ func body(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Log
 		if !Finished(read.Records) {
 			return errNotFinished
 		}
-		head, parse := HeadOf(read.Records, declared)
+		head, parse := HeadOf(read.Records, declared, whole)
 		head.Revision = max(read.Revision, 1)
+		if o := head.Original; o != nil {
+			goes := server.HandOverOriginalPlace
+			if o.SendsBytes {
+				goes = server.HandOverOriginalBytes
+			}
+			w.Header().Set(server.HandOverOriginal, goes)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		started = true
@@ -215,7 +225,7 @@ const QueuePage = 100
 // send queues the hand-over of past items, a page of keys to a write, once
 // per Idempotency-Key, so a retry of a lost answer queues no second batch. A
 // retry of a request that stopped partway queues the items left.
-func send(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Logger) {
+func send(w http.ResponseWriter, r *http.Request, st *store.Store, whole WholeHomes, log *slog.Logger) {
 	var req SendRequest
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
@@ -261,7 +271,7 @@ func send(w http.ResponseWriter, r *http.Request, st *store.Store, log *slog.Log
 		err = st.Update(ctx, func(tx *store.Tx) error {
 			var keys []string
 			var err error
-			keys, after, done, err = Queue(ctx, tx, req.past(), after, want)
+			keys, after, done, err = Queue(ctx, tx, req.past(), after, want, whole)
 			answer.Keys = append(answer.Keys, keys...)
 			return err
 		})

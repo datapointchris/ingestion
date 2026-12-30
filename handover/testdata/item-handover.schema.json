@@ -250,7 +250,7 @@
         },
         "home": {
           "$ref": "#/$defs/OriginalHome",
-          "description": "Home is where the file lives, for one in a synced folder. The library keeps the bytes of every\nother one, and has to hold them before it takes the item."
+          "description": "Home is where the file lives, for one in a synced folder. A sender may put its bytes too, and\nthe library then answers them. The library has to hold the bytes of every other one before it\ntakes the item."
         }
       },
       "additionalProperties": false,

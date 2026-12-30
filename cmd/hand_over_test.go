@@ -20,6 +20,7 @@ import (
 	"github.com/datapointchris/goapiauth/authtest"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/handover"
 	"github.com/datapointchris/ingestion/itemkey"
@@ -211,6 +212,85 @@ func TestADroppedItemHasARowWithItsCauseAndIsOnNoList(t *testing.T) {
 	}
 	if held, _ := library.held(key); held.Revision != 2 || held.Outcome != "placed" || !slices.Equal(held.Lists, []string{"articles"}) {
 		t.Errorf("after the placement the library holds %s as %s, want revision 2 placed on articles", key, jsonOf(held))
+	}
+}
+
+// A books share that lists nothing, as one that failed to mount does, while
+// serve reads a book below homes_handed_over_whole for its hand-over: the
+// item goes to the library by its place, and the task tries again. Once the
+// share is back, the retry puts the book's bytes, read from its home through
+// serve's blob route, and the item still names its home. serve says so on the
+// body's answer, so the worker reads no list of its own.
+func TestABookWhoseShareIsAwayGoesByItsPlaceAndIsKeptWithItsBytesOnceTheShareIsBack(t *testing.T) {
+	books := t.TempDir()
+	const name, body = "shelf/whole.pdf", "a book whose bytes travel"
+	path := filepath.Join(books, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(body))
+	key, err := itemkey.FromFileSHA256(hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	extractors := standInBookExtractors(t)
+	p := newPipelineOver(t, extractors, afterStage(quiet), map[string]string{"books": books}, "books")
+	declarations := exampleSetWith(t, sideDefaults+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
+	p.apply(t, declarations)
+	library := newStandInLibrary(t, p.provider)
+	set, err := connectors.Read(declarations, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, _ := set.Connector("books-folder")
+	if _, err := connectors.ScanFolder(t.Context(), p.lander, folder, time.Now().Add(time.Minute), time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p.parse(t, extractors)
+	p.scanFindingNothing(t)
+
+	away := books + ".away"
+	if err := os.Rename(books, away); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(books, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sender := p.handOverSender(t, library)
+	claimed, err := p.worker.Claim(t.Context(), server.ClaimRequest{WorkerID: "test", Capabilities: []string{store.StageHandOver}, Version: "test", Max: 1, LeaseSeconds: 60})
+	if err != nil || len(claimed.Tasks) != 1 {
+		t.Fatalf("the worker claimed %+v, %v; want the book's hand-over", claimed, err)
+	}
+	task := claimed.Tasks[0]
+	result := sender.Run(t.Context(), task)
+	if result.Outcome != server.OutcomeRetry || result.Error == nil || !strings.Contains(*result.Error, server.CodeBlobHomeUnread) {
+		t.Errorf("with the share away the hand-over ended %+v, want a retry naming %s", result, server.CodeBlobHomeUnread)
+	}
+	if held, ok := library.held(key); !ok || held.Original == nil || held.Original.Home == nil || library.originals[held.Original.SHA256] != 0 {
+		t.Errorf("with the share away the library holds %s as %s, want the item by its place and no bytes", key, jsonOf(held))
+	}
+	if err := p.worker.Report(t.Context(), task.ID, server.ReportRequest{Token: task.LeaseToken, TaskResult: result}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(books); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(away, books); err != nil {
+		t.Fatal(err)
+	}
+
+	if ran := p.run(t, sender); ran != 1 {
+		t.Fatalf("the worker ran %d hand-overs once the share was back, want the retry", ran)
+	}
+	held, ok := library.held(key)
+	if !ok || held.Original == nil || held.Original.Home == nil || *held.Original.Home != (handover.Home{Root: "books", Path: name}) {
+		t.Fatalf("the library holds %s as %s, want its original at books:%s", key, jsonOf(held), name)
+	}
+	if kept := library.originals[held.Original.SHA256]; kept != int64(len(body)) {
+		t.Errorf("the library keeps %d bytes of the book's original, want its %d", kept, len(body))
 	}
 }
 

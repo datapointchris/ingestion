@@ -93,6 +93,17 @@ func (r Route) Target(values ...string) string {
 	return strings.Join(segments, "/")
 }
 
+// HandOverOriginal is the header on RouteTaskHandOver's answer that says how
+// the item's original goes to the content library, on every body that names
+// one. HandOverOriginalBytes asks the worker to put the original's bytes
+// before the item, and HandOverOriginalPlace to send its place alone. The
+// handover package's originalOf decides which.
+const (
+	HandOverOriginal      = "Hand-Over-Original"
+	HandOverOriginalBytes = "bytes"
+	HandOverOriginalPlace = "place"
+)
+
 // The route table. Each package registers its rows with Router.Handle, and a
 // client sends through the row of the route it calls.
 var (

@@ -83,32 +83,41 @@ func (c *Client) TaskParse(ctx context.Context, id string, token int64, pick sto
 // parse's text of many megabytes.
 const handOverTimeout = 2 * time.Minute
 
+// HandOver is a hand-over's body as serve built it, and whether serve asked
+// for the original's bytes to go before it.
+type HandOver struct {
+	Body []byte
+	// OriginalBytes is true where serve's answer carried
+	// server.HandOverOriginal as server.HandOverOriginalBytes.
+	OriginalBytes bool
+}
+
 // TaskHandOver reads the hand-over body of the item whose task id the caller
 // leases under token, up to limit bytes. A longer body fails.
-func (c *Client) TaskHandOver(ctx context.Context, id string, token int64, limit int64) ([]byte, error) {
+func (c *Client) TaskHandOver(ctx context.Context, id string, token int64, limit int64) (HandOver, error) {
 	ctx, cancel := context.WithTimeout(ctx, handOverTimeout)
 	defer cancel()
 	path := server.RouteTaskHandOver.Target(id) + "?token=" + strconv.FormatInt(token, 10)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, http.NoBody)
 	if err != nil {
-		return nil, err
+		return HandOver{}, err
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return HandOver{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, refusal(http.MethodGet, path, resp)
+		return HandOver{}, refusal(http.MethodGet, path, resp)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("read the answer to GET %s: %w", path, err)
+		return HandOver{}, fmt.Errorf("read the answer to GET %s: %w", path, err)
 	case int64(len(raw)) > limit:
-		return nil, fmt.Errorf("GET %s answered more than %d bytes", path, limit)
+		return HandOver{}, fmt.Errorf("GET %s answered more than %d bytes", path, limit)
 	}
-	return raw, nil
+	return HandOver{Body: raw, OriginalBytes: resp.Header.Get(server.HandOverOriginal) == server.HandOverOriginalBytes}, nil
 }
 
 // ScannedParse reads the parse that task's claim named, with the findings of

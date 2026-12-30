@@ -86,13 +86,14 @@ type Finding struct {
 }
 
 // Original is the file that the item came from. Home is where it lives in a
-// synced folder, and the library holds the bytes of every other one before it
-// takes the item.
+// synced folder. SendsBytes says whether the hand-over puts its bytes before
+// the item, as originalOf alone decides, and the body never carries it.
 type Original struct {
-	SHA256    string `json:"sha256"`
-	MediaType string `json:"media_type"`
-	SizeBytes int64  `json:"size_bytes"`
-	Home      *Home  `json:"home,omitempty"`
+	SHA256     string `json:"sha256"`
+	MediaType  string `json:"media_type"`
+	SizeBytes  int64  `json:"size_bytes"`
+	Home       *Home  `json:"home,omitempty"`
+	SendsBytes bool   `json:"-"`
 }
 
 // Home is a file's place under one of serve's homes.
@@ -100,6 +101,11 @@ type Home struct {
 	Root string `json:"root"`
 	Path string `json:"path"`
 }
+
+// WholeHomes is each root of serve's homes whose files the hand-over may put
+// whole, as serve's homes_handed_over_whole lists them. originalOf decides
+// which of those files go. The body still names each such original's home.
+type WholeHomes []string
 
 // Annotation is one critique of the item, by the version of the prompt that
 // it answered.
@@ -177,14 +183,15 @@ type SetInForce func() (connectors.Set, bool)
 
 // HeadOf is r's head at revision 0, with the reading parse that its body
 // carries, and nil where r holds no done parse. declared gives the
-// destinations and marks that its lists come from.
-func HeadOf(r store.ItemRecords, declared SetInForce) (Head, *store.Output) {
+// destinations and marks that its lists come from, and whole the homes whose
+// files may go whole.
+func HeadOf(r store.ItemRecords, declared SetInForce, whole WholeHomes) (Head, *store.Output) {
 	outcome, decided := r.Outcome()
 	h := Head{
 		Key: r.Item.Key, Type: typeOf(r.Item), Title: r.Item.Title, URL: r.Item.URL,
 		Creator: landing.ReadRoles(r.Sightings).Channel, PublishedAt: r.Item.SourceTS, ArrivedAt: r.Item.CreatedTS,
 		Flow: r.Item.FlowID, Outcome: outcome, Liked: likedOf(r, outcome, decided), Zone: r.Item.Zone,
-		ScanCleared: store.ScanCleared(r.Item, r.Outputs), Original: originalOf(r),
+		ScanCleared: store.ScanCleared(r.Item, r.Outputs), Original: originalOf(r, whole),
 		Annotations: append(critiquesOf(r.Outputs), textNotReadOf(r)...),
 		Note:        noteOf(r.Decisions), Tags: tagsOf(r.Sightings), Lists: listsOf(r, outcome, decided, declared),
 	}
@@ -200,15 +207,21 @@ func HeadOf(r store.ItemRecords, declared SetInForce) (Head, *store.Output) {
 	return h, parse
 }
 
-// Digest names what a hand-over of r sends: its head and the parse whose text
-// it carries. Two reads that digest alike send the same body.
-func Digest(r store.ItemRecords, declared SetInForce) (string, error) {
-	h, parse := HeadOf(r, declared)
+// Digest names what a hand-over of r sends: its head, the parse whose text it
+// carries, and whether the bytes of an original with a home go too. Two reads
+// that digest alike send the same body and the same bytes.
+func Digest(r store.ItemRecords, declared SetInForce, whole WholeHomes) (string, error) {
+	h, parse := HeadOf(r, declared, whole)
 	var ref struct {
 		Head  Head    `json:"head"`
 		Parse *string `json:"parse"`
+		// HomeSentWhole is left out where false. An original with no home
+		// always sends its bytes, so only an item whose home's file goes
+		// whole moves its digest.
+		HomeSentWhole bool `json:"home_sent_whole,omitempty"`
 	}
 	ref.Head = h
+	ref.HomeSentWhole = h.Original != nil && h.Original.Home != nil && h.Original.SendsBytes
 	if parse != nil {
 		named := parse.Producer + "@" + parse.ProducerVersion + "@" + parse.UpdatedTS
 		ref.Parse = &named
@@ -249,8 +262,11 @@ func causeWords(cause string) string {
 }
 
 // originalOf is the item's file, with its first live home, and nil where the
-// item holds no bytes, or holds more than the library keeps and no home.
-func originalOf(r store.ItemRecords) *Original {
+// item holds no bytes, or holds more than the library keeps and no home. It
+// alone decides whether the hand-over puts the file's bytes: up to
+// MaxOriginalBytes, a file with no home goes whole, and so does one whose
+// home's root is one of whole. Every other file goes by its place.
+func originalOf(r store.ItemRecords, whole WholeHomes) *Original {
 	if r.Blob == nil {
 		return nil
 	}
@@ -264,9 +280,11 @@ func originalOf(r store.ItemRecords) *Original {
 			break
 		}
 	}
-	if o.Home == nil && o.SizeBytes > MaxOriginalBytes {
+	fits := o.SizeBytes <= MaxOriginalBytes
+	if o.Home == nil && !fits {
 		return nil
 	}
+	o.SendsBytes = fits && (o.Home == nil || slices.Contains(whole, o.Home.Root))
 	return o
 }
 

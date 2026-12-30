@@ -105,6 +105,7 @@ func (h blobHandlers) read(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	b, err := h.lander.Open(r.Context(), sum)
+	var homeUnread *landing.HomeUnread
 	switch {
 	case errors.Is(err, store.ErrNoBlob):
 		Refuse(w, http.StatusNotFound, CodeBlobNotFound, "no blob %s", sum)
@@ -112,6 +113,10 @@ func (h blobHandlers) read(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, landing.ErrBytesMissing):
 		h.log.ErrorContext(r.Context(), "a blob row's bytes are missing", "sha256", sum)
 		Refuse(w, http.StatusNotFound, CodeBlobBytesMissing, "blob %s has a row, and its bytes are missing", sum)
+		return
+	case errors.As(err, &homeUnread):
+		h.log.ErrorContext(r.Context(), "a blob's home could not be read", "sha256", sum, "error", err)
+		Refuse(w, http.StatusServiceUnavailable, CodeBlobHomeUnread, "blob %s is kept at a home that serve could not read", sum)
 		return
 	case err != nil:
 		h.internal(w, r, "read a blob", err)

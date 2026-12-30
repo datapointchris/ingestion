@@ -139,6 +139,11 @@ public_url = "https://ingestion.example.com"
 # version. Once the collector accepts a record, the
 # outbox moves past it, so a record filed elsewhere first never ships again.
 records_otlp_url = "http://collector.example.com:4318/v1/logs"
+# Optional: each [serve.homes] root whose files the hand-over puts in the
+# content library, beside each item's place there. A file larger than the
+# library keeps, and every file below a root left out, goes by its place alone.
+# serve refuses to start where it names a root that [serve.homes] does not.
+homes_handed_over_whole = ["books"]
 
 # Each named root's directory. A file under a root lands by reference, as
 # <root>:<path below it>, rather than as a copy in the blob store.
@@ -373,7 +378,9 @@ object. A write spools to the temporary directory first, because the hash names 
 no bucket, each blob is the file `blobs/sha256/<first two>/<rest>` below `state_dir`. A file under
 a `[serve.homes]` root is read where it lies instead. Its size and modification time are recorded
 when it lands. A file whose size or time differs is hashed again before it is served, and is not
-served where its bytes changed. `ingestion blobs unpaired` names each blob in the store that no
+served where its bytes changed. A home that cannot be read, or whose root lists nothing as a share
+that failed to mount does, answers 503 `blob_home_unread`, and is never read as bytes gone.
+`ingestion blobs unpaired` names each blob in the store that no
 row names, and each row whose bytes are missing. It exits 3 where it names any, and 1 where it
 could not compare. It also names each row older than an hour that no item, owner, home or output
 names, such as a page that a poll kept for an item that already held its bytes. Those set no exit
@@ -2460,7 +2467,17 @@ Queued the hand-over of 10 items.
     before the service held the stage.
   - `--changed` queues each item handed over before whose hand-over now sends something else with
     no write since, at its next revision. A release that sends a new field leaves every past item
-    so, because no write touched it.
+    so, because no write touched it. So does a root that joins `[serve] homes_handed_over_whole`,
+    for each item below it.
+- **An original goes to the content library as bytes, or by its place below a home.** The worker
+  puts the bytes of an original with no home before the item. Below a root that
+  `homes_handed_over_whole` names, it puts them too, read from the home through serve, and the item
+  still names its home. A file larger than the library keeps goes by its place alone. serve says
+  which on each body's answer, as `Hand-Over-Original: bytes` or `place`, so the rule has one
+  owner. Below such a root, a home's file whose bytes differ from the ones that landed fails its
+  hand-over, because serve refuses to read it. A home that serve could not read, such as a share
+  that is down or lists nothing, tries again. An item whose home's bytes did not go still goes to
+  the library by its place, and its task ends as its bytes did.
 - **A hand-over that the content library refuses for a field, a key or an item type it does not
   read waits for the library's release that reads it.** The library and this service release
   apart, so a new field, key kind or type can reach the library before the release that reads it. The task tries again with the worker's

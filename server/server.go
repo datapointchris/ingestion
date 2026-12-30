@@ -130,7 +130,10 @@ const (
 	// CodeBlobBytesMissing is a blob whose row holds and whose bytes are gone,
 	// which the unpaired report also names.
 	CodeBlobBytesMissing = "blob_bytes_missing"
-	CodeDigestMismatch   = "digest_mismatch"
+	// CodeBlobHomeUnread is a blob kept only at a home that serve could not
+	// read, such as a share that is down. A later read may find its bytes.
+	CodeBlobHomeUnread = "blob_home_unread"
+	CodeDigestMismatch = "digest_mismatch"
 )
 
 // Refusal is the body of every answer that refuses a request, as goapiauth's
