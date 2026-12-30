@@ -4,7 +4,7 @@ ingestion takes items in from outside sources: exports, feeds, playlists, watche
 links pushed from a phone or a browser. It takes the person's own captures too: a memo, or a note
 typed at a desk, each under the label that places it. It lands each item once under one key, then
 parses and scans it. It gates the item by quality and by side, and delivers it to the one place it belongs. It is a
-Go service on Postgres with a leasing worker, and the same binary is the CLI that talks to it.
+Go service on SQLite with a leasing worker, and the same binary is the CLI that talks to it.
 
 ingestion runs only on the fleet's boxes, so this repo names the fleet's own tools freely. The
 critique's prompt names `learning`, for one. A deployment's connector declarations live outside
@@ -17,14 +17,13 @@ command. Each command's file adds the command to its parent from its own `init`.
 `rootCmd`, or a group such as `itemsCmd` for `mark.go` and `gatesCmd` for `routing_rules.go`.
 `config.go` reads the config file, and `help_wrap.go` wraps help text. Neither holds a command.
 
-Every other package sits flat beside `main.go`, one per stage, with no `internal/` or `pkg/`. Five
+Every other package sits flat beside `main.go`, one per stage, with no `internal/` or `pkg/`. Four
 kinds of package nest one level down:
 
 - the TUI's tabs, under `views/`: `views/review` and `views/history`
 - a stage's own command: `redditexport/bookmarklet` and `scan/build-rules`
 - a test's stand-in for another service: `lens/slatestandin`
 - the client module's fake: `client/ingestionfake`
-- the store's generated queries and a test's database: `store/queries` and `store/storetest`
 
 A package is created with its stage's first code, never ahead of it. A stage's code goes in its
 own package.
@@ -60,33 +59,23 @@ validated against the document.
 `examples/declarations/` holds a declaration set to start from. A test reads it whole and checks
 each file against its schema.
 
-`store/` keeps the store's rows in Postgres through pgx. `store/migrations/` holds the schema as
-goose migrations. `ingestion store migrate` applies them as the database's owner, from the
-release's migrate Job, and serve logs in as a role that changes no schema. A migration has no
-down section, because one run by mistake would drop rows. A migration leaves the schema readable
-and writable by the release before it, because that release serves until the new one replaces
-it. `Open` refuses a database that lacks a migration of this build, and allows a newer one, so a
-reverted release keeps a later one's columns.
-
-`store/queries/` holds each query as SQL, and sqlc generates its Go beside it, reading the
-migrations as the schema. So a query that names a column no migration makes fails `sqlc
-generate`, and the `sqlc-diff` hook fails on generated Go that its SQL no longer makes. A
-record's JSON names are its columns, so `fromRow` and `toParams` convert between a record and a
-query's row through JSON, and refuse a pair whose names differ. Two statements stay outside
-sqlc, because each takes a table's name from `Tables`: the outbox's walk, through `ReadRows`, and
-the read of which items a write touched.
-
-A stage declares each table it adds in `store/tables.go`, naming its key, its stamp, its text
-columns, and whether it appends or upserts. `Open` refuses a table that is neither declared there
-nor listed as unlogged, and a declared one whose key or guards differ. The outbox ships every
-declared table. Each logged table carries `stored_order`, an identity column that numbers its rows
-in the order they were written, and the outbox walks a table by its stamp, then `stored_order`.
-Every write runs through `Store.Update`. It holds the database's advisory lock until it commits,
-and reads its stamp once it holds it, so each write's stamp is later than every committed one.
-Each logged table's triggers refuse a row stamped other than by that write. A derived table, such
-as `sorted_parts`, is declared in `derived` with the function that rebuilds it from the logged
-tables. `Open` rebuilds it where it holds no row while its sources hold some, as after a load of
-the store's rows.
+`store/` holds one `.sql` file per stage, converged on every open, with no numbered migrations.
+A new table or index converges through its `CREATE … IF NOT EXISTS`. A file's `CREATE TABLE` never
+changes a table that exists, so a column added to one converges through the `ALTER TABLE … ADD
+COLUMN` that `converge` runs where the table lacks it, carrying the column's type, `NOT NULL` and
+default and no other constraint. SQLite can neither make a column nullable nor change a table
+constraint, such as a `CHECK`, in place. So a table whose file does either is rebuilt with every
+row kept, after `converge` copies the store's file beside it. Such a change raises
+`store.SchemaGeneration`. The store keeps the highest generation that converged it in `PRAGMA
+user_version`, and a build of an older generation rebuilds none of its tables, so a reverted
+release keeps a later one's columns. A stage declares each table it adds
+in `store/tables.go`, naming its key, its stamp, its text columns, and whether it appends or
+upserts. `Open` refuses a table that is neither declared there nor listed as unlogged, and the
+outbox ships every declared table. A virtual table, such as the FTS5 index `sorted_parts`, is
+declared in `derived` with the function that rebuilds it from the logged tables. SQLite alters no
+virtual table, so where the files change one's definition, `Open` drops it and rebuilds it whole.
+Every write runs through `Store.Update`, and each logged
+table's triggers refuse a row stamped other than by that write.
 
 `deploy/` holds the Kubernetes manifests, and `release/` the scripts that the release job runs to
 pin and publish them. The `Dockerfile` builds the one image that `serve` and `worker run` share.
@@ -103,8 +92,8 @@ group. `markdown-sections` parses a note, one unit per heading. Each capture's s
 `topics`. That stage's answer splits the capture into runs of units, each with a guess at its
 label and its mood, which its `topics` row keeps. Its prompt quotes, as examples, the parts that
 a person sorted whose text is most like the capture's, as DSPy's `KNNFewShot` picks its
-demonstrations. The claim reads them from `sorted_parts`, a full-text index ranked by `ts_rank`
-over a bounded set of the capture's words. serve lands each run as a topic, an item of the owner's under
+demonstrations. The claim reads them from `sorted_parts`, an FTS5 index by `bm25` over a bounded
+set of the capture's words. serve lands each run as a topic, an item of the owner's under
 `<capture key>#<n>` with the capture as its parent. Each topic takes a sighting from each of the capture's connectors, with
 that sighting's tags and context, and a parse of its units, and passes the line from its scan on.
 So a labeled capture's topic takes its label at the tag rung. The capture itself reads `split`
@@ -479,17 +468,17 @@ inputs and its version, and gets back the structured answer.
 
 ## The service is the one writer, and a worker does the heavy work
 
-- **`ingestion serve` is the single writer**, run as a Deployment of one that Recreate replaces,
-  so one serve runs at a time. It holds the store and the blob store, serves the API, schedules
-  polls, runs the cheap stages and ships the outbox.
+- **`ingestion serve` is the single writer**, run as a one-replica StatefulSet. It holds the SQLite
+  store and the blob store, serves the API, schedules polls, runs the cheap stages and ships the
+  outbox.
 - **The blob store is the S3 bucket that `[serve.blobs] bucket` names, or else a volume.**
   `blobbucket` reaches the bucket through aws-sdk-go-v2, with the SDK's default checksums and
   path-style addressing. Each put names the bytes' SHA-256, so the store refuses other bytes. A
   write spools to the temporary directory first, because the hash names the object.
   `volume_fallback` reads a blob that the bucket lacks from the volume, until `blobs
-  copy-to-bucket` has put every one there. A read that the bucket cannot answer still reads the
-  volume and each live home. The release's serve mounts no volume, so it names a bucket and no
-  fallback.
+  copy-to-bucket` has put every one there. `deploy/blobs-copy.yaml` runs that copy every hour
+  as a CronJob, so a failed run leaves the release Ready and the next one copies what is left.
+  A read that the bucket cannot answer still reads the volume and each live home.
 - **`ingestion worker run` runs the same image as a Deployment.** It leases tasks by capability
   under a fencing token. It reads and writes bytes through the service's blob routes, so a heavy
   extractor never shares memory with the writer. This is the external task pattern that Camunda
@@ -598,12 +587,6 @@ inputs and its version, and gets back the structured answer.
 `task test` runs `go test ./...`, the whole suite, which is also what CI runs. The commit hook runs
 `go test -short ./...`, so a slow test checks `testing.Short()` and skips. A new test pins behavior
 that a user reaches and no other test already pins.
-
-A test that opens a store takes it from `storetest`, on a database of its own. That database is
-a copy of one template that the owner role migrated, and the test logs in as the app role with
-the cluster's grants. The server is the one `TEST_DATABASE_URL` names, logged in as its
-superuser. Without it, testcontainers starts `postgres:16-alpine`, and a short run skips each such
-test instead.
 
 A test that runs `yr` carries the `yr` build tag, and `validate.yml` runs those tests with the
 pinned `yr` over the ATR-shaped rules in `scan/testdata/atr`. Its `image` job builds the

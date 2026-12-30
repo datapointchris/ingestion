@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -20,7 +21,6 @@ import (
 	"github.com/datapointchris/ingestion/store"
 	"github.com/datapointchris/ingestion/worker"
 	"github.com/datapointchris/ingestion/ypl"
-	"github.com/jackc/pgx/v5"
 )
 
 // landCapturedVideos is a pipeline under the ypl connector ypl-capture. Its poll
@@ -39,7 +39,7 @@ func landCapturedVideos(t *testing.T, stand *standInYPL, api string, ids ...stri
 	if ran := p.run(t, handlers[store.PollCapability(ypl.Source)]); ran != 1 {
 		t.Fatalf("%d polls ran, want 1", ran)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE capability = $1`, extract.Capability(ypl.CaptionsExtractor)); n != len(ids) {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE capability = ?`, extract.Capability(ypl.CaptionsExtractor)); n != len(ids) {
 		t.Fatalf("the poll queued %d captions parses, want %d", n, len(ids))
 	}
 	return p, handlers
@@ -82,9 +82,9 @@ func units(parse []store.Unit) []string {
 func parseOutput(t *testing.T, p *pipeline, key, producer string) (state string, answer map[string]any, failure string) {
 	t.Helper()
 	var raw, errText *string
-	err := p.st.Reader().QueryRow(t.Context(), `SELECT state, answer, error FROM outputs WHERE item_key = $1 AND stage = $2 AND producer = $3`,
+	err := p.st.Reader().QueryRowContext(t.Context(), `SELECT state, answer, error FROM outputs WHERE item_key = ? AND stage = ? AND producer = ?`,
 		key, store.StageParse, producer).Scan(&state, &raw, &errText)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil, ""
 	}
 	if err != nil {
@@ -151,7 +151,7 @@ func TestAVideoParsesFromItsCaptionsByChapterOrByFiveMinuteBlock(t *testing.T) {
 			t.Errorf("%s's captions parse ended %s with answer %v, want done with its %s track", c.key, state, answer, c.kind)
 		}
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageScan); n != 2 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageScan); n != 2 {
 		t.Errorf("%d scans queued, want one per video", n)
 	}
 }
@@ -175,10 +175,10 @@ func TestAVideoWithNoCaptionTrackDefersItsParseToWhisper(t *testing.T) {
 	if state, answer, _ := parseOutput(t, p, key, ypl.CaptionsExtractor.Name); state != store.OutputDeferred || answer["track"] != nil {
 		t.Fatalf("the captions parse ended %s with answer %v, want deferred with no track", state, answer)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE capability = $1 AND state = $2`, whisperCapability, store.TaskQueued); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE capability = ? AND state = ?`, whisperCapability, store.TaskQueued); n != 1 {
 		t.Errorf("%d Whisper parses queued, want 1", n)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageScan); n != 0 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageScan); n != 0 {
 		t.Errorf("%d scans queued over the description alone, want none", n)
 	}
 	queue, err := p.st.ReviewQueue(t.Context())
@@ -203,7 +203,7 @@ func TestAVideoWithNoCaptionTrackDefersItsParseToWhisper(t *testing.T) {
 		answer["model"] != extract.WhisperModel || answer["language"] != "en" {
 		t.Errorf("the Whisper parse ended %s with answer %v and error %q, want done by %s in en", state, answer, failure, extract.WhisperModel)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageScan); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageScan); n != 1 {
 		t.Errorf("%d scans queued after the Whisper parse, want 1", n)
 	}
 }
@@ -326,7 +326,7 @@ func TestAVideoWhoseWhisperParseLapsesUntilItFailsWaitsInReview(t *testing.T) {
 		}
 		p.advance(2 * time.Minute)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE capability = $1 AND state = $2`, extract.Capability(ypl.WhisperExtractor), store.TaskFailed); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE capability = ? AND state = ?`, extract.Capability(ypl.WhisperExtractor), store.TaskFailed); n != 1 {
 		t.Fatalf("%d Whisper parses failed after their leases lapsed, want 1", n)
 	}
 	if !inReview(t, p, key, store.ReasonNoParse) {

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 )
 
@@ -27,13 +28,13 @@ type Rating struct {
 // AddRating appends a rating of an item, numbered after the item's last, and
 // answers it as written.
 func (t *Tx) AddRating(ctx context.Context, r Rating) (Rating, error) {
-	last, err := t.q.LastRatingSequence(ctx, r.ItemKey)
-	if err != nil {
+	var last sql.NullInt64
+	if err := t.tx.QueryRowContext(ctx, `SELECT max(sequence) FROM ratings WHERE item_key = ?`, r.ItemKey).Scan(&last); err != nil {
 		return r, fmt.Errorf("number a rating of %s: %w", r.ItemKey, err)
 	}
-	r.Sequence = int(last) + 1
+	r.Sequence = int(last.Int64) + 1
 	r.RatedTS = t.stamp()
-	return r, put(ctx, "ratings", r, t.q.InsertRating)
+	return r, t.put(ctx, table("ratings"), r)
 }
 
 // NewestRating is the item's newest rating, its label, and false where

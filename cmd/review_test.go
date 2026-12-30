@@ -127,9 +127,9 @@ type gateCounts struct {
 func (p *pipeline) gated(t *testing.T) gateCounts {
 	t.Helper()
 	c := gateCounts{review: map[string]int{}}
-	c.saves = p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, redditexport.MediaTypeSave)
-	c.waiting = p.count(t, `SELECT count(*) FROM items WHERE media_type = $1 AND phase = 'waiting'`, redditexport.MediaTypeSave)
-	if n := p.count(t, `SELECT count(*) FROM items i WHERE media_type = $1 AND phase != 'waiting'
+	c.saves = p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, redditexport.MediaTypeSave)
+	c.waiting = p.count(t, `SELECT count(*) FROM items WHERE media_type = ? AND phase = 'waiting'`, redditexport.MediaTypeSave)
+	if n := p.count(t, `SELECT count(*) FROM items i WHERE media_type = ? AND phase != 'waiting'
 		AND EXISTS (SELECT 1 FROM outputs o WHERE o.item_key = i.key AND o.stage = 'scan' AND o.state = 'done')
 		AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.item_key = i.key AND d.gate = 'side')`, redditexport.MediaTypeSave); n != 0 {
 		t.Errorf("%d scanned saves hold no side decision and wait at no model stage", n)
@@ -229,7 +229,7 @@ func holdsToLibrary(t *testing.T, schema *jsonschema.Schema, raw []byte, what st
 func (p *pipeline) holdDecisionRecordsToSchema(t *testing.T, key string) {
 	t.Helper()
 	i := slices.IndexFunc(store.Tables, func(tab store.Table) bool { return tab.Name == "decisions" })
-	rows, err := store.ReadRows(t.Context(), p.st.Reader(), store.Tables[i], `item_key = $1`, key)
+	rows, err := store.ReadRows(t.Context(), p.st.Reader(), store.Tables[i], `item_key = ?`, key)
 	if err != nil || len(rows) == 0 {
 		t.Fatalf("read %d decisions of %s, %v", len(rows), key, err)
 	}
@@ -331,7 +331,7 @@ func TestASaveIsPlacedByItsRuleOrWaitsInReviewForAPersonToPlace(t *testing.T) {
 		t.Errorf("after both placements the review queue holds %v, want nothing", c.review)
 	}
 	if status, raw := post("drop", `{"cause":"low-quality","login":"alice"}`); status != http.StatusOK ||
-		p.count(t, `SELECT count(*) FROM marks WHERE item_key = $1`, unparsable.Key) != 0 {
+		p.count(t, `SELECT count(*) FROM marks WHERE item_key = ?`, unparsable.Key) != 0 {
 		t.Errorf("a service's drop for low quality answered %d: %s, and left marks, want the drop with no mark, since it holds no marks scope", status, raw)
 	}
 
@@ -460,17 +460,17 @@ func TestARatedPlacementOverTheGatesDropTeachesTheGateOnce(t *testing.T) {
 		t.Fatalf("a repeated placement with a rating printed %q, %v", out, err)
 	}
 	var newest int
-	if err := p.st.Reader().QueryRow(t.Context(), `SELECT score FROM ratings WHERE item_key = 'reddit/t3_aa1' ORDER BY sequence DESC LIMIT 1`).Scan(&newest); err != nil {
+	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT score FROM ratings WHERE item_key = 'reddit/t3_aa1' ORDER BY sequence DESC LIMIT 1`).Scan(&newest); err != nil {
 		t.Fatal(err)
 	}
 	if newest != 2 {
 		t.Errorf("the repeated placement left the newest rating at %d, want 2", newest)
 	}
-	rows, err := p.st.Reader().Query(t.Context(), `SELECT item_key || ' ' || kind || ' ' || agreement FROM gate_trust_decisions ORDER BY item_key`)
+	rows, err := p.st.Reader().QueryContext(t.Context(), `SELECT item_key || ' ' || kind || ' ' || agreement FROM gate_trust_decisions ORDER BY item_key`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var words []string
 	for rows.Next() {
 		var w string

@@ -3,8 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
-
-	"github.com/datapointchris/ingestion/store/queries"
+	"strings"
 )
 
 // Topic is one topic of a memo, as topics holds it.
@@ -44,8 +43,8 @@ func (t *Tx) PutTopics(ctx context.Context, topics []Topic) (bool, error) {
 		return false, nil
 	}
 	memo := topics[0].ItemKey
-	held, err := t.q.CountTopics(ctx, memo)
-	if err != nil {
+	var held int
+	if err := t.tx.QueryRowContext(ctx, `SELECT count(*) FROM topics WHERE item_key = ?`, memo).Scan(&held); err != nil {
 		return false, fmt.Errorf("count %s's topics: %w", memo, err)
 	}
 	if held > 0 {
@@ -56,7 +55,7 @@ func (t *Tx) PutTopics(ctx context.Context, topics []Topic) (bool, error) {
 			return false, fmt.Errorf("one write holds one memo's topics, numbered from 1, not %s #%d", topic.ItemKey, topic.N)
 		}
 		topic.CreatedTS = t.stamp()
-		if err := put(ctx, "topics", topic, t.q.InsertTopic); err != nil {
+		if err := t.put(ctx, table("topics"), topic); err != nil {
 			return false, err
 		}
 	}
@@ -65,23 +64,27 @@ func (t *Tx) PutTopics(ctx context.Context, topics []Topic) (bool, error) {
 
 // Topics reads the topics of the memo under key, in order.
 func (t *Tx) Topics(ctx context.Context, key string) ([]Topic, error) {
-	return fromRows[Topic](t.q.TopicsOf(ctx, key))
+	return readInto[Topic](ctx, t.tx, table("topics"), `item_key = ? ORDER BY n`, key)
 }
 
 // TopicOf reads the topic whose item is the part under key, and is false
 // where no capture split one off under it.
 func (t *Tx) TopicOf(ctx context.Context, key string) (Topic, bool, error) {
-	return fromRow[Topic](t.q.TopicOfPart(ctx, key))
+	return first[Topic](ctx, t.tx, table("topics"), `child_key = ?`, key)
 }
 
 // topicsOfParts reads the topic of each part among keys, by its item's key,
 // and leaves out each key that no capture split off.
-func topicsOfParts(ctx context.Context, q *queries.Queries, keys []string) (map[string]Topic, error) {
+func topicsOfParts(ctx context.Context, db querier, keys []string) (map[string]Topic, error) {
 	out := map[string]Topic{}
 	if len(keys) == 0 {
 		return out, nil
 	}
-	rows, err := fromRows[Topic](q.TopicsOfParts(ctx, keys))
+	args := make([]any, len(keys))
+	for i, k := range keys {
+		args[i] = k
+	}
+	rows, err := readInto[Topic](ctx, db, table("topics"), `child_key IN (?`+strings.Repeat(", ?", len(keys)-1)+`)`, args...)
 	if err != nil {
 		return nil, err
 	}

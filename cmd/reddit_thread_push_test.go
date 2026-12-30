@@ -90,12 +90,12 @@ func TestEachLabelPlacesAPushedRedditThreadWhereItPlacesALink(t *testing.T) {
 			tags = `["` + row.label + `"]`
 		}
 		if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key JOIN items e ON e.key = i.parent_key
-			WHERE i.key = $1 AND i.media_type = $2 AND s.connector = 'phone' AND s.tags = $3 AND s.context = $4 AND e.media_type = $5`,
+			WHERE i.key = ? AND i.media_type = ? AND s.connector = 'phone' AND s.tags = ? AND s.context = ? AND e.media_type = ?`,
 			keys[i], redditexport.MediaTypeSave, tags, captureContext, redditexport.MediaTypeExport); n != 1 {
 			t.Errorf("%d saves under %s hold the label %q and the context on the phone's sighting with their export as parent, want 1", n, keys[i], row.label)
 		}
 	}
-	if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key WHERE i.media_type = $1 AND s.tags != '[]'`,
+	if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key WHERE i.media_type = ? AND s.tags != '[]'`,
 		redditexport.MediaTypeExport); n != 0 {
 		t.Errorf("%d exports hold a tag, want none, because the label places the save alone", n)
 	}
@@ -136,8 +136,8 @@ func TestEachLabelPlacesAPushedRedditThreadWhereItPlacesALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if again != keys[0] || created || *held.BlobSHA256 != *first.BlobSHA256 ||
-		p.count(t, `SELECT count(*) FROM items WHERE key = $1`, keys[0]) != 1 ||
-		p.count(t, `SELECT count(*) FROM sightings WHERE item_key = $1 AND connector = 'phone' AND cursor_position = $2`, keys[0], export) != 1 {
+		p.count(t, `SELECT count(*) FROM items WHERE key = ?`, keys[0]) != 1 ||
+		p.count(t, `SELECT count(*) FROM sightings WHERE item_key = ? AND connector = 'phone' AND cursor_position = ?`, keys[0], export) != 1 {
 		t.Errorf("the second share answered %s, want the one save %s, not created, keeping its first bytes, its sighting naming the export %s", raw, keys[0], export)
 	}
 }
@@ -171,7 +171,7 @@ func TestAThreadPushLandsWholeOnceAndRefusesWhatIsNotOneThread(t *testing.T) {
 		t.Errorf("a retry under another label answered %d %s, want 409", status, raw)
 	}
 	if saves, exports, answers := p.count(t, `SELECT count(*) FROM items WHERE key = 'reddit/t3_once'`),
-		p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, redditexport.MediaTypeExport),
+		p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, redditexport.MediaTypeExport),
 		p.count(t, `SELECT count(*) FROM keyed_requests WHERE idempotency_key = 'once'`); saves != 1 || exports != 1 || answers != 1 {
 		t.Errorf("the store holds %d saves, %d exports and %d answers, want one each", saves, exports, answers)
 	}

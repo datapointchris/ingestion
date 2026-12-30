@@ -89,16 +89,16 @@ func TestTheStoredRedditExportsDropThroughTheirConnectorAndPassEveryStage(t *tes
 	p.run(t, workers...)
 
 	c := p.gated(t)
-	unscanned := p.count(t, `SELECT count(*) FROM items i WHERE media_type = $1
+	unscanned := p.count(t, `SELECT count(*) FROM items i WHERE media_type = ?
 		AND NOT EXISTS (SELECT 1 FROM outputs o WHERE o.item_key = i.key AND o.stage = 'scan' AND o.state = 'done')`, redditexport.MediaTypeSave)
-	byGuess := p.count(t, `SELECT count(DISTINCT item_key) FROM decisions WHERE gate = 'side' AND decided_by LIKE 'model:%' AND verdict IN ($1, $2)`,
+	byGuess := p.count(t, `SELECT count(DISTINCT item_key) FROM decisions WHERE gate = 'side' AND decided_by LIKE 'model:%' AND verdict IN (?, ?)`,
 		connectors.SidePersonal, connectors.SideFleet)
 	dropped := p.count(t, `SELECT count(*) FROM items WHERE phase = 'dropped'`)
 	modelRead := p.count(t, `SELECT count(*) FROM items i WHERE
-		(SELECT d.verdict FROM decisions d WHERE d.item_key = i.key AND d.gate = 'read' ORDER BY d.sequence DESC LIMIT 1) = $1`, connectors.ReadModel)
+		(SELECT d.verdict FROM decisions d WHERE d.item_key = i.key AND d.gate = 'read' ORDER BY d.sequence DESC LIMIT 1) = ?`, connectors.ReadModel)
 	outcomes := map[string]int{}
 	for _, outcome := range []string{store.DeliveryDelivered, store.DeliveryDeliveredToExisting, store.DeliveryRefused, store.DeliveryPending} {
-		outcomes[outcome] = p.count(t, `SELECT count(*) FROM deliveries WHERE outcome = $1`, outcome)
+		outcomes[outcome] = p.count(t, `SELECT count(*) FROM deliveries WHERE outcome = ?`, outcome)
 	}
 	reads := p.count(t, `SELECT count(*) FROM outputs WHERE stage = 'model-read' AND state = 'done'`)
 	drafts := p.count(t, `SELECT count(*) FROM outputs WHERE stage = 'note' AND state = 'done'`)

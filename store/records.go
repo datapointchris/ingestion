@@ -920,3 +920,12 @@ func randomHex(n int) string {
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
+
+// table is the declaration of the table called name, which Tables holds.
+func table(name string) Table {
+	t, ok := TableNamed(name)
+	if !ok {
+		panic("store: no table " + name)
+	}
+	return t
+}

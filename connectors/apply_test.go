@@ -1,11 +1,11 @@
 package connectors_test
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/store"
-	"github.com/datapointchris/ingestion/store/storetest"
 )
 
 // An apply starts a new push connector's first fill released, because a
@@ -13,7 +13,11 @@ import (
 // item to reach a model stage holds the rest of its backlog.
 func TestAnApplyStartsANewPushConnectorsFirstFillReleasedAndAPollsAtNone(t *testing.T) {
 	ctx := t.Context()
-	st := storetest.Open(t)
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "ingestion.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
 	set := connectors.Set{Connectors: []connectors.Connector{
 		{Name: "browser-tabs", Mode: connectors.ModePush, Source: "browser-tab-sends", DueInterval: "7d"},
 		{Name: "feed-reader", Mode: connectors.ModePoll, Source: "rss-feeds", Schedule: "@hourly", Zone: store.Outside},

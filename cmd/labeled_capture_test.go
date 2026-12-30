@@ -85,8 +85,8 @@ func TestACaptureLandsWithItsLabelMarksAndContext(t *testing.T) {
 	key := pushedKey(t, first)
 	written, _ := time.Parse(time.RFC3339, "2026-12-26T21:14:00-05:00")
 	if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key
-		WHERE i.key = $1 AND i.key LIKE 'note/%' AND i.zone = 'owner' AND i.media_type = $2 AND i.source_ts = $3
-		AND s.connector = 'desk-capture' AND s.tags = '["pattern","psyche"]' AND s.context = $4`,
+		WHERE i.key = ? AND i.key LIKE 'note/%' AND i.zone = 'owner' AND i.media_type = ? AND i.source_ts = ?
+		AND s.connector = 'desk-capture' AND s.tags = '["pattern","psyche"]' AND s.context = ?`,
 		key, store.MediaTypeMarkdown, store.Stamp(written), context); n != 1 {
 		t.Errorf("%d owner notes under %s hold the label and mark as tags, the context and the source time, want 1", n, key)
 	}
@@ -101,7 +101,7 @@ func TestACaptureLandsWithItsLabelMarksAndContext(t *testing.T) {
 		t.Fatalf("a note under an undeclared label answered %d %s, want 201", status, raw)
 	}
 	undeclared := pushedKey(t, raw)
-	if n := p.count(t, `SELECT count(*) FROM sightings WHERE item_key = $1 AND tags = '["psyche","someday"]'`, undeclared); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM sightings WHERE item_key = ? AND tags = '["psyche","someday"]'`, undeclared); n != 1 {
 		t.Errorf("the note under an undeclared label holds %d sightings tagged someday and psyche, want 1", n)
 	}
 
@@ -130,7 +130,7 @@ func TestACaptureLandsWithItsLabelMarksAndContext(t *testing.T) {
 		}
 	}
 	if n := p.count(t, `SELECT count(*) FROM sightings WHERE item_key LIKE 'memo/%' AND connector = 'desk-capture'
-		AND tags = '["pattern","psyche"]' AND context = $1`, context); n != 1 {
+		AND tags = '["pattern","psyche"]' AND context = ?`, context); n != 1 {
 		t.Errorf("%d memo sightings hold the query's label and mark and the header's context, want 1", n)
 	}
 }
@@ -350,8 +350,8 @@ func TestALabeledTakeSplitsAndEachPartKeepsTheLabelWithItsMood(t *testing.T) {
 	} {
 		var mediaType, tags string
 		var kept, source *string
-		if err := p.st.Reader().QueryRow(t.Context(), `SELECT i.media_type, i.source_ts, s.tags, s.context FROM items i
-			JOIN sightings s ON s.item_key = i.key WHERE i.key = $1 AND s.connector = 'desk-capture' AND i.zone = 'owner'`, want.key).
+		if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT i.media_type, i.source_ts, s.tags, s.context FROM items i
+			JOIN sightings s ON s.item_key = i.key WHERE i.key = ? AND s.connector = 'desk-capture' AND i.zone = 'owner'`, want.key).
 			Scan(&mediaType, &source, &tags, &kept); err != nil {
 			t.Fatalf("part %s: %v", want.key, err)
 		}
@@ -390,7 +390,7 @@ func TestALabeledTakeSplitsAndEachPartKeepsTheLabelWithItsMood(t *testing.T) {
 	}
 
 	var kept string
-	if err := p.st.Reader().QueryRow(t.Context(), `SELECT answer FROM outputs WHERE item_key = $1 AND stage = 'topics' AND state = 'done'`, takeKey).
+	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT answer FROM outputs WHERE item_key = ? AND stage = 'topics' AND state = 'done'`, takeKey).
 		Scan(&kept); err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestANotePlacedWholeAfterItsSplitFailedStaysWhole(t *testing.T) {
 	splitter := p.modelHandler(t, stand.models(t), topics.Capability)
 	p.run(t, splitter)
 	var failed string
-	if err := p.st.Reader().QueryRow(t.Context(), `SELECT id FROM tasks WHERE item_key = $1 AND stage = 'topics' AND state = 'failed'`, key).
+	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT id FROM tasks WHERE item_key = ? AND stage = 'topics' AND state = 'failed'`, key).
 		Scan(&failed); err != nil {
 		t.Fatalf("the answer that leaves unit 2 out failed no topics task: %v", err)
 	}
@@ -474,10 +474,10 @@ func TestANotePlacedWholeAfterItsSplitFailedStaysWhole(t *testing.T) {
 	}
 	p.run(t, splitter)
 	var state, why string
-	if err := p.st.Reader().QueryRow(t.Context(), `SELECT state, error FROM tasks WHERE id = $1`, failed).Scan(&state, &why); err != nil {
+	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT state, error FROM tasks WHERE id = ?`, failed).Scan(&state, &why); err != nil {
 		t.Fatal(err)
 	}
-	if topicRows := p.count(t, `SELECT count(*) FROM topics WHERE item_key = $1`, key); calls != 1 || state != store.TaskDone ||
+	if topicRows := p.count(t, `SELECT count(*) FROM topics WHERE item_key = ?`, key); calls != 1 || state != store.TaskDone ||
 		!strings.Contains(why, "placed whole") || topicRows != 0 {
 		t.Errorf("the retried split made %d calls in all and ended %s, %q, with %d topics, want 1 call and a withdrawal naming the placement",
 			calls, state, why, topicRows)
@@ -624,12 +624,12 @@ func TestAnUnlabeledCaptureWaitsInReviewWithItsGuessAndTheSortTeachesTheNextGues
 // on the item under key, in order.
 func decisionMarks(t *testing.T, p *pipeline, key string) []string {
 	t.Helper()
-	rows, err := p.st.Reader().Query(t.Context(),
-		`SELECT coalesce(marks, 'null') FROM decisions WHERE item_key = $1 AND gate = 'side' AND decided_by LIKE 'person:%' ORDER BY sequence`, key)
+	rows, err := p.st.Reader().QueryContext(t.Context(),
+		`SELECT coalesce(marks, 'null') FROM decisions WHERE item_key = ? AND gate = 'side' AND decided_by LIKE 'person:%' ORDER BY sequence`, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var marks []string
 	for rows.Next() {
 		var m string

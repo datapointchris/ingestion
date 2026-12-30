@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-
-	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // The scan judge's verdicts on one flagged passage.
@@ -61,10 +59,9 @@ func ScanJudgeVersion(prompt, rules string) string { return prompt + "/" + rules
 // ScanBy reads the item's done scan of parse that rules made, and false where
 // none is.
 func (s *Store) ScanBy(ctx context.Context, key string, parse ParseRef, rules string) (Output, bool, error) {
-	return fromRow[Output](s.q.ScanBy(ctx, queries.ScanByParams{
-		ItemKey: key, ProducerVersion: ScanVersion(rules, parse.Extractor, parse.Version),
-		InputProducer: &parse.Extractor, InputVersion: &parse.Version,
-	}))
+	return first[Output](ctx, s.read, table("outputs"), `item_key = ? AND stage = ? AND state = ? AND producer_version = ?
+		AND input_producer = ? AND input_version = ?`,
+		key, StageScan, OutputDone, ScanVersion(rules, parse.Extractor, parse.Version), parse.Extractor, parse.Version)
 }
 
 // JudgedScan says whether o, a scan judge's output, judged scan's findings: it

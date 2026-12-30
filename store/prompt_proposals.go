@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // StagePromptProposal drafts a change to a model stage's prompt from the
@@ -47,7 +45,7 @@ type PromptProposal struct {
 func (t *Tx) AddPromptProposal(ctx context.Context, p PromptProposal) (PromptProposal, error) {
 	p.ID, p.State = randomHex(16), OutputWaiting
 	p.CreatedTS, p.UpdatedTS = t.stamp(), t.stamp()
-	return p, put(ctx, "prompt_proposals", p, t.q.PutPromptProposal)
+	return p, t.put(ctx, table("prompt_proposals"), p)
 }
 
 // keepProposalRun writes run onto the proposal under id that a task drafts.
@@ -78,49 +76,48 @@ func (t *Tx) failProposalRun(ctx context.Context, id, reason string) error {
 // PutPromptProposal writes p again in place, keeping when it was created.
 func (t *Tx) PutPromptProposal(ctx context.Context, p PromptProposal) error {
 	p.CreatedTS, p.UpdatedTS = t.stamp(), t.stamp()
-	return put(ctx, "prompt_proposals", p, t.q.PutPromptProposal)
+	return t.put(ctx, table("prompt_proposals"), p)
 }
 
 // PromptProposal reads the proposal under id as this write sees it, and
 // false where the store holds none.
 func (t *Tx) PromptProposal(ctx context.Context, id string) (PromptProposal, bool, error) {
-	return fromRow[PromptProposal](t.q.PromptProposalOf(ctx, id))
+	return first[PromptProposal](ctx, t.tx, table("prompt_proposals"), `id = ?`, id)
 }
 
 // NewestPromptProposal reads the proposal whose misses were labeled latest,
 // as this write sees it, and false where the store holds none.
 func (t *Tx) NewestPromptProposal(ctx context.Context) (PromptProposal, bool, error) {
-	return fromRow[PromptProposal](t.q.NewestPromptProposalIn(ctx, nil))
+	return first[PromptProposal](ctx, t.tx, table("prompt_proposals"), `1 ORDER BY labeled_through DESC, created_ts DESC`)
 }
 
 // NewestPromptProposal reads the proposal whose misses were labeled latest,
 // and false where the store holds none.
 func (s *Store) NewestPromptProposal(ctx context.Context) (PromptProposal, bool, error) {
-	return fromRow[PromptProposal](s.q.NewestPromptProposalIn(ctx, nil))
+	return first[PromptProposal](ctx, s.read, table("prompt_proposals"), `1 ORDER BY labeled_through DESC, created_ts DESC`)
 }
 
 // NewestDonePromptProposal reads the done proposal whose misses were labeled
 // latest, and false where no draft is done. Its labeled_through is where the
 // next draft's misses start, so a failed draft's misses roll into the next.
 func (s *Store) NewestDonePromptProposal(ctx context.Context) (PromptProposal, bool, error) {
-	done := OutputDone
-	return fromRow[PromptProposal](s.q.NewestPromptProposalIn(ctx, &done))
+	return first[PromptProposal](ctx, s.read, table("prompt_proposals"), `state = ? ORDER BY labeled_through DESC, created_ts DESC`, OutputDone)
 }
 
 // PromptProposals reads every proposal, the one whose misses were labeled
 // latest first.
 func (s *Store) PromptProposals(ctx context.Context) ([]PromptProposal, error) {
-	return fromRows[PromptProposal](s.q.PromptProposals(ctx))
+	return readInto[PromptProposal](ctx, s.read, table("prompt_proposals"), `1 ORDER BY labeled_through DESC, created_ts DESC`)
 }
 
 // DraftOutstanding reads the prompt-proposal task that is queued or leased,
 // and false where none is.
 func (t *Tx) DraftOutstanding(ctx context.Context) (Task, bool, error) {
-	return fromRow[Task](t.q.OpenTaskAt(ctx, StagePromptProposal))
+	return first[Task](ctx, t.tx, table("tasks"), `stage = ? AND state IN ('queued', 'leased') ORDER BY created_ts`, StagePromptProposal)
 }
 
 // MarksBetween reads every mark made after after, through through, the
 // oldest first. An empty after reads from the first mark.
 func (s *Store) MarksBetween(ctx context.Context, after, through string) ([]Mark, error) {
-	return fromRows[Mark](s.q.MarksBetween(ctx, queries.MarksBetweenParams{After: after, Through: through}))
+	return readInto[Mark](ctx, s.read, table("marks"), `marked_ts > ? AND marked_ts <= ? ORDER BY marked_ts, item_key, sequence`, after, through)
 }

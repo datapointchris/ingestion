@@ -89,7 +89,7 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 	p.parse(t, extract.Builtin())
 	p.run(t, threatFound{p.worker})
 	tasks := func(key, stage string) int {
-		return p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = $2`, key, stage)
+		return p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = ?`, key, stage)
 	}
 
 	for _, key := range []string{plain, aimed} {
@@ -114,7 +114,7 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 	if !cleared(trusted) {
 		t.Error("items show reads the trusted save uncleared, want it cleared by its trusted-publisher record")
 	}
-	if n := p.count(t, `SELECT count(*) FROM outputs WHERE item_key = $1 AND stage = $2 AND producer = $3 AND state = $4`,
+	if n := p.count(t, `SELECT count(*) FROM outputs WHERE item_key = ? AND stage = ? AND producer = ? AND state = ?`,
 		trusted, store.StageScanJudge, store.ProducerTrustedPublisher, store.OutputDone); n != 1 ||
 		tasks(trusted, store.StageScanJudge) != 0 || tasks(trusted, store.StageQuality) != 1 {
 		t.Errorf("the trusted save holds %d trusted-publisher records, %d judge tasks and %d quality tasks, want 1, 0 and 1",
@@ -123,7 +123,7 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 
 	models := stand.models(t)
 	qualityAnswers := func(key string) int {
-		return p.count(t, `SELECT count(*) FROM outputs WHERE item_key = $1 AND stage = $2`, key, store.StageQuality)
+		return p.count(t, `SELECT count(*) FROM outputs WHERE item_key = ? AND stage = ?`, key, store.StageQuality)
 	}
 	// A connector's first fill held this quality task across the release that added the judge.
 	if err := p.st.Update(t.Context(), func(tx *store.Tx) error {
@@ -136,7 +136,7 @@ func TestTheScanJudgeHoldsASaveAimedAtItsReaderAndTrustsAPublisher(t *testing.T)
 		t.Fatal(err)
 	}
 	p.run(t, p.qualityGate(t, models))
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = $2 AND state = $3`, plain, store.StageScanJudge, store.TaskQueued); qualityAnswers(plain) != 0 || n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = ? AND state = ?`, plain, store.StageScanJudge, store.TaskQueued); qualityAnswers(plain) != 0 || n != 1 {
 		t.Errorf("a quality task queued before the judge answered %d times and queued %d judges, want none and one", qualityAnswers(plain), n)
 	}
 	if ran := p.run(t, p.scanJudge(t, models)); ran != 2 {

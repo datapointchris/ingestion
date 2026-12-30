@@ -10,8 +10,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // SortedPart is one capture's part that a person sorted under a capture
@@ -35,16 +33,15 @@ const SortedPartTextChars = 600
 // person's side decision on a part, and rebuildSortedParts runs it over every
 // item that such a decision names.
 func (t *Tx) SortPart(ctx context.Context, key string) error {
-	if err := t.q.DeleteSortedPart(ctx, key); err != nil {
+	if _, err := t.tx.ExecContext(ctx, `DELETE FROM sorted_parts WHERE item_key = ?`, key); err != nil {
 		return fmt.Errorf("remove %s's sorted part: %w", key, err)
 	}
 	item, ok, err := t.Item(ctx, key)
 	if err != nil || !ok || !item.IsTopic() {
 		return err
 	}
-	sort, ok, err := fromRow[Decision](t.q.NewestDecisionBy(ctx, queries.NewestDecisionByParams{
-		ItemKey: key, Gate: GateSide, DecidedByPrefix: personPrefix,
-	}))
+	sort, ok, err := first[Decision](ctx, t.tx, table("decisions"),
+		`item_key = ? AND gate = ? AND decided_by LIKE ? ORDER BY sequence DESC`, key, GateSide, personPrefix+"%")
 	if err != nil || !ok || sort.SortedLabel == nil {
 		return err
 	}
@@ -55,7 +52,7 @@ func (t *Tx) SortPart(ctx context.Context, key string) error {
 		return err
 	}
 	text, _ := JoinUnits(parse.Units)
-	if err := t.q.InsertSortedPart(ctx, queries.InsertSortedPartParams{ItemKey: key, Label: *sort.SortedLabel, Text: text}); err != nil {
+	if _, err := t.tx.ExecContext(ctx, `INSERT INTO sorted_parts (item_key, label, text) VALUES (?, ?, ?)`, key, *sort.SortedLabel, text); err != nil {
 		return fmt.Errorf("write %s's sorted part: %w", key, err)
 	}
 	return nil
@@ -64,10 +61,10 @@ func (t *Tx) SortPart(ctx context.Context, key string) error {
 // rebuildSortedParts fills sorted_parts whole, deriving the row of each item
 // that a side decision sorted under a label.
 func rebuildSortedParts(ctx context.Context, t *Tx) error {
-	if err := t.q.DeleteSortedParts(ctx); err != nil {
+	if _, err := t.tx.ExecContext(ctx, `DELETE FROM sorted_parts`); err != nil {
 		return fmt.Errorf("empty sorted_parts: %w", err)
 	}
-	keys, err := t.q.SortedLabelKeys(ctx)
+	keys, err := t.ids(ctx, `SELECT DISTINCT item_key FROM decisions WHERE gate = ? AND sorted_label IS NOT NULL ORDER BY item_key`, GateSide)
 	if err != nil {
 		return fmt.Errorf("find each item sorted under a label: %w", err)
 	}
@@ -79,41 +76,39 @@ func rebuildSortedParts(ctx context.Context, t *Tx) error {
 	return nil
 }
 
-// sortedPartsEmpty says whether sorted_parts holds no row while a decision
-// sorts a part, so Open rebuilds it.
-func sortedPartsEmpty(ctx context.Context, q *queries.Queries) (bool, error) {
-	return q.SortedPartsMissing(ctx)
-}
-
-// SortedPartsLike reads at most limit sorted parts whose words match any of
-// terms, the most like them first by ts_rank. Each term is quoted, so a term
-// reads as words and never as websearch_to_tsquery's syntax. No terms answer
-// none.
+// SortedPartsLike reads at most limit sorted parts whose text holds any of
+// terms in its text, the most like them first by bm25, on the read pool. Each
+// term is quoted, so a term reads as a word and never as FTS5's syntax. No
+// terms answer none.
 func (s *Store) SortedPartsLike(ctx context.Context, terms []string, limit int) ([]SortedPart, error) {
 	if len(terms) == 0 || limit <= 0 {
 		return nil, nil
 	}
 	quoted := make([]string, len(terms))
 	for i, term := range terms {
-		quoted[i] = `"` + strings.ReplaceAll(term, `"`, " ") + `"`
+		quoted[i] = `"` + strings.ReplaceAll(term, `"`, `""`) + `"`
 	}
-	rows, err := s.q.SortedPartsLike(ctx, queries.SortedPartsLikeParams{
-		Chars: SortedPartTextChars, Query: strings.Join(quoted, " or "), RowLimit: int64(limit),
-	})
+	rows, err := s.read.QueryContext(ctx, `SELECT label, substr(text, 1, ?) FROM sorted_parts WHERE text MATCH ?
+		ORDER BY bm25(sorted_parts) LIMIT ?`, SortedPartTextChars, strings.Join(quoted, " OR "), limit)
 	if err != nil {
 		return nil, fmt.Errorf("read the sorted parts like a capture: %w", err)
 	}
-	out := make([]SortedPart, len(rows))
-	for i, r := range rows {
-		out[i] = SortedPart{Label: r.Label, Text: r.Text}
+	defer func() { _ = rows.Close() }()
+	var out []SortedPart
+	for rows.Next() {
+		var p SortedPart
+		if err := rows.Scan(&p.Label, &p.Text); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // QueryTerms is at most n words of units' text that SortedPartsLike matches
 // on: each word of three letters or more that is not a common one, the most
 // often used first and then the first used, lowercased. A word is a run of
-// letters and digits. It bounds the
+// letters and digits, as FTS5's unicode61 tokenizer splits text. It bounds the
 // query, because an hour-long take runs to thousands of words.
 func QueryTerms(units []Unit, n int) []string {
 	counts, first := map[string]int{}, map[string]int{}
@@ -162,11 +157,16 @@ type GuessRecord struct {
 const GuessRecordSorts = 20
 
 // GuessRecord reads how often the guess matched over the newest sorts parts
-// sorted.
+// sorted, on the read pool.
 func (s *Store) GuessRecord(ctx context.Context, sorts int) (GuessRecord, error) {
-	row, err := s.q.GuessRecord(ctx, int64(sorts))
+	var r GuessRecord
+	err := s.read.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(matched), 0) FROM (
+		SELECT coalesce(d.sorted_label = d.guessed_label, 0) AS matched FROM decisions d
+		WHERE d.gate = 'side' AND d.guessed_label IS NOT NULL
+			AND d.sequence = (SELECT max(x.sequence) FROM decisions x WHERE x.item_key = d.item_key AND x.gate = 'side' AND x.guessed_label IS NOT NULL)
+		ORDER BY d.decided_ts DESC, d.rowid DESC LIMIT ?)`, sorts).Scan(&r.Sorts, &r.Matched)
 	if err != nil {
-		return GuessRecord{}, fmt.Errorf("count the guesses that matched a sort: %w", err)
+		return r, fmt.Errorf("count the guesses that matched a sort: %w", err)
 	}
-	return GuessRecord{Matched: int(row.Matched), Sorts: int(row.Sorts)}, nil
+	return r, nil
 }

@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // The fleet kinds that ingestion's model stages dispatch. A stage that dispatches one kind runs
@@ -236,11 +234,12 @@ func (t *Tx) PutKindTemplates(ctx context.Context, rows []KindTemplate) error {
 		}
 		if held, ok := stored.Of(r.Kind); !ok || !sameTemplate(held, r) {
 			r.CreatedTS, r.ChangedTS = cmp.Or(held.CreatedTS, t.stamp()), t.stamp()
-			if err := put(ctx, "kind_templates", r, t.q.PutKindTemplate); err != nil {
+			if err := t.put(ctx, table("kind_templates"), r); err != nil {
 				return err
 			}
 		}
-		if err := t.q.PutKindRead(ctx, queries.PutKindReadParams{Kind: r.Kind, ReadTs: t.stamp()}); err != nil {
+		if _, err := t.tx.ExecContext(ctx, `INSERT INTO kind_reads (kind, read_ts) VALUES (?, ?)
+			ON CONFLICT (kind) DO UPDATE SET read_ts = excluded.read_ts`, r.Kind, t.stamp()); err != nil {
 			return fmt.Errorf("stamp the read of %s: %w", r.Kind, err)
 		}
 	}
@@ -256,31 +255,39 @@ func sameTemplate(a, b KindTemplate) bool {
 
 // KindTemplates reads every kind's template, fresh as of the transaction's stamp.
 func (t *Tx) KindTemplates(ctx context.Context) (KindTemplates, error) {
-	rows, err := fromRows[KindTemplate](t.q.KindTemplates(ctx))
+	rows, err := readInto[KindTemplate](ctx, t.tx, table("kind_templates"), `1 ORDER BY kind`)
 	if err != nil {
 		return KindTemplates{}, err
 	}
-	return withReads(ctx, t.q, rows, t.at)
+	return withReads(ctx, t.tx, rows, t.at)
 }
 
 // KindTemplates reads every kind's template, fresh as of now.
 func (s *Store) KindTemplates(ctx context.Context) (KindTemplates, error) {
-	rows, err := fromRows[KindTemplate](s.q.KindTemplates(ctx))
+	rows, err := readInto[KindTemplate](ctx, s.read, table("kind_templates"), `1 ORDER BY kind`)
 	if err != nil {
 		return KindTemplates{}, err
 	}
-	return withReads(ctx, s.q, rows, s.Now())
+	return withReads(ctx, s.read, rows, s.Now())
 }
 
 // withReads is rows with each kind's newest read from kind_reads, fresh as of now.
-func withReads(ctx context.Context, q *queries.Queries, rows []KindTemplate, now time.Time) (KindTemplates, error) {
-	read, err := q.KindReads(ctx)
+func withReads(ctx context.Context, db querier, rows []KindTemplate, now time.Time) (KindTemplates, error) {
+	result, err := db.QueryContext(ctx, `SELECT kind, read_ts FROM kind_reads`)
 	if err != nil {
 		return KindTemplates{}, fmt.Errorf("read kind_reads: %w", err)
 	}
-	reads := make(map[string]string, len(read))
-	for _, r := range read {
-		reads[r.Kind] = r.ReadTs
+	defer func() { _ = result.Close() }()
+	reads := map[string]string{}
+	for result.Next() {
+		var kind, read string
+		if err := result.Scan(&kind, &read); err != nil {
+			return KindTemplates{}, fmt.Errorf("read kind_reads: %w", err)
+		}
+		reads[kind] = read
+	}
+	if err := result.Err(); err != nil {
+		return KindTemplates{}, fmt.Errorf("read kind_reads: %w", err)
 	}
 	for i := range rows {
 		rows[i].ReadTS = reads[rows[i].Kind]
@@ -298,5 +305,5 @@ func KindsRefreshTask() Task {
 // KindsRefreshOutstanding is the kinds-refresh task that is queued or leased, and false where none
 // is.
 func (t *Tx) KindsRefreshOutstanding(ctx context.Context) (Task, bool, error) {
-	return fromRow[Task](t.q.OpenTaskAt(ctx, StageKindsRefresh))
+	return first[Task](ctx, t.tx, table("tasks"), `stage = ? AND state IN ('queued', 'leased') ORDER BY created_ts`, StageKindsRefresh)
 }

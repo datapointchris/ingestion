@@ -144,7 +144,7 @@ func TestADeployThatStopsTheWorkerMidParseQueuesItsTaskAgain(t *testing.T) {
 	if err := <-ran; err != nil {
 		t.Fatal(err)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND capability = $2 AND state = 'queued' AND error IS NULL`,
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND capability = ? AND state = 'queued' AND error IS NULL`,
 		landed.Key, docling.capability); n != 1 {
 		t.Errorf("%d of the book's Docling parses are queued once the worker stopped, want 1", n)
 	}

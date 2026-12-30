@@ -17,7 +17,6 @@ import (
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
-	"github.com/datapointchris/ingestion/store/storetest"
 )
 
 // A drop retried under its Idempotency-Key answers the first landing, and
@@ -41,11 +40,10 @@ func TestADropRetriedUnderItsKeyLandsOnceAndAFirstFillOrAHoldHoldsAcrossARestart
 
 	var st *store.Store
 	var api *httptest.Server
-	address := storetest.URL(t)
 	start := func() {
 		t.Helper()
 		var err error
-		if st, err = store.Open(ctx, address); err != nil {
+		if st, err = store.Open(ctx, filepath.Join(dir, "ingestion.db")); err != nil {
 			t.Fatal(err)
 		}
 		blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))

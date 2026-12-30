@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // Task states.
@@ -150,20 +148,24 @@ func RefreshMetricsTask(source string) Task {
 // RefreshMetricsOutstanding is source's refresh-metrics task that is queued
 // or leased, and false where none is.
 func (t *Tx) RefreshMetricsOutstanding(ctx context.Context, source string) (Task, bool, error) {
-	return fromRow[Task](t.q.OpenSourceTask(ctx, queries.OpenSourceTaskParams{Source: &source, Stage: StageRefreshMetrics}))
+	return first[Task](ctx, t.tx, table("tasks"), `source = ? AND stage = ? AND state IN ('queued', 'leased') ORDER BY created_ts`,
+		source, StageRefreshMetrics)
 }
 
 // NewestRefreshMetrics is source's newest refresh-metrics task, whatever its
 // state, and false where the store holds none.
 func (s *Store) NewestRefreshMetrics(ctx context.Context, source string) (Task, bool, error) {
-	return fromRow[Task](s.q.NewestSourceTask(ctx, queries.NewestSourceTaskParams{Source: &source, Stage: StageRefreshMetrics}))
+	return first[Task](ctx, s.read, table("tasks"), `source = ? AND stage = ? ORDER BY created_ts DESC, rowid DESC`,
+		source, StageRefreshMetrics)
 }
 
 // DeleteOutstanding says whether a delete of the item under key from
 // connector's source is queued, leased, or failed. A failed delete is one
 // that the source refused for good, which waits for a person to retry it.
 func (t *Tx) DeleteOutstanding(ctx context.Context, key, connector string) (bool, error) {
-	return t.q.DeleteOutstanding(ctx, queries.DeleteOutstandingParams{ItemKey: &key, Stage: StageDelete, SightingConnector: &connector})
+	_, found, err := first[Task](ctx, t.tx, table("tasks"),
+		`item_key = ? AND stage = ? AND sighting_connector = ? AND state IN ('queued', 'leased', 'failed')`, key, StageDelete, connector)
+	return found, err
 }
 
 // ExtractorPDFText names the extractor that reads a PDF's text one unit per
@@ -265,7 +267,7 @@ func (t *Tx) Enqueue(ctx context.Context, task Task) (Task, error) {
 		task.HeldBy = holder
 	}
 	task.CreatedTS, task.UpdatedTS = t.stamp(), t.stamp()
-	return task, put(ctx, "tasks", task, t.q.PutTask)
+	return task, t.put(ctx, table("tasks"), task)
 }
 
 // firstFillHold is the connector whose first fill holds item at the model
@@ -274,7 +276,8 @@ func (t *Tx) Enqueue(ctx context.Context, task Task) (Task, error) {
 // Every later one waits until a person releases the fill. An item sighted by
 // several connectors waits where any of them holds it.
 func (t *Tx) firstFillHold(ctx context.Context, item string) (*string, error) {
-	cursors, err := fromRows[Cursor](t.q.CursorsSighting(ctx, item))
+	cursors, err := readInto[Cursor](ctx, t.tx, table("cursors"),
+		`connector IN (SELECT connector FROM sightings WHERE item_key = ?) ORDER BY connector`, item)
 	if err != nil {
 		return nil, err
 	}
@@ -299,17 +302,16 @@ func (t *Tx) firstFillHold(ctx context.Context, item string) (*string, error) {
 // does: a poll's own connector, or a connector that sighted the task's item.
 // Of several, it is the first by name.
 func (t *Tx) heldConnector(ctx context.Context, task Task) (*string, error) {
-	var c Cursor
-	var ok bool
-	var err error
+	var where, subject string
 	switch {
 	case task.Connector != nil:
-		c, ok, err = fromRow[Cursor](t.q.HeldCursorOf(ctx, *task.Connector))
+		where, subject = `held_ts IS NOT NULL AND connector = ?`, *task.Connector
 	case task.ItemKey != nil:
-		c, ok, err = fromRow[Cursor](t.q.HeldCursorSighting(ctx, *task.ItemKey))
+		where, subject = `held_ts IS NOT NULL AND connector IN (SELECT connector FROM sightings WHERE item_key = ?)`, *task.ItemKey
 	default:
 		return nil, nil
 	}
+	c, ok, err := first[Cursor](ctx, t.tx, table("cursors"), where+` ORDER BY connector`, subject)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -337,14 +339,17 @@ func (t *Tx) HoldConnector(ctx context.Context, connector, decidedBy string) (Cu
 			return c, 0, err
 		}
 	}
-	if err := t.q.HoldConnectorTasks(ctx, queries.HoldConnectorTasksParams{Connector: connector, UpdatedTs: t.stamp()}); err != nil {
+	if _, err := t.tx.ExecContext(ctx, `UPDATE tasks SET held_by = ?, updated_ts = ?
+		WHERE state = 'queued' AND held_by IS NULL
+			AND (connector = ? OR item_key IN (SELECT item_key FROM sightings WHERE connector = ?))`,
+		connector, t.stamp(), connector, connector); err != nil {
 		return c, 0, fmt.Errorf("hold the tasks of %s: %w", connector, err)
 	}
-	held, err := t.q.CountHeldTasks(ctx, &connector)
-	if err != nil {
+	var held int
+	if err := t.tx.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE held_by = ? AND state = 'queued'`, connector).Scan(&held); err != nil {
 		return c, 0, fmt.Errorf("count the tasks %s holds: %w", connector, err)
 	}
-	return c, int(held), nil
+	return c, held, nil
 }
 
 // ReleaseConnector lifts a person's hold on connector and marks its first
@@ -368,19 +373,38 @@ func (t *Tx) ReleaseConnector(ctx context.Context, connector string) (int, error
 			return 0, err
 		}
 	}
-	rows, err := t.q.ReleaseConnectorTasks(ctx, queries.ReleaseConnectorTasksParams{
-		UpdatedTs: t.stamp(), ModelStages: modelStages, Connector: connector,
-	})
+	args := []any{t.stamp()}
+	for _, stage := range modelStages {
+		args = append(args, stage)
+	}
+	args = append(args, connector)
+	rows, err := t.tx.QueryContext(ctx, `
+UPDATE tasks SET updated_ts = ?, held_by = CASE WHEN state = 'queued' THEN (
+	SELECT c.connector FROM cursors c
+	WHERE (c.held_ts IS NOT NULL AND (c.connector = tasks.connector
+			OR EXISTS (SELECT 1 FROM sightings s WHERE s.connector = c.connector AND s.item_key = tasks.item_key)))
+		OR (c.first_fill = 'held' AND tasks.stage IN (?`+strings.Repeat(", ?", len(modelStages)-1)+`)
+			AND (c.first_fill_item_key IS NULL OR c.first_fill_item_key != tasks.item_key)
+			AND EXISTS (SELECT 1 FROM sightings s WHERE s.connector = c.connector AND s.item_key = tasks.item_key))
+	ORDER BY c.connector LIMIT 1) END
+WHERE held_by = ?
+RETURNING held_by, state`, args...)
 	if err != nil {
 		return 0, fmt.Errorf("release the tasks %s held: %w", connector, err)
 	}
+	defer func() { _ = rows.Close() }()
 	released := 0
-	for _, r := range rows {
-		if r.HeldBy == nil && r.State == TaskQueued {
+	for rows.Next() {
+		var holder *string
+		var state string
+		if err := rows.Scan(&holder, &state); err != nil {
+			return 0, fmt.Errorf("release the tasks %s held: %w", connector, err)
+		}
+		if holder == nil && state == TaskQueued {
 			released++
 		}
 	}
-	return released, nil
+	return released, rows.Err()
 }
 
 // ErrNoCursor names a connector with no cursor, because no applied set
@@ -390,7 +414,8 @@ var ErrNoCursor = errors.New("no cursor for the connector")
 // PollInFlight is connector's poll task that is queued or leased, and false
 // where none is.
 func (t *Tx) PollInFlight(ctx context.Context, connector string) (Task, bool, error) {
-	return fromRow[Task](t.q.OpenConnectorTask(ctx, queries.OpenConnectorTaskParams{Connector: &connector, Stage: StagePoll}))
+	return first[Task](ctx, t.tx, table("tasks"), `connector = ? AND stage = ? AND state IN ('queued', 'leased') ORDER BY created_ts`,
+		connector, StagePoll)
 }
 
 // Worker is one worker process, as its claims and heartbeats record it.
@@ -454,28 +479,31 @@ type SlotGroup struct {
 	Max          int
 }
 
-// slotPartitions names each grouped capability's slot, beside it in
-// groupCapabilities and groupSlots, and each slot's bound, beside it in
-// boundSlots and boundMaxes: a grouped capability's group, and every other
-// capability itself. A group's slot takes a prefix that no capability holds,
-// so a group named like a capability never shares its bound.
-func (c Claim) slotPartitions() (groupCapabilities, groupSlots, boundSlots []string, boundMaxes []int64) {
-	bounds := map[string]int{}
+// slotPartitions is the SQL that names each task's bound in a claim, its
+// arguments, and the bound of each partition: a grouped capability's group,
+// and every other capability itself. A group's partition takes a prefix that
+// no capability holds, so a group named like a capability never shares its
+// bound.
+func (c Claim) slotPartitions() (partition string, args []any, bounds map[string]int) {
+	bounds = map[string]int{}
 	for capability, most := range c.MaxByCapability {
 		bounds[capability] = most
 	}
+	partition = "capability"
+	var whens []string
 	for _, name := range slices.Sorted(maps.Keys(c.SlotGroups)) {
 		group := "slot-group " + name
 		bounds[group] = c.SlotGroups[name].Max
 		for _, capability := range c.SlotGroups[name].Capabilities {
 			delete(bounds, capability)
-			groupCapabilities, groupSlots = append(groupCapabilities, capability), append(groupSlots, group)
+			whens = append(whens, " WHEN ? THEN ?")
+			args = append(args, capability, group)
 		}
 	}
-	for _, slot := range slices.Sorted(maps.Keys(bounds)) {
-		boundSlots, boundMaxes = append(boundSlots, slot), append(boundMaxes, int64(bounds[slot]))
+	if len(whens) > 0 {
+		partition = "CASE capability" + strings.Join(whens, "") + " ELSE capability END"
 	}
-	return groupCapabilities, groupSlots, boundSlots, boundMaxes
+	return partition, args, bounds
 }
 
 // Leased is a leased task with its item's row, so a worker runs the task
@@ -543,16 +571,41 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 		if len(c.Worker.Capabilities) == 0 || c.Max <= 0 {
 			return nil
 		}
-		params := queries.ClaimableTaskIDsParams{Capabilities: c.Worker.Capabilities, Now: now, Max: int64(c.Max)}
-		params.GroupCapabilities, params.GroupSlots, params.BoundSlots, params.BoundMaxes = c.slotPartitions()
+		partition, args, bounds := c.slotPartitions()
+		for _, capability := range c.Worker.Capabilities {
+			args = append(args, capability)
+		}
+		args = append(args, now, now)
+		held := ""
 		for _, capability := range slices.Sorted(maps.Keys(c.After)) {
-			params.AfterCapabilities = append(params.AfterCapabilities, capability)
-			params.AfterCutoffs = append(params.AfterCutoffs, Stamp(tx.at.Add(-c.After[capability])))
+			held += " AND NOT (capability = ? AND created_ts > ?)"
+			args = append(args, capability, Stamp(tx.at.Add(-c.After[capability])))
 		}
 		if c.Caller != "" {
-			params.Caller = &c.Caller
+			held += " AND NOT EXISTS (SELECT 1 FROM json_each(tasks.declined_by) WHERE value = ?)"
+			args = append(args, c.Caller)
 		}
-		ids, err := tx.q.ClaimableTaskIDs(ctx, params)
+		// Each claimable task's place among its partition's, the oldest
+		// first, which the partition's own bound caps: its slot group's, or
+		// its capability's.
+		bound := "?"
+		if len(bounds) > 0 {
+			bound = "CASE slot" + strings.Repeat(" WHEN ? THEN ?", len(bounds)) + " ELSE ? END"
+			for _, slot := range slices.Sorted(maps.Keys(bounds)) {
+				args = append(args, slot, bounds[slot])
+			}
+		}
+		args = append(args, c.Max, c.Max)
+		ids, err := tx.ids(ctx, `SELECT id FROM (
+				SELECT id, slot, created_ts, task_rowid,
+					row_number() OVER (PARTITION BY slot ORDER BY created_ts, task_rowid) AS place
+				FROM (SELECT id, `+partition+` AS slot, created_ts, rowid AS task_rowid
+					FROM tasks
+					WHERE capability IN (?`+strings.Repeat(", ?", len(c.Worker.Capabilities)-1)+`)
+					AND ((state = 'queued' AND held_by IS NULL AND (not_before_ts IS NULL OR not_before_ts <= ?))
+						OR (state = 'leased' AND lease_expires_ts <= ?))`+held+`))
+			WHERE place <= `+bound+`
+			ORDER BY created_ts, task_rowid LIMIT ?`, args...)
 		if err != nil {
 			return fmt.Errorf("find tasks to claim: %w", err)
 		}
@@ -568,14 +621,15 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 					return err
 				}
 				if admitted.Withdraw != "" {
-					if err := tx.q.EndTask(ctx, queries.EndTaskParams{Error: &admitted.Withdraw, UpdatedTs: now, ID: id}); err != nil {
+					if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET state = 'done', error = ?, updated_ts = ? WHERE id = ?`,
+						admitted.Withdraw, now, id); err != nil {
 						return fmt.Errorf("withdraw task %s: %w", id, err)
 					}
 					continue
 				}
 				if admitted.Wait > 0 {
-					notBefore := Stamp(tx.at.Add(admitted.Wait))
-					if err := tx.q.HoldTaskBack(ctx, queries.HoldTaskBackParams{NotBeforeTs: &notBefore, UpdatedTs: now, ID: id}); err != nil {
+					if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET state = 'queued', lease_holder = NULL, lease_expires_ts = NULL,
+						not_before_ts = ?, updated_ts = ? WHERE id = ?`, Stamp(tx.at.Add(admitted.Wait)), now, id); err != nil {
 						return fmt.Errorf("hold task %s back: %w", id, err)
 					}
 					continue
@@ -587,7 +641,8 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 			}
 			if lapses >= LapsedClaimsFail {
 				reason := fmt.Sprintf("its lease lapsed %d times in a row with no report accepted", lapses)
-				if err := tx.q.FailTask(ctx, queries.FailTaskParams{Lapses: int64(lapses), Error: &reason, UpdatedTs: now, ID: id}); err != nil {
+				if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET state = 'failed', lapses = ?, error = ?, updated_ts = ? WHERE id = ?`,
+					lapses, reason, now, id); err != nil {
 					return fmt.Errorf("fail task %s: %w", id, err)
 				}
 				if found.ProposalID != nil {
@@ -602,9 +657,9 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 				}
 				continue
 			}
-			if err := tx.q.LeaseTask(ctx, queries.LeaseTaskParams{
-				LeaseHolder: &c.Worker.ID, LeaseExpiresTs: &expires, Lapses: int64(lapses), UpdatedTs: now, ID: id,
-			}); err != nil {
+			if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET state = 'leased', lease_holder = ?,
+				lease_token = coalesce(lease_token, 0) + 1, lease_expires_ts = ?, attempts = attempts + 1, lapses = ?, updated_ts = ?
+				WHERE id = ?`, c.Worker.ID, expires, lapses, now, id); err != nil {
 				return fmt.Errorf("lease task %s: %w", id, err)
 			}
 			task, err := tx.task(ctx, id)
@@ -618,9 +673,8 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 				}
 			}
 			if _, dispatches := KindStageOf(task.Stage); dispatches && task.ItemKey != nil {
-				if leased.Outputs, err = fromRows[Output](tx.q.OutputsAtStage(ctx, queries.OutputsAtStageParams{
-					ItemKey: *task.ItemKey, Stage: task.Stage,
-				})); err != nil {
+				if leased.Outputs, err = readInto[Output](ctx, tx.tx, table("outputs"), `item_key = ? AND stage = ? ORDER BY created_ts, rowid`,
+					*task.ItemKey, task.Stage); err != nil {
 					return err
 				}
 				waiting, err := tx.Replacements(ctx, *task.ItemKey, task.Stage)
@@ -630,7 +684,8 @@ func (s *Store) Claim(ctx context.Context, c Claim) ([]Leased, error) {
 				leased.Outputs = append(leased.Outputs, waiting...)
 			}
 			if pick, quotes := QuotedPick(task.Stage); quotes && task.ItemKey != nil {
-				parses, err := fromRows[Output](tx.q.OutputsAtStage(ctx, queries.OutputsAtStageParams{ItemKey: *task.ItemKey, Stage: StageParse}))
+				parses, err := readInto[Output](ctx, tx.tx, table("outputs"), `item_key = ? AND stage = ? ORDER BY created_ts, rowid`,
+					*task.ItemKey, StageParse)
 				if err != nil {
 					return err
 				}
@@ -658,12 +713,12 @@ func (s *Store) Heartbeat(ctx context.Context, id string, token int64, lease tim
 			return err
 		}
 		now := tx.stamp()
-		expires := Stamp(tx.at.Add(lease))
-		if err := tx.q.ExtendLease(ctx, queries.ExtendLeaseParams{LeaseExpiresTs: &expires, UpdatedTs: now, ID: id}); err != nil {
+		if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET lease_expires_ts = ?, updated_ts = ? WHERE id = ?`,
+			Stamp(tx.at.Add(lease)), now, id); err != nil {
 			return fmt.Errorf("extend the lease on task %s: %w", id, err)
 		}
 		if task.LeaseHolder != nil {
-			if err := tx.q.RecordHeartbeat(ctx, queries.RecordHeartbeatParams{HeartbeatTs: now, ID: *task.LeaseHolder}); err != nil {
+			if _, err := tx.tx.ExecContext(ctx, `UPDATE workers SET heartbeat_ts = ? WHERE id = ?`, now, *task.LeaseHolder); err != nil {
 				return fmt.Errorf("record worker %s's heartbeat: %w", *task.LeaseHolder, err)
 			}
 		}
@@ -677,7 +732,7 @@ func (s *Store) Heartbeat(ctx context.Context, id string, token int64, lease tim
 // input of a task it holds and of no other. It answers ErrNoTask where there
 // is no such task, and ErrStaleLease where token does not hold its lease.
 func (s *Store) Leased(ctx context.Context, id string, token int64) (Task, error) {
-	task, found, err := fromRow[Task](s.q.TaskOf(ctx, id))
+	task, found, err := first[Task](ctx, s.read, table("tasks"), `id = ?`, id)
 	switch {
 	case err != nil:
 		return task, err
@@ -745,18 +800,20 @@ func (s *Store) Report(ctx context.Context, id string, token int64, outcome Outc
 				return err
 			}
 		}
-		if err := tx.q.EndLease(ctx, queries.EndLeaseParams{
-			State: outcome.State, Error: outcome.Error, NotBeforeTs: notBefore, HeldBy: holder, UpdatedTs: tx.stamp(), ID: id,
-		}); err != nil {
+		if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET state = ?, error = ?, not_before_ts = ?, held_by = ?, lapses = 0, updated_ts = ? WHERE id = ?`,
+			outcome.State, outcome.Error, notBefore, holder, tx.stamp(), id); err != nil {
 			return fmt.Errorf("end task %s: %w", id, err)
 		}
 		if outcome.State == TaskQueued && outcome.Wait {
-			if err := tx.q.ReturnAttemptWaiting(ctx, queries.ReturnAttemptWaitingParams{Since: tx.stamp(), ID: id}); err != nil {
+			if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET attempts = max(attempts - 1, 0),
+				waiting_since_ts = coalesce(waiting_since_ts, ?) WHERE id = ?`, tx.stamp(), id); err != nil {
 				return fmt.Errorf("end task %s waiting: %w", id, err)
 			}
 		}
 		if outcome.State == TaskQueued && outcome.DeclinedBy != "" {
-			if err := tx.q.ReturnAttemptDeclined(ctx, queries.ReturnAttemptDeclinedParams{Caller: outcome.DeclinedBy, ID: id}); err != nil {
+			if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET attempts = max(attempts - 1, 0),
+				declined_by = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(declined_by) UNION SELECT ?))
+				WHERE id = ?`, outcome.DeclinedBy, id); err != nil {
 				return fmt.Errorf("end task %s declined: %w", id, err)
 			}
 		}
@@ -770,7 +827,8 @@ func (s *Store) Report(ctx context.Context, id string, token int64, outcome Outc
 // with why as its error, where a later decision made the stage needless. A
 // task already leased runs on.
 func (t *Tx) WithdrawQueued(ctx context.Context, key, stage, why string) error {
-	if err := t.q.WithdrawQueued(ctx, queries.WithdrawQueuedParams{Error: &why, UpdatedTs: t.stamp(), ItemKey: &key, Stage: stage}); err != nil {
+	if _, err := t.tx.ExecContext(ctx, `UPDATE tasks SET state = 'done', error = ?, updated_ts = ?
+		WHERE item_key = ? AND stage = ? AND state = 'queued'`, why, t.stamp(), key, stage); err != nil {
 		return fmt.Errorf("withdraw the %s tasks of %s: %w", stage, key, err)
 	}
 	return nil
@@ -836,7 +894,7 @@ func (tx *Tx) RetryTask(ctx context.Context, id string) (Task, error) {
 		if len(task.DeclinedBy) == 0 {
 			return task, nil
 		}
-		if err := tx.q.ClearDeclines(ctx, queries.ClearDeclinesParams{UpdatedTs: tx.stamp(), ID: id}); err != nil {
+		if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET declined_by = '[]', updated_ts = ? WHERE id = ?`, tx.stamp(), id); err != nil {
 			return Task{}, fmt.Errorf("clear task %s's declines: %w", id, err)
 		}
 		return tx.task(ctx, id)
@@ -856,7 +914,8 @@ func (tx *Tx) RetryTask(ctx context.Context, id string) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
-	if err := tx.q.RequeueTask(ctx, queries.RequeueTaskParams{HeldBy: holder, UpdatedTs: tx.stamp(), ID: id}); err != nil {
+	if _, err := tx.tx.ExecContext(ctx, `UPDATE tasks SET state = 'queued', held_by = ?, attempts = 0, lapses = 0, waiting_since_ts = NULL, error = NULL,
+		not_before_ts = NULL, declined_by = '[]', updated_ts = ? WHERE id = ?`, holder, tx.stamp(), id); err != nil {
 		return Task{}, fmt.Errorf("queue task %s again: %w", id, err)
 	}
 	return tx.task(ctx, id)
@@ -865,18 +924,19 @@ func (tx *Tx) RetryTask(ctx context.Context, id string) (Task, error) {
 // OpenTask reads the item under key's task at stage that is queued or leased,
 // and false where none is.
 func (t *Tx) OpenTask(ctx context.Context, key, stage string) (Task, bool, error) {
-	return fromRow[Task](t.q.OpenItemTask(ctx, queries.OpenItemTaskParams{ItemKey: &key, Stage: stage}))
+	return first[Task](ctx, t.tx, table("tasks"), `item_key = ? AND stage = ? AND state IN ('queued', 'leased') ORDER BY created_ts`, key, stage)
 }
 
 // NewestTask is the item's newest task at stage in any state, and false where
 // it never held one.
 func (t *Tx) NewestTask(ctx context.Context, key, stage string) (Task, bool, error) {
-	return fromRow[Task](t.q.NewestItemTask(ctx, queries.NewestItemTaskParams{ItemKey: &key, Stage: stage}))
+	return first[Task](ctx, t.tx, table("tasks"), `item_key = ? AND stage = ? ORDER BY created_ts DESC, rowid DESC`, key, stage)
 }
 
 // HasTask says whether the item under key ever held a task at stage.
 func (t *Tx) HasTask(ctx context.Context, key, stage string) (bool, error) {
-	return t.q.ItemHeldTask(ctx, queries.ItemHeldTaskParams{ItemKey: &key, Stage: stage})
+	_, found, err := first[Task](ctx, t.tx, table("tasks"), `item_key = ? AND stage = ?`, key, stage)
+	return found, err
 }
 
 // TaskQuery selects tasks to list.
@@ -896,40 +956,46 @@ func (s *Store) Tasks(ctx context.Context, q TaskQuery) ([]Task, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	return fromRows[Task](s.q.TasksInStates(ctx, queries.TasksInStatesParams{States: states, RowLimit: int64(limit)}))
+	args := make([]any, 0, len(states)+1)
+	for _, state := range states {
+		args = append(args, state)
+	}
+	args = append(args, limit)
+	return readInto[Task](ctx, s.read, table("tasks"),
+		`state IN (?`+strings.Repeat(", ?", len(states)-1)+`) ORDER BY updated_ts DESC, rowid DESC LIMIT ?`, args...)
 }
 
 // Workers lists each worker heard from at or after since, the most recent
 // heartbeat first, and counts the workers left out. Every since lists every
 // worker the store holds.
 func (s *Store) Workers(ctx context.Context, since string) ([]Worker, int, error) {
-	workers, err := fromRows[Worker](s.q.WorkersSince(ctx, since))
+	workers, err := readInto[Worker](ctx, s.read, table("workers"), `heartbeat_ts >= ? ORDER BY heartbeat_ts DESC`, since)
 	if err != nil {
 		return nil, 0, err
 	}
-	hidden, err := s.q.CountWorkersBefore(ctx, since)
-	if err != nil {
+	var hidden int
+	if err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM workers WHERE heartbeat_ts < ?`, since).Scan(&hidden); err != nil {
 		return nil, 0, fmt.Errorf("count the workers left out: %w", err)
 	}
-	return workers, int(hidden), nil
+	return workers, hidden, nil
 }
 
 // keepWorker writes w's row where it is new, where its capabilities or version
 // changed, or where its last heartbeat is HeartbeatEvery old. A claim
 // every poll would otherwise ship a version of the row each poll.
 func (t *Tx) keepWorker(ctx context.Context, w Worker) error {
-	held, found, err := fromRow[Worker](t.q.WorkerOf(ctx, w.ID))
+	held, err := readInto[Worker](ctx, t.tx, table("workers"), `id = ?`, w.ID)
 	if err != nil {
 		return err
 	}
-	if found {
-		last, err := time.Parse(StampLayout, held.HeartbeatTS)
-		same := held.Version == w.Version && strings.Join(held.Capabilities, ",") == strings.Join(w.Capabilities, ",")
+	if len(held) == 1 {
+		last, err := time.Parse(StampLayout, held[0].HeartbeatTS)
+		same := held[0].Version == w.Version && strings.Join(held[0].Capabilities, ",") == strings.Join(w.Capabilities, ",")
 		if err == nil && same && t.at.Sub(last) < HeartbeatEvery {
 			return nil
 		}
 	}
-	return put(ctx, "workers", w, t.q.PutWorker)
+	return t.put(ctx, table("workers"), w)
 }
 
 // reportedUnder says whether task already ended under token, so a report
@@ -953,14 +1019,14 @@ func (t *Tx) leased(ctx context.Context, id string, token int64) (Task, error) {
 }
 
 func (t *Tx) task(ctx context.Context, id string) (Task, error) {
-	task, found, err := fromRow[Task](t.q.TaskOf(ctx, id))
+	tasks, err := readInto[Task](ctx, t.tx, table("tasks"), `id = ?`, id)
 	if err != nil {
 		return Task{}, err
 	}
-	if !found {
+	if len(tasks) == 0 {
 		return Task{}, fmt.Errorf("task %s: %w", id, ErrNoTask)
 	}
-	return task, nil
+	return tasks[0], nil
 }
 
 // QueuedKeys reads the key of each item that holds a queued task at one of
@@ -969,9 +1035,31 @@ func (t *Tx) QueuedKeys(ctx context.Context, stages ...string) ([]string, error)
 	if len(stages) == 0 {
 		return nil, nil
 	}
-	keys, err := t.q.QueuedKeys(ctx, stages)
+	args := make([]any, len(stages))
+	for i, stage := range stages {
+		args[i] = stage
+	}
+	keys, err := t.ids(ctx, `SELECT DISTINCT item_key FROM tasks WHERE item_key IS NOT NULL AND state = 'queued'
+		AND stage IN (?`+strings.Repeat(", ?", len(stages)-1)+`) ORDER BY item_key`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("select the items with a queued %s task: %w", strings.Join(stages, " or "), err)
 	}
 	return keys, nil
+}
+
+func (t *Tx) ids(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := t.tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

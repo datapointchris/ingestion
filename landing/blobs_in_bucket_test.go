@@ -21,7 +21,6 @@ import (
 	"github.com/datapointchris/ingestion/blobbucket"
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/store"
-	"github.com/datapointchris/ingestion/store/storetest"
 )
 
 // heldBucket is a bucket in memory that checks each put's SHA-256, as S3
@@ -99,7 +98,11 @@ func testBucket(t *testing.T) landing.Bucket {
 func TestTheCopyMovesEveryBlobOffTheVolumeAndTheBucketServesThemWithNoVolume(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	st := storetest.Open(t)
+	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
 	volume := filepath.Join(dir, "blobs")
 	onVolume, err := landing.OpenBlobs(volume)
 	if err != nil {
@@ -212,7 +215,11 @@ func (downBucket) Get(context.Context, string, int64) (io.ReadCloser, int64, err
 func TestWhileTheBucketCannotAnswerABookInItsHomeAndABlobOnTheVolumeStillRead(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	st := storetest.Open(t)
+	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
 	books := t.TempDir()
 	pdf := []byte("%PDF-1.7 a book on the NAS")
 	if err := os.WriteFile(filepath.Join(books, "A Book.pdf"), pdf, 0o600); err != nil {

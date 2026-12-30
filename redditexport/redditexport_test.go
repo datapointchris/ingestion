@@ -12,7 +12,6 @@ import (
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/redditexport"
 	"github.com/datapointchris/ingestion/store"
-	"github.com/datapointchris/ingestion/store/storetest"
 )
 
 // RedditExportsEnv names a directory of stored Reddit exports, one JSON file
@@ -30,7 +29,11 @@ func thread(name string) string {
 func newLander(t *testing.T) (*landing.Lander, *store.Store) {
 	t.Helper()
 	dir := t.TempDir()
-	st := storetest.Open(t)
+	st, err := store.Open(t.Context(), filepath.Join(dir, "ingestion.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
 	blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +171,7 @@ func TestTheStoredRedditExportsLandOneItemAndOneBlobPerSave(t *testing.T) {
 	}
 	count := func(query string) int {
 		var n int
-		if err := st.Reader().QueryRow(ctx, query).Scan(&n); err != nil {
+		if err := st.Reader().QueryRowContext(ctx, query).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

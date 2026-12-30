@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -257,7 +258,12 @@ func TestSendChangedHandsOverAgainAnItemThatAnOlderReleaseHandedOver(t *testing.
 		t.Fatalf("the library holds the scan of %s as %s, want rules-1 with a command suggested and a threat", key, jsonOf(held))
 	}
 
-	if _, err := p.st.Reader().Exec(t.Context(), `UPDATE hand_overs SET digest = 'what-an-older-release-sent' WHERE item_key = $1`, key); err != nil {
+	db, err := sql.Open("sqlite", p.storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.ExecContext(t.Context(), `UPDATE hand_overs SET digest = 'what-an-older-release-sent' WHERE item_key = ?`, key); err != nil {
 		t.Fatal(err)
 	}
 	sent := func() handover.SendAnswer {

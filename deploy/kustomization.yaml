@@ -1,11 +1,11 @@
-# ingestion's service and its workers, as the release publishes them with the
-# image pinned by digest. migrate/ is the store's schema migration, a path of
-# its own that this one does not list, applied before this one.
+# ingestion's service, its workers and the copy of serve's blobs into the
+# bucket, as the release publishes them with the image pinned by digest.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - serve.yaml
   - worker.yaml
+  - blobs-copy.yaml
 # What every object and pod here holds alike. The release adds
 # app.kubernetes.io/version to its own copy. Each selector is written out in
 # its object instead, because a workload's selector cannot change once applied.

@@ -567,7 +567,7 @@ func TestEachChapterEntersLearningPartOfItsBookOnceTheBookIsThere(t *testing.T) 
 
 	chaptersQueue.Store(true)
 	queueUndeliveredChapters(ctx, p.st, quiet)
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1 AND state = $2 AND item_key LIKE $3`,
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ? AND state = ? AND item_key LIKE ?`,
 		store.StageDeliver, store.TaskQueued, early+"#%"); n != chapters {
 		t.Fatalf("serve's start queued %d of the delivered book's chapters, want all %d", n, chapters)
 	}

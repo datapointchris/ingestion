@@ -69,12 +69,12 @@ esac
 		t.Fatalf("ran %d structure tasks, want 3", n)
 	}
 	queued := func() []string {
-		rows, err := p.st.Reader().Query(ctx, `SELECT item_key FROM tasks WHERE capability = $1 AND state = 'queued'`,
+		rows, err := p.st.Reader().QueryContext(ctx, `SELECT item_key FROM tasks WHERE capability = ? AND state = 'queued'`,
 			extract.Capability(extract.PDFDocling))
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		var out []string
 		for rows.Next() {
 			var key string
@@ -99,7 +99,7 @@ esac
 	if newest.Extractor != extract.PDFDocling.Name || len(newest.Units) != 2 || !strings.Contains(newest.Units[1].Text, "```") {
 		t.Errorf("the code book's newest parse is %s with units %+v, want Docling's two pages, the second fenced", newest.Extractor, newest.Units)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND capability = $2 AND state = 'queued'`,
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND capability = ? AND state = 'queued'`,
 		keys["a code book"], scan.Capability); n != 1 {
 		t.Errorf("the Docling parse queued %d scans, want the one that reads it", n)
 	}

@@ -209,8 +209,8 @@ func TestTheReviewTabShowsTheCritiqueAndDecidesByKey(t *testing.T) {
 	}
 	var score int
 	var reason, choice, mark string
-	if err := p.st.Reader().QueryRow(t.Context(),
-		`SELECT r.score, r.reason, r.choice, m.mark FROM ratings r JOIN marks m ON m.item_key = r.item_key WHERE r.item_key = $1`, "reddit/t3_bb2",
+	if err := p.st.Reader().QueryRowContext(t.Context(),
+		`SELECT r.score, r.reason, r.choice, m.mark FROM ratings r JOIN marks m ON m.item_key = r.item_key WHERE r.item_key = ?`, "reddit/t3_bb2",
 	).Scan(&score, &reason, &choice, &mark); err != nil || score != 2 || reason != "a container pitch" || choice != route.ChoiceDrop || mark != gatetrust.MarkLowQuality {
 		t.Errorf("the drop's rating reads %d %q on %q with mark %q, %v, want 2 with its reason on the drop, marked low quality", score, reason, choice, mark, err)
 	}

@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-
-	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // Settled says whether a delivery's outcome is final: the destination holds
@@ -16,12 +14,12 @@ func (d Delivery) Settled() bool { return d.Outcome != DeliveryPending }
 // Delivery reads the item's delivery to destination, and false where the store
 // holds none.
 func (t *Tx) Delivery(ctx context.Context, key, destination string) (Delivery, bool, error) {
-	return fromRow[Delivery](t.q.DeliveryOf(ctx, queries.DeliveryOfParams{ItemKey: key, Destination: destination}))
+	return first[Delivery](ctx, t.tx, table("deliveries"), `item_key = ? AND destination = ?`, key, destination)
 }
 
 // Deliveries reads each of the item's deliveries, one per destination.
 func (t *Tx) Deliveries(ctx context.Context, key string) ([]Delivery, error) {
-	return fromRows[Delivery](t.q.DeliveriesOfItems(ctx, []string{key}))
+	return readInto[Delivery](ctx, t.tx, table("deliveries"), `item_key = ? ORDER BY destination`, key)
 }
 
 // QueueDelivery queues the task that writes the item under key to destination
@@ -36,7 +34,7 @@ func (t *Tx) QueueDelivery(ctx context.Context, key string, snapshot DeliverySna
 	if err != nil || (ok && held.Settled()) {
 		return false, err
 	}
-	inFlight, err := fromRows[Task](t.q.OpenTasksTo(ctx, queries.OpenTasksToParams{ItemKey: &key, Stage: StageDeliver, Destination: &destination}))
+	inFlight, err := t.deliverTasks(ctx, key, `state IN ('queued', 'leased') AND destination = ?`, destination)
 	if err != nil || len(inFlight) > 0 {
 		return false, err
 	}
@@ -55,13 +53,14 @@ func (t *Tx) QueueDelivery(ctx context.Context, key string, snapshot DeliverySna
 // none, as after a drop. A task already leased runs on, and its report records
 // what the destination answered.
 func (t *Tx) WithdrawDeliveries(ctx context.Context, key, keep string) error {
-	queued, err := fromRows[Task](t.q.QueuedTasksNotTo(ctx, queries.QueuedTasksNotToParams{ItemKey: &key, Stage: StageDeliver, Destination: &keep}))
+	queued, err := t.deliverTasks(ctx, key, `state = 'queued' AND destination != ?`, keep)
 	if err != nil {
 		return err
 	}
 	for _, task := range queued {
 		why := fmt.Sprintf("withdrawn: the item's newest placement no longer sends it to %s", *task.Destination)
-		if err := t.q.EndTask(ctx, queries.EndTaskParams{Error: &why, UpdatedTs: t.stamp(), ID: task.ID}); err != nil {
+		if _, err := t.tx.ExecContext(ctx, `UPDATE tasks SET state = 'done', error = ?, updated_ts = ? WHERE id = ?`,
+			why, t.stamp(), task.ID); err != nil {
 			return fmt.Errorf("withdraw task %s: %w", task.ID, err)
 		}
 		d, ok, err := t.Delivery(ctx, key, *task.Destination)
@@ -76,6 +75,11 @@ func (t *Tx) WithdrawDeliveries(ctx context.Context, key, keep string) error {
 		}
 	}
 	return nil
+}
+
+func (t *Tx) deliverTasks(ctx context.Context, key, where string, args ...any) ([]Task, error) {
+	return readInto[Task](ctx, t.tx, table("tasks"), `item_key = ? AND stage = ? AND `+where,
+		append([]any{key, StageDeliver}, args...)...)
 }
 
 // DeliveryAttempt is how one run of a deliver task ended: the outcome, the
@@ -113,11 +117,24 @@ func (t *Tx) RecordDelivery(ctx context.Context, task Task, a DeliveryAttempt) e
 // may now send to a destination. A book's chapters follow each other in their
 // order, so #2 comes before #10.
 func (t *Tx) UnsettledKeysReadAs(ctx context.Context, verdict string) ([]string, error) {
-	keys, err := t.q.UnsettledKeysReadAs(ctx, queries.UnsettledKeysReadAsParams{Gate: GateRead, Verdict: verdict, Pending: DeliveryPending})
+	rows, err := t.tx.QueryContext(ctx, `
+SELECT i.key FROM items i
+WHERE (SELECT d.verdict FROM decisions d WHERE d.item_key = i.key AND d.gate = ? ORDER BY d.sequence DESC LIMIT 1) = ?
+	AND NOT EXISTS (SELECT 1 FROM deliveries x WHERE x.item_key = i.key AND x.outcome != ?)
+ORDER BY coalesce(i.parent_key, i.key), length(i.key), i.key`, GateRead, verdict, DeliveryPending)
 	if err != nil {
 		return nil, fmt.Errorf("select the items read %s that hold no settled delivery: %w", verdict, err)
 	}
-	return keys, nil
+	defer func() { _ = rows.Close() }()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
 }
 
 // DescribeChapter sets description on each delivery of the chapter under key.
@@ -163,7 +180,8 @@ func (t *Tx) QueueDescriptionDelivery(ctx context.Context, key, destination, del
 	if err != nil || !ok || !d.TakesDescription() {
 		return false, err
 	}
-	open, err := fromRows[Task](t.q.OpenTasksTo(ctx, queries.OpenTasksToParams{ItemKey: &key, Stage: StageDeliverDescription, Destination: &destination}))
+	open, err := readInto[Task](ctx, t.tx, table("tasks"), `item_key = ? AND stage = ? AND destination = ? AND state IN ('queued', 'leased')`,
+		key, StageDeliverDescription, destination)
 	if err != nil || len(open) > 0 {
 		return false, err
 	}
@@ -200,11 +218,23 @@ func (t *Tx) RecordDescription(ctx context.Context, task Task, outcome string) e
 // delivery while its book holds one delivered or delivered to existing, each
 // book's chapters in their order.
 func (t *Tx) UndeliveredChapterKeys(ctx context.Context) ([]string, error) {
-	keys, err := t.q.UndeliveredChapterKeys(ctx, queries.UndeliveredChapterKeysParams{
-		ChapterMediaType: MediaTypeChapter, Settled: []string{DeliveryDelivered, DeliveryDeliveredToExisting},
-	})
+	rows, err := t.tx.QueryContext(ctx, `
+SELECT c.key FROM items c
+WHERE c.media_type = ? AND c.parent_key IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM deliveries x WHERE x.item_key = c.key)
+	AND EXISTS (SELECT 1 FROM deliveries b WHERE b.item_key = c.parent_key AND b.outcome IN (?, ?))
+ORDER BY c.parent_key, length(c.key), c.key`, MediaTypeChapter, DeliveryDelivered, DeliveryDeliveredToExisting)
 	if err != nil {
 		return nil, fmt.Errorf("select the chapters of delivered books that hold no delivery: %w", err)
 	}
-	return keys, nil
+	defer func() { _ = rows.Close() }()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
 }

@@ -1,10 +1,6 @@
 package store
 
-import (
-	"context"
-
-	"github.com/datapointchris/ingestion/store/queries"
-)
+import "context"
 
 // claimInput loads one input that a task of its stage carries into leased. It
 // leaves the input nil where the task names no subject to read it from, or the
@@ -33,9 +29,9 @@ func loadJudgedScan(ctx context.Context, tx *Tx, leased *Leased) error {
 	if leased.Parse == nil {
 		return nil
 	}
-	scans, err := fromRows[Output](tx.q.DoneScansOf(ctx, queries.DoneScansOfParams{
-		ItemKey: *leased.ItemKey, InputProducer: &leased.Parse.Producer, InputVersion: &leased.Parse.ProducerVersion,
-	}))
+	scans, err := readInto[Output](ctx, tx.tx, table("outputs"), `item_key = ? AND stage = ? AND state = ?
+		AND input_producer = ? AND input_version = ? ORDER BY created_ts, rowid`,
+		*leased.ItemKey, StageScan, OutputDone, leased.Parse.Producer, leased.Parse.ProducerVersion)
 	if err != nil {
 		return err
 	}
@@ -71,7 +67,7 @@ func loadReadNote(ctx context.Context, tx *Tx, leased *Leased) error {
 	if ok {
 		leased.Read = &read
 	}
-	drafts, err := fromRows[Output](tx.q.OutputsAtStage(ctx, queries.OutputsAtStageParams{ItemKey: *leased.ItemKey, Stage: StageNote}))
+	drafts, err := readInto[Output](ctx, tx.tx, table("outputs"), `item_key = ? AND stage = ?`, *leased.ItemKey, StageNote)
 	if err != nil {
 		return err
 	}

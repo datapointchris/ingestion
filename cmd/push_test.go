@@ -186,7 +186,7 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsHandOver(t *testing.T
 		out, err := runCLI(t, "push", link, "--to", "psyche", "--relate", "--json", "--config", p.config)
 		done <- ended{out, err}
 	}()
-	for landedBy := time.Now().Add(10 * time.Second); p.count(t, `SELECT count(*) FROM items WHERE key = $1`, key) == 0; {
+	for landedBy := time.Now().Add(10 * time.Second); p.count(t, `SELECT count(*) FROM items WHERE key = ?`, key) == 0; {
 		select {
 		case e := <-done:
 			t.Fatalf("the push ended before its link landed: %v", e.err)
@@ -239,16 +239,16 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsHandOver(t *testing.T
 		t.Errorf("the pushed video holds URL %v, want the watch URL that ypl's poll lands", shown.URL)
 	}
 	if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key
-		WHERE i.key = $1 AND i.zone = 'outside' AND i.media_type = $2 AND s.connector = 'cli-push'`, key, ypl.MediaTypeVideo); n != 1 {
+		WHERE i.key = ? AND i.zone = 'outside' AND i.media_type = ? AND s.connector = 'cli-push'`, key, ypl.MediaTypeVideo); n != 1 {
 		t.Errorf("%d outside videos sighted by cli-push hold the key, want 1", n)
 	}
-	rows, err := p.st.Reader().Query(t.Context(),
+	rows, err := p.st.Reader().QueryContext(t.Context(),
 		`SELECT gate || ' ' || verdict || ' ' || cause || ' ' || coalesce(destination, '-') || ' ' || substr(decided_by, 1, 7)
-		FROM decisions WHERE item_key = $1 ORDER BY gate DESC, sequence`, key)
+		FROM decisions WHERE item_key = ? ORDER BY gate DESC, sequence`, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var decisions []string
 	for rows.Next() {
 		var d string
@@ -260,8 +260,8 @@ func TestAPushOfANewLinkLandsItPlacedAtPsycheAndWaitsForItsHandOver(t *testing.T
 	if want := []string{"side personal push psyche person:", "read as-is push - person:"}; !slices.Equal(decisions, want) || rows.Err() != nil {
 		t.Errorf("the pushed video holds decisions %q, want the person's %q alone", decisions, want)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage NOT IN ('parse', 'scan', 'hand-over')`, key) +
-		p.count(t, `SELECT count(*) FROM deliveries WHERE item_key = $1`, key); n != 0 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage NOT IN ('parse', 'scan', 'hand-over')`, key) +
+		p.count(t, `SELECT count(*) FROM deliveries WHERE item_key = ?`, key); n != 0 {
 		t.Errorf("the pushed video holds %d tasks past its scan or deliveries, want none", n)
 	}
 
@@ -402,8 +402,8 @@ func TestAPushedPageLandsOnceAndItsParseFetchesIt(t *testing.T) {
 	if got := poll.landedKeys(t); !slices.Equal(got, []string{keyOf(1)}) {
 		t.Fatalf("the feed's poll landed %q, want the pushed page's key", got)
 	}
-	if n := p.count(t, `SELECT count(*) FROM sightings WHERE item_key = $1 AND connector IN ('cli-push', 'freshrss')`, keyOf(1)); n != 2 ||
-		p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = 'parse'`, keyOf(1)) != 1 {
+	if n := p.count(t, `SELECT count(*) FROM sightings WHERE item_key = ? AND connector IN ('cli-push', 'freshrss')`, keyOf(1)); n != 2 ||
+		p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = 'parse'`, keyOf(1)) != 1 {
 		t.Errorf("the page holds %d of the push's and the feed's sightings, want both on one item with one parse", n)
 	}
 

@@ -13,13 +13,16 @@ import (
 	"github.com/datapointchris/ingestion/itemkey"
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/store"
-	"github.com/datapointchris/ingestion/store/storetest"
 )
 
 func newLander(t *testing.T, homes map[string]string) (*landing.Lander, *store.Store, *landing.Blobs) {
 	t.Helper()
 	dir := t.TempDir()
-	st := storetest.Open(t)
+	st, err := store.Open(t.Context(), filepath.Join(dir, "ingestion.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
 	blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +106,11 @@ func TestABlobThatNothingNamesShowsInTheUnpairedReportOnceItIsOld(t *testing.T) 
 	ctx := t.Context()
 	dir := t.TempDir()
 	now := time.Now()
-	st := storetest.Open(t, store.WithClock(func() time.Time { return now }))
+	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"), store.WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
 	blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))
 	if err != nil {
 		t.Fatal(err)

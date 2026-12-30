@@ -50,17 +50,17 @@ func TestROnACardAsksForOneCritiqueThatADropWithdraws(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.run(t, gate)
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageCritique); n != 0 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageCritique); n != 0 {
 		t.Fatalf("the saves entering review queued %d critiques, want none until a person asks", n)
 	}
 
 	queued := func() []string {
 		t.Helper()
-		rows, err := p.st.Reader().Query(t.Context(), `SELECT item_key FROM tasks WHERE stage = $1 AND state = $2 ORDER BY item_key`, store.StageCritique, store.TaskQueued)
+		rows, err := p.st.Reader().QueryContext(t.Context(), `SELECT item_key FROM tasks WHERE stage = ? AND state = ? ORDER BY item_key`, store.StageCritique, store.TaskQueued)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		var keys []string
 		for rows.Next() {
 			var key string
