@@ -53,8 +53,8 @@ const (
 const releaseSkewClaims = 10
 
 // Sender is the worker's handler of hand-over tasks. It reads each body
-// through serve, sends the item's original where it has no home or serve asks
-// for its bytes, then sends the item.
+// through serve, sends the item's original where serve asks for its bytes,
+// then sends the item.
 type Sender struct {
 	serve   *worker.Client
 	library *http.Client
@@ -102,8 +102,20 @@ func (s *Sender) Run(ctx context.Context, task worker.Task) worker.Result {
 	if err := json.Unmarshal(handOver.Body, &head); err != nil {
 		return retry(task, fmt.Sprintf("read the hand-over's body: %v", err))
 	}
-	if o := head.Original; o != nil && (o.Home == nil || handOver.OriginalBytes) {
-		if result, ok := s.sendOriginal(ctx, task, *o); !ok {
+	if o := head.Original; o != nil && handOver.OriginalBytes {
+		result, ok := s.sendOriginal(ctx, task, *o)
+		switch {
+		case ok:
+		case o.Home == nil:
+			// The library takes an item whose original has no home only
+			// once it holds the original's bytes.
+			return result
+		default:
+			// An item whose original has a home goes by its place where its
+			// bytes did not go, and the task then ends as its bytes did.
+			if item := s.sendItem(ctx, task, key, handOver.Body); item.Outcome != server.OutcomeDone {
+				return item
+			}
 			return result
 		}
 	}
@@ -111,9 +123,9 @@ func (s *Sender) Run(ctx context.Context, task worker.Task) worker.Result {
 }
 
 // sendOriginal puts the original's bytes, as serve holds them, and answers
-// false with the task's result where the library did not keep them. Bytes
-// missing at serve, such as a home's file whose bytes differ from the ones that
-// landed, fail the task, because no retry reads them.
+// false with the task's result where the library did not keep them. A home's
+// file whose bytes differ from the ones that landed fails the task, because no
+// retry reads them. A home that serve could not read tries again.
 func (s *Sender) sendOriginal(ctx context.Context, task worker.Task, o Original) (worker.Result, bool) {
 	ctx, cancel := context.WithTimeout(ctx, originalTimeout)
 	defer cancel()

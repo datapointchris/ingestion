@@ -78,7 +78,8 @@ type fileConfig struct {
 		Homes map[string]string `toml:"homes"`
 		// HomesHandedOverWhole names each root of Homes whose files the
 		// hand-over puts in the content library, beside each item's home.
-		// A root it leaves out goes by its place alone.
+		// A file larger than the library keeps, and every file below a root
+		// it leaves out, goes by its place alone.
 		HomesHandedOverWhole []string   `toml:"homes_handed_over_whole"`
 		Blobs                blobsTable `toml:"blobs"`
 	} `toml:"serve"`

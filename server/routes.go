@@ -94,14 +94,14 @@ func (r Route) Target(values ...string) string {
 }
 
 // HandOverOriginal is the header on RouteTaskHandOver's answer that says how
-// the item's original goes to the content library. Its value
-// HandOverOriginalBytes asks the worker to put the original's bytes before the
-// item. serve sends it for an original with no home, and for one under a home
-// whose files travel whole. Without it, an original with a home goes by its
-// place alone.
+// the item's original goes to the content library, on every body that names
+// one. HandOverOriginalBytes asks the worker to put the original's bytes
+// before the item, and HandOverOriginalPlace to send its place alone. The
+// handover package's originalOf decides which.
 const (
 	HandOverOriginal      = "Hand-Over-Original"
 	HandOverOriginalBytes = "bytes"
+	HandOverOriginalPlace = "place"
 )
 
 // The route table. Each package registers its rows with Router.Handle, and a

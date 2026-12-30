@@ -98,10 +98,14 @@ func body(w http.ResponseWriter, r *http.Request, st *store.Store, whole WholeHo
 		if !Finished(read.Records) {
 			return errNotFinished
 		}
-		head, parse := HeadOf(read.Records, declared)
+		head, parse := HeadOf(read.Records, declared, whole)
 		head.Revision = max(read.Revision, 1)
-		if whole.SendsBytes(head.Original) {
-			w.Header().Set(server.HandOverOriginal, server.HandOverOriginalBytes)
+		if o := head.Original; o != nil {
+			goes := server.HandOverOriginalPlace
+			if o.SendsBytes {
+				goes = server.HandOverOriginalBytes
+			}
+			w.Header().Set(server.HandOverOriginal, goes)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

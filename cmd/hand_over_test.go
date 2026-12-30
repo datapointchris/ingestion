@@ -215,11 +215,13 @@ func TestADroppedItemHasARowWithItsCauseAndIsOnNoList(t *testing.T) {
 	}
 }
 
-// A book below a home that homes_handed_over_whole names is handed over with
-// its bytes, read from its home through serve's blob route, and its item still
-// names its home. serve says so on the body's answer, so the worker reads no
-// list of its own.
-func TestABookBelowAHomeHandedOverWholeIsKeptWithItsBytes(t *testing.T) {
+// A books share that lists nothing, as one that failed to mount does, while
+// serve reads a book below homes_handed_over_whole for its hand-over: the
+// item goes to the library by its place, and the task tries again. Once the
+// share is back, the retry puts the book's bytes, read from its home through
+// serve's blob route, and the item still names its home. serve says so on the
+// body's answer, so the worker reads no list of its own.
+func TestABookWhoseShareIsAwayGoesByItsPlaceAndIsKeptWithItsBytesOnceTheShareIsBack(t *testing.T) {
 	books := t.TempDir()
 	const name, body = "shelf/whole.pdf", "a book whose bytes travel"
 	path := filepath.Join(books, filepath.FromSlash(name))
@@ -250,8 +252,38 @@ func TestABookBelowAHomeHandedOverWholeIsKeptWithItsBytes(t *testing.T) {
 	p.parse(t, extractors)
 	p.scanFindingNothing(t)
 
-	if ran := p.run(t, p.handOverSender(t, library)); ran != 1 {
-		t.Fatalf("the worker ran %d hand-overs after the book was placed, want 1", ran)
+	away := books + ".away"
+	if err := os.Rename(books, away); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(books, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sender := p.handOverSender(t, library)
+	claimed, err := p.worker.Claim(t.Context(), server.ClaimRequest{WorkerID: "test", Capabilities: []string{store.StageHandOver}, Version: "test", Max: 1, LeaseSeconds: 60})
+	if err != nil || len(claimed.Tasks) != 1 {
+		t.Fatalf("the worker claimed %+v, %v; want the book's hand-over", claimed, err)
+	}
+	task := claimed.Tasks[0]
+	result := sender.Run(t.Context(), task)
+	if result.Outcome != server.OutcomeRetry || result.Error == nil || !strings.Contains(*result.Error, server.CodeBlobHomeUnread) {
+		t.Errorf("with the share away the hand-over ended %+v, want a retry naming %s", result, server.CodeBlobHomeUnread)
+	}
+	if held, ok := library.held(key); !ok || held.Original == nil || held.Original.Home == nil || library.originals[held.Original.SHA256] != 0 {
+		t.Errorf("with the share away the library holds %s as %s, want the item by its place and no bytes", key, jsonOf(held))
+	}
+	if err := p.worker.Report(t.Context(), task.ID, server.ReportRequest{Token: task.LeaseToken, TaskResult: result}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(books); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(away, books); err != nil {
+		t.Fatal(err)
+	}
+
+	if ran := p.run(t, sender); ran != 1 {
+		t.Fatalf("the worker ran %d hand-overs once the share was back, want the retry", ran)
 	}
 	held, ok := library.held(key)
 	if !ok || held.Original == nil || held.Original.Home == nil || *held.Original.Home != (handover.Home{Root: "books", Path: name}) {
