@@ -98,7 +98,7 @@ func TestABooksStructureMakesItsChaptersAndEachTakesTheBooksPlacement(t *testing
 			}
 		}
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ? AND item_key LIKE ?`, store.StageModelRead, book+"#%"); n != 0 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1 AND item_key LIKE $2`, store.StageModelRead, book+"#%"); n != 0 {
 		t.Errorf("%d model reads were queued for chapters, which hold no parse of their own", n)
 	}
 	// A person who places a chapter, as from a script, is told to place its book.
@@ -112,10 +112,10 @@ func TestABooksStructureMakesItsChaptersAndEachTakesTheBooksPlacement(t *testing
 	if n := p.run(t, structure); n != 1 {
 		t.Fatalf("the structure replay ran %d tasks, want 1", n)
 	}
-	if n := p.count(t, `SELECT count(*) FROM sections WHERE item_key = ?`, book); n != len(kinds) {
+	if n := p.count(t, `SELECT count(*) FROM sections WHERE item_key = $1`, book); n != len(kinds) {
 		t.Errorf("a second profile of one version left %d sections, want the first's %d", n, len(kinds))
 	}
-	if n := p.count(t, `SELECT count(*) FROM items WHERE parent_key = ?`, book); n != 3 {
+	if n := p.count(t, `SELECT count(*) FROM items WHERE parent_key = $1`, book); n != 3 {
 		t.Errorf("the book holds %d chapter items after a second profile, want 3", n)
 	}
 }

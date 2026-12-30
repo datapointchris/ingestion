@@ -22,6 +22,7 @@ import (
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/store/storetest"
 	"github.com/datapointchris/ingestion/worker"
 )
 
@@ -37,11 +38,7 @@ func TestAWorkerMovesBytesThroughTheBlobRoutesAndAPersonReadsItems(t *testing.T)
 	if err := os.WriteFile(filepath.Join(books, "a.pdf"), []byte("%PDF a book"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t)
 	blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))
 	if err != nil {
 		t.Fatal(err)

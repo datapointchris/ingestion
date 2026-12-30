@@ -295,8 +295,8 @@ type blobsTable struct {
 // blobVolume is the directory below state_dir that keeps blobs on a volume.
 func blobVolume(c fileConfig) string { return filepath.Join(stateDir(c), "blobs") }
 
-// stateDir is where serve keeps its store: the file's state_dir, or
-// $XDG_STATE_HOME/ingestion.
+// stateDir is the directory that holds serve's blob volume: the file's
+// state_dir, or $XDG_STATE_HOME/ingestion.
 func stateDir(c fileConfig) string {
 	if c.Serve.StateDir != "" {
 		return c.Serve.StateDir

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 )
 
@@ -62,40 +61,40 @@ func (g GateTrust) Promoted() bool { return g.PromotedTS != nil }
 // AddMark appends a mark on an item, numbered after the item's last, and
 // answers it as written.
 func (t *Tx) AddMark(ctx context.Context, m Mark) (Mark, error) {
-	var last sql.NullInt64
-	if err := t.tx.QueryRowContext(ctx, `SELECT max(sequence) FROM marks WHERE item_key = ?`, m.ItemKey).Scan(&last); err != nil {
+	last, err := t.q.LastMarkSequence(ctx, m.ItemKey)
+	if err != nil {
 		return m, fmt.Errorf("number a mark on %s: %w", m.ItemKey, err)
 	}
 	if m.Families == nil {
 		m.Families = []string{}
 	}
-	m.Sequence = int(last.Int64) + 1
+	m.Sequence = int(last) + 1
 	m.MarkedTS = t.stamp()
-	return m, t.put(ctx, table("marks"), m)
+	return m, put(ctx, "marks", m, t.q.InsertMark)
 }
 
 // NewestMark reads the newest mark on the item under key, and false where
 // none is.
 func (t *Tx) NewestMark(ctx context.Context, key string) (Mark, bool, error) {
-	return first[Mark](ctx, t.tx, table("marks"), `item_key = ? ORDER BY sequence DESC`, key)
+	return fromRow[Mark](t.q.NewestMark(ctx, key))
 }
 
 // GateTrust reads family's standing as this write sees it, and false where
 // the store holds none.
 func (t *Tx) GateTrust(ctx context.Context, family string) (GateTrust, bool, error) {
-	return first[GateTrust](ctx, t.tx, table("gate_trust"), `family = ?`, family)
+	return fromRow[GateTrust](t.q.GateTrustOf(ctx, family))
 }
 
 // PutGateTrust writes one family's standing, keeping when it was created.
 func (t *Tx) PutGateTrust(ctx context.Context, g GateTrust) error {
 	g.CreatedTS, g.UpdatedTS = t.stamp(), t.stamp()
-	return t.put(ctx, table("gate_trust"), g)
+	return put(ctx, "gate_trust", g, t.q.PutGateTrust)
 }
 
 // GateTrusts reads every family's standing, by connector and then prompt
 // version.
 func (s *Store) GateTrusts(ctx context.Context) ([]GateTrust, error) {
-	return readInto[GateTrust](ctx, s.read, table("gate_trust"), `1 ORDER BY connector, prompt_version, model, effort`)
+	return fromRows[GateTrust](s.q.GateTrusts(ctx))
 }
 
 // GateTrustDecision is one person's word that counts on a family's ladder, as
@@ -125,22 +124,22 @@ type GateTrustDecision struct {
 // AddGateTrustDecision appends d to its family's decisions, numbered after
 // the family's last, and answers it as written.
 func (t *Tx) AddGateTrustDecision(ctx context.Context, d GateTrustDecision) (GateTrustDecision, error) {
-	var last sql.NullInt64
-	if err := t.tx.QueryRowContext(ctx, `SELECT max(sequence) FROM gate_trust_decisions WHERE family = ?`, d.Family).Scan(&last); err != nil {
+	last, err := t.q.LastGateTrustDecisionSequence(ctx, d.Family)
+	if err != nil {
 		return d, fmt.Errorf("number a decision of %s: %w", d.Family, err)
 	}
-	d.Sequence = int(last.Int64) + 1
+	d.Sequence = int(last) + 1
 	d.DecidedTS = t.stamp()
-	return d, t.put(ctx, table("gate_trust_decisions"), d)
+	return d, put(ctx, "gate_trust_decisions", d, t.q.InsertGateTrustDecision)
 }
 
 // GateTrustDecisions reads family's decisions as this write sees them, the
 // oldest first.
 func (t *Tx) GateTrustDecisions(ctx context.Context, family string) ([]GateTrustDecision, error) {
-	return readInto[GateTrustDecision](ctx, t.tx, table("gate_trust_decisions"), `family = ? ORDER BY sequence`, family)
+	return fromRows[GateTrustDecision](t.q.GateTrustDecisionsOf(ctx, family))
 }
 
 // GateTrusts reads every family's standing as this write sees it.
 func (t *Tx) GateTrusts(ctx context.Context) ([]GateTrust, error) {
-	return readInto[GateTrust](ctx, t.tx, table("gate_trust"), `1 ORDER BY connector, prompt_version, model, effort`)
+	return fromRows[GateTrust](t.q.GateTrusts(ctx))
 }

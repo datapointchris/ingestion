@@ -105,6 +105,14 @@ without the model stages.
 it. The CLI's other commands are clients of that API. All three read the same config file, and
 `serve` and `worker run` each take `--config <path>` to read another.
 
+The store is a Postgres database, 16 or newer, which five variables name: `POSTGRES_HOST`,
+`POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USERNAME` and `POSTGRES_PASSWORD`. `POSTGRES_PORT` may
+be left out, for 5432. `ingestion store migrate` applies each schema migration that the database
+lacks, logged in as the role that owns it. Each waits a minute for a server that is not up yet. `serve` logs in as a role that reads and writes rows, and refuses a database that lacks a
+migration of its release, naming `store migrate`. An upgrade runs `store migrate` from the new
+release before its `serve` starts. A migration leaves the schema readable and writable by the
+release before it, so the old `serve` runs on while it applies.
+
 ```toml
 # The OAuth issuer whose access tokens the API accepts. serve refuses to start
 # without one.
@@ -120,6 +128,7 @@ client_id = "ingestion-cli-laptop"
 
 [serve]
 listen = ":8080"
+# Where blobs stay on a volume, where [serve.blobs] names no bucket.
 state_dir = "/var/lib/ingestion"
 # The address callers reach the API at. With it, serve publishes RFC 9728
 # metadata, and `ingestion auth login <public_url>` finds the issuer there.
@@ -144,7 +153,7 @@ books = "/srv/books"
 # put every one there.
 [serve.blobs]
 bucket = "ingestion-blobs"
-volume_fallback = true
+volume_fallback = false
 
 # serve reads it: the playlist that a sort by watch adds a video to where the
 # person picks none. With none, such a watch is refused.
@@ -381,9 +390,8 @@ that only a person can mend, such as a file that does not hash to its name. It e
 store failed a put or a check, `state_dir` is missing, the bucket did not answer, or it could not
 list either side, so a later run may finish. It
 writes nothing on the volume, so it can stop and run again, and a run after a whole copy puts
-nothing. `deploy/blobs-copy.yaml` runs it every hour as a CronJob, so a failed run leaves the
-release Ready, and the next run copies what is left. Until it passes, `volume_fallback = true`
-reads each blob that the bucket lacks from the volume. A read that the bucket cannot answer, such
+nothing. Until it passes, `volume_fallback = true` reads each blob that the bucket lacks from the
+volume. A read that the bucket cannot answer, such
 as one while its store restarts, still reads the volume and each live home.
 
 A record outside ingestion can keep its file here too. A `PUT /api/v1/blobs/{sha256}` whose
@@ -2512,29 +2520,27 @@ queues each delivery that is still pending.
 ### Running it in a container
 
 Each release publishes the image `ghcr.io/datapointchris/ingestion:<version>`. It runs `serve`
-by default, and `worker run` when given those arguments. The store lives on a volume at
-`/var/lib/ingestion`, beside its blobs where `[serve.blobs]` names no bucket. The config is read
-from `/etc/ingestion/config.toml`. The image runs as uid and gid 10600.
+by default, `worker run` when given those arguments, and `store migrate` the same way. Where
+`[serve.blobs]` names no bucket, the blobs live on a volume at `/var/lib/ingestion`. The config
+is read from `/etc/ingestion/config.toml`. The image runs as uid and gid 10600.
 
-`deploy/` holds the Kubernetes manifests: a StatefulSet of one for `serve`, and a Deployment for
-`worker run`. Each release publishes them as the OCI artifact
-`ghcr.io/datapointchris/ingestion/manifests:<version>`, with the image pinned by digest. Both are
-signed with cosign by the release workflow. The header comment of each manifest lists what the
-cluster supplies for it. `deploy/serve.yaml` names the ConfigMap `ingestion-config` holding
-`config.toml`, node placement, routes and egress. `deploy/worker.yaml` names each Secret that the
-worker reads, with the config table that calls for it, the key that holds its value, and what the
-worker does without it.
+`deploy/` holds the Kubernetes manifests: a Deployment of one for `serve`, which Recreate
+replaces, and a Deployment for `worker run`. `serve` holds a Postgres advisory lock while it
+runs, so a second one waits until the first exits. `deploy/migrate/` holds the
+Job that runs `store migrate`, a path of its own to apply and finish before the rest. Each
+release publishes them as the OCI artifact `ghcr.io/datapointchris/ingestion/manifests:<version>`,
+with the image pinned by digest. Both are signed with cosign by the release workflow. The header
+comment of each manifest lists what the cluster supplies for it. `deploy/serve.yaml` names the
+ConfigMap `ingestion-config` holding `config.toml`, the Secret `postgres-app` holding the app
+role's login, node placement, routes and egress. `deploy/migrate/migration.yaml` names the Secret
+`postgres` holding the owner's. `deploy/worker.yaml` names each Secret that the worker reads, with
+the config table that calls for it, the key that holds its value, and what the worker does
+without it.
 
-**An upgrade that changes a table copies the store first.** Before `serve` changes the store's
-tables, it writes a copy beside the store, named `ingestion.db.before-<UTC time>`. A table that
-SQLite cannot change in place, such as one whose column a release makes nullable or whose `CHECK`
-it changes, is rebuilt in one transaction that keeps every row. The store keeps the schema
-generation of the newest release that converged it. A release whose generation is older rebuilds
-none of its tables, so it keeps a later release's columns and constraints. `serve` leaves alone a
-table that its own schema files do not create, so a table that a later release added does not stop
-an earlier one opening the store. v0.5.0 and earlier refuse such a table. A rollback to one of
-them stops `serve`, puts the copy back as `ingestion.db`, and starts the older release. The copy
-holds nothing landed after the upgrade, and stays until a person deletes it.
+**A rollback keeps the newer release's columns and tables.** `serve` allows a database that
+holds a migration newer than its own, so a release reverted after a later one migrated runs on
+the later schema. It leaves alone each table that it does not declare, which the later release
+guards and ships. Each migration leaves the schema readable and writable by the release before it.
 
 ### Every change leaves through the outbox
 
@@ -2577,7 +2583,7 @@ land → parse → structure → contents → sections → scan → quality gate
 - **A model stage holds no tools.** It reads the prompt and answers the stage's schema, and
   nothing else.
 - **`ingestion serve` is the one writer, and `ingestion worker run` does the heavy work.** The
-  service holds the SQLite store and the stored bytes. A worker leases tasks by capability under a
+  service holds the Postgres store and the stored bytes. A worker leases tasks by capability under a
   fencing token, and moves bytes through the service, so a heavy extractor never shares memory
   with the writer.
 

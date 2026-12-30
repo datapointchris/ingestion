@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // ItemRecords is one item with every stage record written about it.
@@ -35,31 +37,31 @@ func (s *Store) Item(ctx context.Context, key string) (ItemRecords, error) {
 	if err != nil {
 		return ItemRecords{}, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	return itemRecords(ctx, tx, key)
+	defer rollback(ctx, tx)
+	return itemRecords(ctx, queries.New(tx), key)
 }
 
 // Children reads every item whose parent is key: a book's chapters and a
 // memo's topics.
 func (s *Store) Children(ctx context.Context, key string) ([]Item, error) {
-	return readInto[Item](ctx, s.read, table("items"), `parent_key = ? ORDER BY length(key), key`, key)
+	return fromRows[Item](s.q.ItemChildren(ctx, &key))
 }
 
 // Records reads the records of the item under key as this write sees them,
 // and ErrNoItem where the store holds none.
 func (t *Tx) Records(ctx context.Context, key string) (ItemRecords, error) {
-	return itemRecords(ctx, t.tx, key)
+	return itemRecords(ctx, t.q, key)
 }
 
-func itemRecords(ctx context.Context, db querier, key string) (ItemRecords, error) {
-	items, err := readInto[Item](ctx, db, table("items"), `key = ?`, key)
+func itemRecords(ctx context.Context, q *queries.Queries, key string) (ItemRecords, error) {
+	item, found, err := fromRow[Item](q.ItemByKey(ctx, key))
 	if err != nil {
 		return ItemRecords{}, err
 	}
-	if len(items) == 0 {
+	if !found {
 		return ItemRecords{}, fmt.Errorf("%s: %w", key, ErrNoItem)
 	}
-	records, err := recordsOf(ctx, db, items)
+	records, err := recordsOf(ctx, q, []Item{item})
 	if err != nil {
 		return ItemRecords{}, err
 	}
@@ -69,7 +71,7 @@ func itemRecords(ctx context.Context, db querier, key string) (ItemRecords, erro
 // ItemRow reads the item row under key alone, and false where the store holds
 // none.
 func (s *Store) ItemRow(ctx context.Context, key string) (Item, bool, error) {
-	return first[Item](ctx, s.read, table("items"), `key = ?`, key)
+	return fromRow[Item](s.q.ItemByKey(ctx, key))
 }
 
 // ItemsWithNoSourceTime reads up to limit items that hold bytes and no source
@@ -78,14 +80,9 @@ func (s *Store) ItemsWithNoSourceTime(ctx context.Context, mediaTypes []string, 
 	if len(mediaTypes) == 0 {
 		return nil, nil
 	}
-	args := []any{after}
-	for _, m := range mediaTypes {
-		args = append(args, m)
-	}
-	args = append(args, limit)
-	where := `key > ? AND source_ts IS NULL AND blob_sha256 IS NOT NULL AND media_type IN (?` +
-		strings.Repeat(`, ?`, len(mediaTypes)-1) + `) ORDER BY key LIMIT ?`
-	return readInto[Item](ctx, s.read, table("items"), where, args...)
+	return fromRows[Item](s.q.ItemsWithNoSourceTime(ctx, queries.ItemsWithNoSourceTimeParams{
+		After: after, MediaTypes: mediaTypes, RowLimit: int64(limit),
+	}))
 }
 
 // ItemPage asks for up to Limit items, newest first, after the item that the
@@ -123,7 +120,8 @@ func (s *Store) Items(ctx context.Context, page ItemPage) ([]ItemRecords, string
 	if err != nil {
 		return nil, "", err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer rollback(ctx, tx)
+	q := queries.New(tx)
 	created, key := "", ""
 	if page.After != "" {
 		raw, err := base64.RawURLEncoding.DecodeString(page.After)
@@ -135,26 +133,24 @@ func (s *Store) Items(ctx context.Context, page ItemPage) ([]ItemRecords, string
 	}
 	var kept []ItemRecords
 	for len(kept) <= page.Limit {
-		where, args := `1`, []any{}
+		params := queries.ItemsPageParams{AfterKey: key, Chapters: page.Chapters, ChapterMediaType: MediaTypeChapter}
 		if created != "" || key != "" {
-			where, args = `(created_ts < ? OR (created_ts = ? AND key < ?))`, []any{created, created, key}
-		}
-		if !page.Chapters {
-			where, args = where+` AND NOT (media_type = ? AND parent_key IS NOT NULL)`, append(args, MediaTypeChapter)
+			params.Created = &created
 		}
 		batch := page.Limit + 1 - len(kept)
 		if page.Outcome != "" {
 			batch = max(batch, outcomeBatch)
 			if s.phasesSettled.Load() {
-				phases, phaseArgs := outcomePhasesWhere(page.Outcome)
-				where, args = where+` AND `+phases, append(args, phaseArgs...)
+				params.ByPhase = true
+				params.KnownPhases, params.GivingPhases = outcomePhases(page.Outcome)
 			}
 		}
-		items, err := readInto[Item](ctx, tx, table("items"), where+` ORDER BY created_ts DESC, key DESC LIMIT ?`, append(args, batch)...)
+		params.RowLimit = int64(batch)
+		items, err := fromRows[Item](q.ItemsPage(ctx, params))
 		if err != nil {
 			return nil, "", err
 		}
-		records, err := recordsOf(ctx, tx, items)
+		records, err := recordsOf(ctx, q, items)
 		if err != nil {
 			return nil, "", err
 		}
@@ -177,32 +173,30 @@ func (s *Store) Items(ctx context.Context, page ItemPage) ([]ItemRecords, string
 	return kept, next, nil
 }
 
-// outcomePhasesWhere is the condition on an item's row that selects each row
-// whose stored phase can give outcome, as phaseOutcome decides it, or that
-// holds no phase or one that Phases lacks.
-func outcomePhasesWhere(outcome string) (string, []any) {
-	var known, giving []any
+// outcomePhases is every phase, and the phases that can give outcome, as
+// phaseOutcome decides it. A page keeps each row whose stored phase gives the
+// outcome, or is none of Phases, or is NULL.
+func outcomePhases(outcome string) (known, giving []string) {
 	for _, phase := range Phases {
 		known = append(known, phase)
 		if slices.Contains(phaseOutcomes(phase), outcome) {
 			giving = append(giving, phase)
 		}
 	}
-	marks := func(n int) string { return `(?` + strings.Repeat(`, ?`, n-1) + `)` }
-	return `(phase IS NULL OR phase NOT IN ` + marks(len(known)) + ` OR phase IN ` + marks(len(giving)) + `)`, append(known, giving...)
+	return known, giving
 }
 
 // recordsOf reads every record of items, one query per table. A table read
 // here joins to an item by item_key or by the item's blob_sha256, which
 // itemColumns also follows, so a write to it settles the item's phase.
-func recordsOf(ctx context.Context, db querier, items []Item) ([]ItemRecords, error) {
+func recordsOf(ctx context.Context, q *queries.Queries, items []Item) ([]ItemRecords, error) {
 	out := make([]ItemRecords, len(items))
 	if len(items) == 0 {
 		return out, nil
 	}
 	at := map[string]int{}
-	keys := make([]any, len(items))
-	var sums []any
+	keys := make([]string, len(items))
+	var sums []string
 	for i, item := range items {
 		out[i].Item = item
 		at[item.Key] = i
@@ -211,59 +205,56 @@ func recordsOf(ctx context.Context, db querier, items []Item) ([]ItemRecords, er
 			sums = append(sums, *item.BlobSHA256)
 		}
 	}
-	in := func(column string, n int) string {
-		return column + ` IN (?` + strings.Repeat(", ?", n-1) + `)`
-	}
-	sightings, err := readInto[Sighting](ctx, db, table("sightings"), in("item_key", len(keys))+` ORDER BY first_seen_ts, rowid`, keys...)
+	sightings, err := fromRows[Sighting](q.SightingsOfItems(ctx, keys))
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range sightings {
 		out[at[r.ItemKey]].Sightings = append(out[at[r.ItemKey]].Sightings, r)
 	}
-	outputs, err := readInto[Output](ctx, db, table("outputs"), in("item_key", len(keys))+` ORDER BY created_ts, rowid`, keys...)
+	outputs, err := fromRows[Output](q.OutputsOfItems(ctx, keys))
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range outputs {
 		out[at[r.ItemKey]].Outputs = append(out[at[r.ItemKey]].Outputs, r)
 	}
-	decisions, err := readInto[Decision](ctx, db, table("decisions"), in("item_key", len(keys))+` ORDER BY gate, sequence`, keys...)
+	decisions, err := fromRows[Decision](q.DecisionsOfItems(ctx, keys))
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range decisions {
 		out[at[r.ItemKey]].Decisions = append(out[at[r.ItemKey]].Decisions, r)
 	}
-	deliveries, err := readInto[Delivery](ctx, db, table("deliveries"), in("item_key", len(keys))+` ORDER BY destination`, keys...)
+	deliveries, err := fromRows[Delivery](q.DeliveriesOfItems(ctx, keys))
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range deliveries {
 		out[at[r.ItemKey]].Deliveries = append(out[at[r.ItemKey]].Deliveries, r)
 	}
-	tasks, err := readInto[Task](ctx, db, table("tasks"), in("item_key", len(keys))+` ORDER BY created_ts, rowid`, keys...)
+	tasks, err := fromRows[Task](q.TasksOfItems(ctx, keys))
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range tasks {
 		out[at[*r.ItemKey]].Tasks = append(out[at[*r.ItemKey]].Tasks, r)
 	}
-	sections, err := readInto[Section](ctx, db, table("sections"), in("item_key", len(keys))+` ORDER BY created_ts, producer, producer_version, n`, keys...)
+	sections, err := fromRows[Section](q.SectionsOfItems(ctx, keys))
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range sections {
 		out[at[r.ItemKey]].Sections = append(out[at[r.ItemKey]].Sections, r)
 	}
-	ratings, err := readInto[Rating](ctx, db, table("ratings"), in("item_key", len(keys))+` ORDER BY sequence`, keys...)
+	ratings, err := fromRows[Rating](q.RatingsOfItems(ctx, keys))
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range ratings {
 		out[at[r.ItemKey]].Ratings = append(out[at[r.ItemKey]].Ratings, r)
 	}
-	counts, err := unitCounts(ctx, db, keys)
+	counts, err := unitCounts(ctx, q, keys)
 	if err != nil {
 		return nil, err
 	}
@@ -273,11 +264,11 @@ func recordsOf(ctx context.Context, db querier, items []Item) ([]ItemRecords, er
 	if len(sums) == 0 {
 		return out, nil
 	}
-	blobs, err := readInto[Blob](ctx, db, table("blobs"), in("sha256", len(sums)), sums...)
+	blobs, err := fromRows[Blob](q.BlobsBySHA256s(ctx, sums))
 	if err != nil {
 		return nil, err
 	}
-	homes, err := readInto[Home](ctx, db, table("homes"), in("blob_sha256", len(sums))+` ORDER BY found_ts, rowid`, sums...)
+	homes, err := fromRows[Home](q.HomesOfBlobs(ctx, sums))
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +293,7 @@ func recordsOf(ctx context.Context, db querier, items []Item) ([]ItemRecords, er
 
 // Blob reads the blob row for sum, or ErrNoBlob.
 func (s *Store) Blob(ctx context.Context, sum string) (Blob, error) {
-	b, ok, err := first[Blob](ctx, s.read, table("blobs"), `sha256 = ?`, sum)
+	b, ok, err := fromRow[Blob](s.q.BlobBySHA256(ctx, sum))
 	if err == nil && !ok {
 		err = fmt.Errorf("%s: %w", sum, ErrNoBlob)
 	}
@@ -314,36 +305,29 @@ var ErrNoBlob = errors.New("no such blob")
 
 // Blobs reads every blob row.
 func (s *Store) Blobs(ctx context.Context) ([]Blob, error) {
-	return readInto[Blob](ctx, s.read, table("blobs"), `1 ORDER BY sha256`)
+	return fromRows[Blob](s.q.Blobs(ctx))
 }
 
 // BlobOwners reads each owner of the blob sum, oldest first.
 func (s *Store) BlobOwners(ctx context.Context, sum string) ([]BlobOwner, error) {
-	return readInto[BlobOwner](ctx, s.read, table("blob_owners"), `blob_sha256 = ? ORDER BY created_ts, owner`, sum)
+	return fromRows[BlobOwner](s.q.BlobOwnersOf(ctx, sum))
 }
 
 // UnnamedBlobs reads each blob row created before the stamp before that no
 // item, owner, home or output names, such as a page that a poll kept for an
 // item that already held its bytes.
 func (s *Store) UnnamedBlobs(ctx context.Context, before string) ([]Blob, error) {
-	return readInto[Blob](ctx, s.read, table("blobs"), `created_ts < ? AND sha256 IN (
-		SELECT sha256 FROM blobs
-		EXCEPT SELECT blob_sha256 FROM items WHERE blob_sha256 IS NOT NULL
-		EXCEPT SELECT blob_sha256 FROM blob_owners
-		EXCEPT SELECT blob_sha256 FROM homes
-		EXCEPT SELECT blob_sha256 FROM outputs WHERE blob_sha256 IS NOT NULL
-		EXCEPT SELECT blob_sha256 FROM output_replacements WHERE blob_sha256 IS NOT NULL
-	) ORDER BY sha256`, before)
+	return fromRows[Blob](s.q.UnnamedBlobs(ctx, before))
 }
 
 // LiveHomes reads every home of the blob sum that is not gone.
 func (s *Store) LiveHomes(ctx context.Context, sum string) ([]Home, error) {
-	return readInto[Home](ctx, s.read, table("homes"), `blob_sha256 = ? AND gone_ts IS NULL ORDER BY found_ts, rowid`, sum)
+	return fromRows[Home](s.q.LiveHomesOf(ctx, sum))
 }
 
 // Deliveries reads each of the item's deliveries, one per destination.
 func (s *Store) Deliveries(ctx context.Context, key string) ([]Delivery, error) {
-	return readInto[Delivery](ctx, s.read, table("deliveries"), `item_key = ? ORDER BY destination`, key)
+	return fromRows[Delivery](s.q.DeliveriesOfItems(ctx, []string{key}))
 }
 
 // Condition statuses, as Kubernetes writes them.

@@ -382,7 +382,7 @@ func TestAFreshRSSPollLandsEachNewEntryOnceWithItsPageAfterItsBaseline(t *testin
 	if got := pollNow(); len(got) != 0 {
 		t.Errorf("a poll with nothing new reported %v, want nothing", got)
 	}
-	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, extract.MediaTypeHTML); n != 5 {
+	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, extract.MediaTypeHTML); n != 5 {
 		t.Errorf("the polls left %d pages, want the 5 new entries that link one", n)
 	}
 	if stand.logins != 1 {

@@ -205,10 +205,10 @@ func TestCapturesHeldSendLandsARecordedTakeOnceAfterItsPushFailed(t *testing.T) 
 		t.Errorf("after the next take's stop, status reads %s, want idle with the take sent", jsonOf(st))
 	}
 	if n := p.count(t, `SELECT count(*) FROM items i JOIN sightings s ON s.item_key = i.key
-		WHERE i.key LIKE 'memo/%' AND i.zone = 'owner' AND i.media_type = ? AND s.connector = ?`, store.MediaTypeAudioMP4, deskcapture.Connector); n != 2 {
+		WHERE i.key LIKE 'memo/%' AND i.zone = 'owner' AND i.media_type = $1 AND s.connector = $2`, store.MediaTypeAudioMP4, deskcapture.Connector); n != 2 {
 		t.Errorf("%d owner memos landed through %s, want the two takes'", n, deskcapture.Connector)
 	}
-	if n := p.count(t, `SELECT count(*) FROM items WHERE key = ?`, key); n != 1 || len(pushed) != 3 {
+	if n := p.count(t, `SELECT count(*) FROM items WHERE key = $1`, key); n != 1 || len(pushed) != 3 {
 		t.Errorf("the item %s is held %d times after %d pushes through the proxy, want once after three", key, n, len(pushed))
 	}
 	if left, err := heldAnswer(t, "captures", "held", "list"); err != nil || len(left.Captures) != 0 {
@@ -299,7 +299,7 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 				t.Fatalf("held send answered %s, %v, want the note sent", jsonOf(sent), err)
 			}
 			var kept string
-			if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT context FROM sightings WHERE item_key = ? AND connector = ?`,
+			if err := p.st.Reader().QueryRow(t.Context(), `SELECT context FROM sightings WHERE item_key = $1 AND connector = $2`,
 				*sent.Captures[0].Key, deskcapture.Connector).Scan(&kept); err != nil {
 				t.Fatal(err)
 			}
@@ -362,7 +362,7 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 		answer.Captures[0].State != deskcapture.OutcomeRefused || answer.Captures[0].Refusal == nil {
 		t.Errorf("held send naming the refused link answered %s, %v, want it pushed again and refused again", jsonOf(answer), err)
 	}
-	if n := p.count(t, `SELECT count(*) FROM keyed_requests WHERE idempotency_key = ?`, refused.ID); n != 0 {
+	if n := p.count(t, `SELECT count(*) FROM keyed_requests WHERE idempotency_key = $1`, refused.ID); n != 0 {
 		t.Errorf("the refused link left %d keyed requests, want none", n)
 	}
 	if len(*posted) != 2 || !strings.Contains((*posted)[1], server.CodeLinkNotRead) {

@@ -394,7 +394,7 @@ repos:
         # repo with DB integration tests has to keep a hook of its own.
         args: [-short]
 
-# > custom:after:go - openapi.json and the Go client generated from it match the route table
+# > custom:after:go - generated Go matches its source: the API's document and client, and the store's queries
   - repo: local
     hooks:
       # tools/check-api-spec-is-current reflects openapi.json from the route table's types. It
@@ -408,6 +408,16 @@ repos:
         pass_filenames: false
         # A route's types reach into any package, so every Go change runs it.
         files: '(\.go$|^openapi\.json$|^client/|^tools/|^go\.(mod|sum)$)'
+      # sqlc generates store/queries' Go from its .sql beside it and the schema
+      # in store/migrations. This fails on a query or a migration committed
+      # without `go -C tools tool sqlc generate -f ../sqlc.yaml`. The version
+      # is the tool directive that tools/go.mod pins.
+      - id: sqlc-diff
+        name: the store's generated queries match their SQL and the migrations
+        entry: go -C tools tool sqlc diff -f ../sqlc.yaml
+        language: system
+        pass_filenames: false
+        files: '(^store/(queries|migrations)/|^sqlc\.yaml$|^tools/go\.(mod|sum)$)'
 
 # generated:docker - Docker
   #
@@ -466,7 +476,7 @@ repos:
     rev: 1c2ec52808fdc09efa1552437ec9d140749f98d0  # frozen: 4.2.2
     hooks:
       - id: sqlfluff-lint
-        args: [--dialect, "sqlite", --config, .sqlfluff]
+        args: [--dialect, "postgres", --config, .sqlfluff]
 
 # generated:kubernetes - Kubernetes manifests
   #

@@ -520,7 +520,7 @@ func TestAYPLCapturePollLandsEachAvailableVideoOnceAndDeletesItFromThePlaylist(t
 	if !slices.Equal(stand.deletes, []string{"PLtestcapture/item0001", "PLtestcapture/item0003", "PLtestcapture/item0005"}) {
 		t.Fatalf("ypl was asked to delete %v, want each landed video's item once", stand.deletes)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ? AND state = ?`, store.StageDelete, store.TaskFailed); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1 AND state = $2`, store.StageDelete, store.TaskFailed); n != 1 {
 		t.Errorf("%d deletes failed, want the one that YouTube refused for good", n)
 	}
 	p.advance(10 * time.Minute)
@@ -542,7 +542,7 @@ func TestAYPLCapturePollLandsEachAvailableVideoOnceAndDeletesItFromThePlaylist(t
 		t.Errorf("the poll after the premiere aired reported %v, want it beside the refused delete's video", got)
 	}
 	p.run(t, deleteHandler)
-	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, ypl.MediaTypeVideo); n != 4 ||
+	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, ypl.MediaTypeVideo); n != 4 ||
 		len(stand.deletes) != 5 || stand.deletes[4] != "PLtestcapture/item0004" {
 		t.Errorf("three polls left %d videos and asked ypl to delete %v, want 4 videos, each deleted once", n, stand.deletes)
 	}
@@ -621,7 +621,7 @@ func TestAYPLChannelPollLandsEachNewUploadOnceAfterItsBaseline(t *testing.T) {
 	if got := pollNow(); len(got) != 0 {
 		t.Errorf("a poll that found the window's uploads gone reported %v, want none of the back catalog", got)
 	}
-	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, ypl.MediaTypeVideo); n != 3 {
+	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, ypl.MediaTypeVideo); n != 3 {
 		t.Errorf("the channel's polls left %d videos, want the 3 new uploads", n)
 	}
 }
@@ -671,7 +671,7 @@ func TestASavedAndUploadedVideoLandsOnceAndItsMetricsRefreshDailyWhileItWaitsInR
 		sighted = append(sighted, s.Connector)
 	}
 	slices.Sort(sighted)
-	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, ypl.MediaTypeVideo); n != 2 ||
+	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, ypl.MediaTypeVideo); n != 2 ||
 		!slices.Equal(sighted, []string{"ypl-capture", "ypl-channel"}) {
 		t.Fatalf("the polls left %d videos, the saved and uploaded one sighted by %v, want 2 videos and a sighting by each connector", n, sighted)
 	}
@@ -703,7 +703,7 @@ func TestASavedAndUploadedVideoLandsOnceAndItsMetricsRefreshDailyWhileItWaitsInR
 	if err != nil {
 		t.Fatal(err)
 	}
-	deletes := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageDelete)
+	deletes := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageDelete)
 	reads := len(stand.detailReads)
 	arrived := map[string]string{}
 	for _, s := range p.item(t, both).Sightings {
@@ -725,11 +725,11 @@ func TestASavedAndUploadedVideoLandsOnceAndItsMetricsRefreshDailyWhileItWaitsInR
 				t.Fatal(err)
 			}
 		}
-		if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageRefreshMetrics); n != day+1 {
+		if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageRefreshMetrics); n != day+1 {
 			t.Fatalf("after %d days the passes queued %d refreshes, want one a day", day+1, n)
 		}
 		p.run(t, refresh)
-		if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ? AND state = ? AND attempts = 0 AND waiting_since_ts IS NOT NULL`,
+		if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1 AND state = $2 AND attempts = 0 AND waiting_since_ts IS NOT NULL`,
 			store.StageRefreshMetrics, store.TaskQueued); n != 1 {
 			t.Fatalf("day %d's refresh that ypl answered busy is not waiting with no attempt spent", day+1)
 		}
@@ -761,7 +761,7 @@ func TestASavedAndUploadedVideoLandsOnceAndItsMetricsRefreshDailyWhileItWaitsInR
 	if n := len(stand.detailReads) - reads; n != 2*len(days) {
 		t.Errorf("%d days' refreshes read video details %d times, want a busy answer and a read each day", len(days), n)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageDelete); n != deletes {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageDelete); n != deletes {
 		t.Errorf("the refreshes queued %d deletes, want none", n-deletes)
 	}
 }

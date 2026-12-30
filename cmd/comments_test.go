@@ -89,7 +89,7 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 	m.Rebuild()
 	runKey(t, m, letter('c'))
 	runKey(t, m, letter('c'))
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageComments); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageComments); n != 1 {
 		t.Fatalf("two presses of c queued %d reads of the comments, want one", n)
 	}
 	if state := snapshot().Items[0].Item.Comments.State; state != server.CommentsUnclaimed {
@@ -131,7 +131,7 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 	}
 	stand.mu.Unlock()
 	runKey(t, m, letter('c'))
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ? AND state = ?`, store.StageComments, store.TaskQueued); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1 AND state = $2`, store.StageComments, store.TaskQueued); n != 1 {
 		t.Fatalf("c after the failed read left %d reads queued, want the failed one asked again", n)
 	}
 
@@ -148,7 +148,7 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 		t.Errorf("the kind's inputs carry neither the video's title nor its comments:\n%s", inputs)
 	}
 	var kept string
-	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT answer FROM outputs WHERE item_key = ? AND stage = ? AND state = ?`,
+	if err := p.st.Reader().QueryRow(t.Context(), `SELECT answer FROM outputs WHERE item_key = $1 AND stage = $2 AND state = $3`,
 		key, store.StageComments, store.OutputDone).Scan(&kept); err != nil {
 		t.Fatalf("the store keeps no done comments output: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestCOnAVideosCardReadsWhatItsCommentsSayOnceAndAsksAgainAfterAFailure(t *t
 	}
 
 	runKey(t, m, letter('c'))
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageComments); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageComments); n != 1 {
 		t.Errorf("c after the read landed queued %d reads, want the one that landed", n)
 	}
 	if state := snapshot().Items[0].Item.Comments.State; state != server.CommentsDone {

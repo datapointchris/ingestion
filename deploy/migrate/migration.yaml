@@ -1,0 +1,84 @@
+# `ingestion store migrate` from the release's image, against the database
+# serve uses. It logs in from Secret postgres, the same keys as serve's
+# postgres-app, as the role that owns the schema, so only this Job changes it.
+# It reads nothing else. Each migration leaves the schema readable and
+# writable by the release before it, because that release's serve runs on
+# until the root replaces it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ingestion-migrate
+  labels:
+    app.kubernetes.io/instance: ingestion-migrate
+    app.kubernetes.io/component: migration
+automountServiceAccountToken: false
+---
+# A Job's pod template cannot change once created, so Flux's force annotation
+# replaces the Job when a release changes its image, and that runs the next
+# migration. It sets no ttlSecondsAfterFinished: Flux would recreate a Job the
+# TTL deleted, and run it again. Applied without Flux, delete the finished Job
+# before applying a new release.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ingestion-migrate
+  labels:
+    app.kubernetes.io/instance: ingestion-migrate
+    app.kubernetes.io/component: migration
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
+    kubernetes.io/description: Migrates ingestion's Postgres schema to the release's newest before its serve rolls out
+    ignore-check.kube-linter.io/job-ttl-seconds-after-finished: "Flux recreates a Job its TTL deleted, and would run the migration again"
+spec:
+  # store migrate waits a minute for a Postgres that is not up yet. It exits 1
+  # at once on a role or a password that the cluster has not made yet, and on
+  # a migration that fails. The retries' backoff of 10, 20, 40 and 80 seconds
+  # waits out such a role, which kept one app's Job failing for about 100 s.
+  backoffLimit: 4
+  activeDeadlineSeconds: 600
+  # A drain or a preemption spends no retry.
+  podFailurePolicy:
+    rules:
+      - action: Ignore
+        onPodConditions:
+          - type: DisruptionTarget
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: ingestion-migrate
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: Never
+      serviceAccountName: ingestion-migrate
+      automountServiceAccountToken: false
+      # A Service named postgres would otherwise set POSTGRES_PORT.
+      enableServiceLinks: false
+      # The uid that the image's USER sets, as serve's pod names it.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10600
+        runAsGroup: 10600
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ingestion
+          imagePullPolicy: IfNotPresent
+          args: [store, migrate]
+          envFrom:
+            - secretRef:
+                name: postgres
+          # Every migration from an empty database, run from the binary
+          # against a local Postgres 16, peaked at 37 MiB resident on
+          # 2026-12-30.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

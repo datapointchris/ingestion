@@ -23,6 +23,7 @@ import (
 	"github.com/datapointchris/ingestion/route"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/store/storetest"
 )
 
 // connectors apply sends the example set from a git checkout, and connectors
@@ -39,11 +40,7 @@ import (
 func TestConnectorsApplyTheExampleSetAndAnInvalidSetChangesNothing(t *testing.T) {
 	ctx := t.Context()
 	dir, books := t.TempDir(), t.TempDir()
-	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t)
 	blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +208,7 @@ func TestConnectorsApplyTheExampleSetAndAnInvalidSetChangesNothing(t *testing.T)
 	}
 	_, err = runCLI(t, "items", "drop", unfinished, "--connector", "reddit-exports", "--config", config)
 	var items int
-	if scanErr := st.Reader().QueryRowContext(ctx, `SELECT count(*) FROM items`).Scan(&items); scanErr != nil {
+	if scanErr := st.Reader().QueryRow(ctx, `SELECT count(*) FROM items`).Scan(&items); scanErr != nil {
 		t.Fatal(scanErr)
 	}
 	var refused *refusal

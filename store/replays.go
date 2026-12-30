@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // ErrReplayDiffers is a replay whose id names one already recorded with
@@ -19,36 +22,36 @@ var ErrNoSighting = errors.New("the connector sighted no item")
 // that takes says the stage runs on. It answers ErrNoItem where r's key names
 // no item, and ErrNoSighting where r's connector sighted none.
 func (s *Store) ReplayItems(ctx context.Context, r Replay, takes func(Item) bool) ([]Item, error) {
-	return replayItems(ctx, s.read, r, takes)
+	return replayItems(ctx, s.q, r, takes)
 }
 
 // ReplayQueue queues a stage's tasks for item, and answers whether it queued
 // any.
 type ReplayQueue func(ctx context.Context, tx *Tx, item Item) (bool, error)
 
-func replayItems(ctx context.Context, db querier, r Replay, takes func(Item) bool) ([]Item, error) {
-	where, args := `1`, []any{}
+func replayItems(ctx context.Context, q *queries.Queries, r Replay, takes func(Item) bool) ([]Item, error) {
+	var params queries.ReplayItemsParams
 	if connector := deref(r.Connector); connector != "" {
-		_, found, err := first[Sighting](ctx, db, table("sightings"), `connector = ?`, connector)
+		sighted, err := q.ConnectorSighted(ctx, connector)
 		if err != nil {
 			return nil, err
 		}
-		if !found {
+		if !sighted {
 			return nil, fmt.Errorf("%s: %w", connector, ErrNoSighting)
 		}
-		where, args = where+` AND key IN (SELECT item_key FROM sightings WHERE connector = ?)`, append(args, connector)
+		params.Connector = &connector
 	}
 	if key := deref(r.ItemKey); key != "" {
-		_, found, err := first[Item](ctx, db, table("items"), `key = ?`, key)
+		_, found, err := fromRow[Item](q.ItemByKey(ctx, key))
 		if err != nil {
 			return nil, err
 		}
 		if !found {
 			return nil, fmt.Errorf("%s: %w", key, ErrNoItem)
 		}
-		where, args = where+` AND key = ?`, append(args, key)
+		params.Key = &key
 	}
-	selected, err := readInto[Item](ctx, db, table("items"), where+` ORDER BY created_ts, key`, args...)
+	selected, err := fromRows[Item](q.ReplayItems(ctx, params))
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +75,7 @@ func replayItems(ctx context.Context, db querier, r Replay, takes func(Item) boo
 func (s *Store) Replay(ctx context.Context, r Replay, queue ReplayQueue) (Replay, bool, error) {
 	queued := false
 	err := s.Update(ctx, func(tx *Tx) error {
-		held, found, err := first[Replay](ctx, tx.tx, table("replays"), `id = ?`, r.ID)
+		held, found, err := fromRow[Replay](tx.q.ReplayOf(ctx, r.ID))
 		if err != nil {
 			return err
 		}
@@ -84,7 +87,7 @@ func (s *Store) Replay(ctx context.Context, r Replay, queue ReplayQueue) (Replay
 			r = held
 			return nil
 		}
-		items, err := replayItems(ctx, tx.tx, r, nil)
+		items, err := replayItems(ctx, tx.q, r, nil)
 		if err != nil {
 			return err
 		}
@@ -100,7 +103,7 @@ func (s *Store) Replay(ctx context.Context, r Replay, queue ReplayQueue) (Replay
 		}
 		r.RequestedTS = tx.stamp()
 		queued = true
-		return tx.put(ctx, table("replays"), r)
+		return put(ctx, "replays", r, tx.q.InsertReplay)
 	})
 	return r, queued, err
 }
@@ -115,16 +118,17 @@ func deref(s *string) string {
 // StageTokens reads the tokens by kind of up to limit of stage's outputs that
 // hold any, the newest first, which a model stage's replay estimates from.
 func (s *Store) StageTokens(ctx context.Context, stage string, limit int) ([]Tokens, error) {
-	outputs, err := readInto[Output](ctx, s.read, table("outputs"), `stage = ? AND tokens IS NOT NULL ORDER BY updated_ts DESC LIMIT ?`,
-		stage, limit)
+	held, err := s.q.StageTokens(ctx, queries.StageTokensParams{Stage: stage, RowLimit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Tokens, 0, len(outputs))
-	for _, o := range outputs {
-		if o.Tokens != nil {
-			out = append(out, *o.Tokens)
+	out := make([]Tokens, 0, len(held))
+	for _, raw := range held {
+		var t Tokens
+		if err := json.Unmarshal(raw, &t); err != nil {
+			return nil, fmt.Errorf("read a %s output's tokens: %w", stage, err)
 		}
+		out = append(out, t)
 	}
 	return out, nil
 }

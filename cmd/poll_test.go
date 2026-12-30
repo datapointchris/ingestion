@@ -210,7 +210,7 @@ func TestAPollLandsEachVideoOnceUnderItsConnectorAndDeletesItFromTheSource(t *te
 		declared.Name != "video-capture" || declared.AfterLanding != connectors.AfterLandingDelete {
 		t.Errorf("the second poll was handed cursor %v and declaration %s, want page-2 and the capture's", last.Cursor, last.Declaration)
 	}
-	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, videoMediaType); n != 2 {
+	if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, videoMediaType); n != 2 {
 		t.Errorf("two polls of two videos left %d items, want 2", n)
 	}
 	deletes := func() []server.TaskView {
@@ -262,7 +262,7 @@ func TestAOnceConnectorPollsUntilAPollLandsAllItFound(t *testing.T) {
 		p.run(t, poller)
 	}
 	backfills := func() int {
-		return p.count(t, `SELECT count(*) FROM tasks WHERE stage = ? AND connector = ?`, store.StagePoll, "video-backfill")
+		return p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1 AND connector = $2`, store.StagePoll, "video-backfill")
 	}
 
 	pass()

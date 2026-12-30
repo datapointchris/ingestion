@@ -168,7 +168,7 @@ func TestTheBrowserHostPushesEachTabAndAnswersEachRefusal(t *testing.T) {
 	if !slices.Equal(outcomes, want) || answer.Tabs[0].Key != answer.Tabs[1].Key || !*answer.Tabs[0].Created {
 		t.Errorf("the host answered %s, want %q with both tabs of the page on one created item", jsonOf(answer), want)
 	}
-	if n := p.count(t, `SELECT count(*) FROM sightings WHERE connector = 'browser-tabs' AND item_key = ?`, answer.Tabs[0].Key); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM sightings WHERE connector = 'browser-tabs' AND item_key = $1`, answer.Tabs[0].Key); n != 1 {
 		t.Errorf("the page holds %d sightings through browser-tabs, want 1", n)
 	}
 
@@ -636,7 +636,7 @@ func TestTheTabButtonSendsEachWebTabAndClosesEachThatLanded(t *testing.T) {
 		t.Errorf("the outcome page opened on %s, want the two landed and the Reddit post refused with its reason", jsonOf(left.Outcome))
 	}
 	for _, path := range []string{"/first", "/second"} {
-		if n := p.count(t, `SELECT count(*) FROM sightings s JOIN items i ON i.key = s.item_key WHERE s.connector = 'browser-tabs' AND i.url = ?`,
+		if n := p.count(t, `SELECT count(*) FROM sightings s JOIN items i ON i.key = s.item_key WHERE s.connector = 'browser-tabs' AND i.url = $1`,
 			pages.URL+path); n != 1 {
 			t.Errorf("the service holds %d sightings of %s through browser-tabs, want 1", n, path)
 		}

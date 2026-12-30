@@ -2,11 +2,14 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // ErrNoParse is a read of an item that holds no done parse to match it.
@@ -42,30 +45,28 @@ func (t *Tx) PutOutputWithUnits(ctx context.Context, o Output, units []Unit) err
 	if err := t.nameQuotedInput(ctx, &o); err != nil {
 		return err
 	}
-	var state string
-	var note, inputProducer, inputVersion sql.NullString
-	err := t.tx.QueryRowContext(ctx, `SELECT state, note_digest, input_producer, input_version FROM outputs
-		WHERE item_key = ? AND stage = ? AND producer = ? AND producer_version = ?`,
-		o.ItemKey, o.Stage, o.Producer, o.ProducerVersion).Scan(&state, &note, &inputProducer, &inputVersion)
+	held, err := t.q.OutputHeld(ctx, queries.OutputHeldParams{
+		ItemKey: o.ItemKey, Stage: o.Stage, Producer: o.Producer, ProducerVersion: o.ProducerVersion,
+	})
 	switch {
-	case err != nil && !errors.Is(err, sql.ErrNoRows):
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
 		return fmt.Errorf("read %s's %s output by %s %s: %w", o.ItemKey, o.Stage, o.Producer, o.ProducerVersion, err)
-	case err == nil && state == OutputDone && o.Stage == StageParse:
+	case err == nil && held.State == OutputDone && o.Stage == StageParse:
 		return nil
-	case err == nil && state == OutputDone && o.State != OutputDone && note.String == deref(o.NoteDigest):
-		if SameParse(InputOf(nullable(inputProducer), nullable(inputVersion)), o.Input()) {
+	case err == nil && held.State == OutputDone && o.State != OutputDone && deref(held.NoteDigest) == deref(o.NoteDigest):
+		if SameParse(InputOf(held.InputProducer, held.InputVersion), o.Input()) {
 			return nil
 		}
 		o.CreatedTS, o.UpdatedTS = t.stamp(), t.stamp()
-		return t.put(ctx, replacements, o)
+		return put(ctx, "output_replacements", o, t.q.PutOutputReplacement)
 	}
 	if err := t.PutOutput(ctx, o); err != nil {
 		return err
 	}
 	if o.State == OutputDone && o.Stage != StageParse {
-		if _, err := t.tx.ExecContext(ctx, `DELETE FROM output_replacements
-			WHERE item_key = ? AND stage = ? AND producer = ? AND producer_version = ?`,
-			o.ItemKey, o.Stage, o.Producer, o.ProducerVersion); err != nil {
+		if err := t.q.DeleteOutputReplacement(ctx, queries.DeleteOutputReplacementParams{
+			ItemKey: o.ItemKey, Stage: o.Stage, Producer: o.Producer, ProducerVersion: o.ProducerVersion,
+		}); err != nil {
 			return fmt.Errorf("drop %s's %s replacement by %s %s: %w", o.ItemKey, o.Stage, o.Producer, o.ProducerVersion, err)
 		}
 	}
@@ -75,27 +76,11 @@ func (t *Tx) PutOutputWithUnits(ctx context.Context, o Output, units []Unit) err
 	return t.putUnits(ctx, o.ItemKey, o.Producer, o.ProducerVersion, units)
 }
 
-// replacements is output_replacements, the outputs that wait beside a done
-// output until their call answers. It has the outputs table's columns, and the
-// store keeps it for itself.
-var replacements = func() Table {
-	t := table("outputs")
-	t.Name = "output_replacements"
-	return t
-}()
-
 // Replacements reads the item's outputs at stage that wait beside a done
-// output until their call answers.
+// output until their call answers, in output_replacements, which has the
+// outputs table's columns and which the store keeps for itself.
 func (t *Tx) Replacements(ctx context.Context, key, stage string) ([]Output, error) {
-	return readInto[Output](ctx, t.tx, replacements, `item_key = ? AND stage = ? ORDER BY created_ts, rowid`, key, stage)
-}
-
-// nullable is s as a pointer, nil where s is null.
-func nullable(s sql.NullString) *string {
-	if !s.Valid {
-		return nil
-	}
-	return &s.String
+	return fromRows[Output](t.q.ReplacementsOf(ctx, queries.ReplacementsOfParams{ItemKey: key, Stage: stage}))
 }
 
 // putUnits writes the units that extractor at version made of the item under
@@ -106,40 +91,22 @@ func (t *Tx) putUnits(ctx context.Context, key, extractor, version string, units
 			return fmt.Errorf("%w: unit %d is numbered %d", ErrUnitsOutOfOrder, i+1, u.N)
 		}
 	}
-	var held int
-	if err := t.tx.QueryRowContext(ctx, `SELECT count(*) FROM parse_units WHERE item_key = ? AND extractor = ? AND extractor_version = ?`,
-		key, extractor, version).Scan(&held); err != nil {
+	held, err := t.q.CountParseUnits(ctx, queries.CountParseUnitsParams{ItemKey: key, Extractor: extractor, ExtractorVersion: version})
+	if err != nil {
 		return fmt.Errorf("count %s's units from %s v%s: %w", key, extractor, version, err)
 	}
-	if held > 0 {
+	if held > 0 || len(units) == 0 {
 		return nil
 	}
-	if len(units) == 0 {
-		return nil
-	}
-	// One statement prepared for every unit, because a parse can hold tens of
-	// thousands of units, and Tx.put builds and prepares its INSERT per row.
-	// DO NOTHING keeps parse_units an appended table, as tables.go declares it.
-	insert, err := t.tx.PrepareContext(ctx, `INSERT INTO parse_units (item_key, extractor, extractor_version, n, label, text, created_ts)
-		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (item_key, extractor, extractor_version, n) DO NOTHING`)
-	if err != nil {
-		return fmt.Errorf("write parse_units: %w", err)
-	}
-	defer func() { _ = insert.Close() }()
 	created := t.stamp()
-	for _, u := range units {
-		var label any
-		if u.Label != nil {
-			label = *u.Label
-		}
-		if _, err := insert.ExecContext(ctx, key, extractor, version, u.N, label, u.Text, created); err != nil {
-			if strings.Contains(err.Error(), "FOREIGN KEY") {
-				return fmt.Errorf("write parse_units: %w", ErrNoItem)
-			}
-			return fmt.Errorf("write parse_units: %w", err)
+	rows := make([]queries.CopyParseUnitsParams, len(units))
+	for i, u := range units {
+		rows[i] = queries.CopyParseUnitsParams{
+			ItemKey: key, Extractor: extractor, ExtractorVersion: version, N: int64(u.N), Label: u.Label, Text: u.Text, CreatedTs: created,
 		}
 	}
-	return nil
+	_, err = t.q.CopyParseUnits(ctx, rows)
+	return written("parse_units", err)
 }
 
 // ParsePick picks one of an item's done parses: the newest, of Extractor and
@@ -335,48 +302,6 @@ func (t *Tx) nameQuotedInput(ctx context.Context, o *Output) error {
 	return nil
 }
 
-// fillQuotedInputs names, on each output of a stage whose prompt quotes a
-// parse, where the output names none, the parse that its stage quotes now.
-// Open runs it only on the open that raises a store to
-// namedInputsGeneration. Such an output was written before a stage recorded
-// the parse it read, so it takes the parse that its readers read then, and no
-// item whose parse never changed is due again.
-func (s *Store) fillQuotedInputs(ctx context.Context) (int, error) {
-	filled := 0
-	err := s.Update(ctx, func(tx *Tx) error {
-		filled = 0
-		args := make([]any, len(modelStages))
-		for i, stage := range modelStages {
-			args[i] = stage
-		}
-		keys, err := tx.ids(ctx, `SELECT DISTINCT item_key FROM outputs WHERE input_producer IS NULL
-			AND stage IN (?`+strings.Repeat(", ?", len(modelStages)-1)+`) ORDER BY item_key`, args...)
-		if err != nil {
-			return fmt.Errorf("find each output that names no parse: %w", err)
-		}
-		for _, key := range keys {
-			outputs, err := tx.Outputs(ctx, key)
-			if err != nil {
-				return err
-			}
-			for _, o := range outputs {
-				parse := QuotedParse(outputs, o.Stage)
-				if o.InputProducer != nil || parse == nil {
-					continue
-				}
-				if _, err := tx.tx.ExecContext(ctx, `UPDATE outputs SET input_producer = ?, input_version = ?, updated_ts = ?
-					WHERE item_key = ? AND stage = ? AND producer = ? AND producer_version = ?`,
-					parse.Producer, parse.ProducerVersion, tx.stamp(), key, o.Stage, o.Producer, o.ProducerVersion); err != nil {
-					return fmt.Errorf("name the parse that %s's %s output read: %w", key, o.Stage, err)
-				}
-				filled++
-			}
-		}
-		return nil
-	})
-	return filled, err
-}
-
 // ScanRules is the rules version within a scan's producer version.
 func ScanRules(producerVersion string) string {
 	rules, _, _ := strings.Cut(producerVersion, "/")
@@ -392,42 +317,39 @@ func (s *Store) Parse(ctx context.Context, key string, pick ParsePick) (Parse, e
 	if err != nil {
 		return Parse{}, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	return parseOf(ctx, tx, key, pick)
+	defer rollback(ctx, tx)
+	return parseOf(ctx, queries.New(tx), key, pick)
 }
 
 // parseOf reads the done parse of the item under key that pick names, with
-// its units, through tx.
-func parseOf(ctx context.Context, tx querier, key string, pick ParsePick) (Parse, error) {
+// its units, through q.
+func parseOf(ctx context.Context, q *queries.Queries, key string, pick ParsePick) (Parse, error) {
 	var p Parse
 	var found bool
 	var err error
-	if p.Item, found, err = first[Item](ctx, tx, table("items"), `key = ?`, key); err != nil {
+	if p.Item, found, err = fromRow[Item](q.ItemByKey(ctx, key)); err != nil {
 		return p, err
 	} else if !found {
 		return p, fmt.Errorf("%s: %w", key, ErrNoItem)
 	}
-	where, args := `item_key = ? AND stage = ? AND state = ?`, []any{key, StageParse, OutputDone}
+	params := queries.DoneParseParams{ItemKey: key, Preferred: preferredParsers}
 	if pick.Extractor != "" {
-		where, args = where+` AND producer = ?`, append(args, pick.Extractor)
+		params.Extractor = &pick.Extractor
 	}
 	if pick.Version != "" {
-		where, args = where+` AND producer_version = ?`, append(args, pick.Version)
+		params.Version = &pick.Version
 	}
-	order := ` ORDER BY created_ts DESC, rowid DESC`
-	if len(preferredParsers) > 0 {
-		order = ` ORDER BY producer IN (?` + strings.Repeat(`, ?`, len(preferredParsers)-1) + `) DESC, created_ts DESC, rowid DESC`
-		for _, name := range preferredParsers {
-			args = append(args, name)
-		}
+	if params.Preferred == nil {
+		params.Preferred = []string{}
 	}
-	if p.Output, found, err = first[Output](ctx, tx, table("outputs"), where+order, args...); err != nil {
+	if p.Output, found, err = fromRow[Output](q.DoneParse(ctx, params)); err != nil {
 		return p, err
 	} else if !found {
 		return p, fmt.Errorf("%s: %w", key, ErrNoParse)
 	}
-	units, err := readInto[ParseUnit](ctx, tx, table("parse_units"), `item_key = ? AND extractor = ? AND extractor_version = ? ORDER BY n`,
-		key, p.Output.Producer, p.Output.ProducerVersion)
+	units, err := fromRows[ParseUnit](q.ParseUnitsOf(ctx, queries.ParseUnitsOfParams{
+		ItemKey: key, Extractor: p.Output.Producer, ExtractorVersion: p.Output.ProducerVersion,
+	}))
 	if err != nil {
 		return p, err
 	}
@@ -435,9 +357,9 @@ func parseOf(ctx context.Context, tx querier, key string, pick ParsePick) (Parse
 	for i, u := range units {
 		p.Units[i] = Unit{N: u.N, Label: u.Label, Text: u.Text}
 	}
-	scan, found, err := first[Output](ctx, tx, table("outputs"),
-		`item_key = ? AND stage = ? AND state = ? AND input_producer = ? AND input_version = ? ORDER BY created_ts DESC, rowid DESC`,
-		key, StageScan, OutputDone, p.Output.Producer, p.Output.ProducerVersion)
+	scan, found, err := fromRow[Output](q.NewestScanOf(ctx, queries.NewestScanOfParams{
+		ItemKey: key, InputProducer: &p.Output.Producer, InputVersion: &p.Output.ProducerVersion,
+	}))
 	if found {
 		p.Scan = &scan
 	}
@@ -448,23 +370,16 @@ func parseOf(ctx context.Context, tx querier, key string, pick ParsePick) (Parse
 type parseVersion struct{ item, extractor, version string }
 
 // unitCounts counts each parse's units among the items under keys.
-func unitCounts(ctx context.Context, db querier, keys []any) (map[parseVersion]int, error) {
-	rows, err := db.QueryContext(ctx, `SELECT item_key, extractor, extractor_version, count(*) FROM parse_units
-		WHERE item_key IN (?`+strings.Repeat(", ?", len(keys)-1)+`) GROUP BY item_key, extractor, extractor_version`, keys...)
+func unitCounts(ctx context.Context, q *queries.Queries, keys []string) (map[parseVersion]int, error) {
+	rows, err := q.UnitCounts(ctx, keys)
 	if err != nil {
 		return nil, fmt.Errorf("count each parse's units: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	counts := map[parseVersion]int{}
-	for rows.Next() {
-		var v parseVersion
-		var n int
-		if err := rows.Scan(&v.item, &v.extractor, &v.version, &n); err != nil {
-			return nil, err
-		}
-		counts[v] = n
+	counts := make(map[parseVersion]int, len(rows))
+	for _, r := range rows {
+		counts[parseVersion{item: r.ItemKey, extractor: r.Extractor, version: r.ExtractorVersion}] = int(r.Units)
 	}
-	return counts, rows.Err()
+	return counts, nil
 }
 
 // UnitCount counts the units of the parse o, and is false where o is no
