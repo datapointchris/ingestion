@@ -30,9 +30,10 @@ metadata:
     kubernetes.io/description: Migrates ingestion's Postgres schema to the release's newest before its serve rolls out
     ignore-check.kube-linter.io/job-ttl-seconds-after-finished: "Flux recreates a Job its TTL deleted, and would run the migration again"
 spec:
-  # store migrate tries to log in for 5 minutes, which waits out a role or a
-  # password that the cluster has not made yet. Retries cover a Postgres that
-  # is still starting. It exits 1 for that and for a migration that fails.
+  # store migrate waits a minute for a Postgres that is not up yet. It exits 1
+  # at once on a role or a password that the cluster has not made yet, and on
+  # a migration that fails. The retries' backoff of 10, 20, 40 and 80 seconds
+  # waits out such a role, which kept one app's Job failing for about 100 s.
   backoffLimit: 4
   activeDeadlineSeconds: 600
   # A drain or a preemption spends no retry.

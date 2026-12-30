@@ -81,12 +81,15 @@ func WithClock(clock func() time.Time) Option {
 }
 
 // Open opens the database at url, which names the role that serve logs in as,
-// and checks that its schema is the one this build's migrations make: every
-// migration applied, each table that Tables declares with its key and its
-// guards, and no table that neither Tables nor unlogged names. It rebuilds
-// each derived index that holds no row while its sources hold some, such as
-// after a load of the store's rows.
+// once its server answers, and checks that its schema is the one this build's
+// migrations make: every migration applied, each table that Tables declares
+// with its key and its guards, and no table that neither Tables nor unlogged
+// names. It rebuilds each derived index that holds no row while its sources
+// hold some, such as after a load of the store's rows.
 func Open(ctx context.Context, url string, options ...Option) (*Store, error) {
+	if err := waitForServer(ctx, url); err != nil {
+		return nil, err
+	}
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("read the store's address: %w", err)

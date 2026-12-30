@@ -289,6 +289,12 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	host, _ := os.Hostname()
+	lock, err := store.TakeServerLock(ctx, address, "ingestion serve "+host, log)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Release(context.WithoutCancel(ctx)) }()
 	st, err := store.Open(ctx, address, store.WithPhaseMove(critique.AfterPhaseMove),
 		store.WithSettled(handover.Reconcile))
 	if err != nil {
@@ -369,6 +375,8 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	select {
 	case err := <-served:
 		return err
+	case err := <-lock.Lost():
+		return fmt.Errorf("lost the store's server lock, so this serve stops, because another may hold it now: %w", err)
 	case <-ctx.Done():
 	}
 	shutdownCtx, release := context.WithTimeout(context.Background(), shutdownGrace)

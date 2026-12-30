@@ -479,9 +479,16 @@ inputs and its version, and gets back the structured answer.
 
 ## The service is the one writer, and a worker does the heavy work
 
-- **`ingestion serve` is the single writer**, run as a Deployment of one that Recreate replaces,
-  so one serve runs at a time. It holds the store and the blob store, serves the API, schedules
-  polls, runs the cheap stages and ships the outbox.
+- **`ingestion serve` is the single writer**, run as a Deployment of one that Recreate replaces.
+  It holds the store and the blob store, serves the API, schedules polls, runs the cheap stages
+  and ships the outbox. Before it opens the store, it takes the store's server lock, a Postgres
+  session advisory lock on a connection of its own. A second serve, such as the replacement of
+  a pod deleted by hand, waits on the lock and names its holder. Recreate orders pods only
+  during a rollout, so the lock is what keeps serve to one process. A serve whose lock's
+  connection ends exits, because Postgres has let the lock go.
+- **Every process that opens the store waits a minute for its server**, trying once a second,
+  each try for 5 seconds. `store.Open` and `store.Migrate` share that wait. It retries only a
+  server that is not up yet, so a refused password or a missing database fails at once.
 - **The blob store is the S3 bucket that `[serve.blobs] bucket` names, or else a volume.**
   `blobbucket` reaches the bucket through aws-sdk-go-v2, with the SDK's default checksums and
   path-style addressing. Each put names the bytes' SHA-256, so the store refuses other bytes. A

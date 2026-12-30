@@ -59,9 +59,13 @@ func migrations(db *sql.DB) (*goose.Provider, error) {
 
 // Migrate applies every migration under migrations/ that the database at url
 // lacks, in order, each in its own transaction, as goose records them in
-// goose_db_version. It logs in as url names, which is the role that owns the
-// database, because serve's role changes no schema.
+// goose_db_version, once the database's server answers. It logs in as url
+// names, which is the role that owns the database, because serve's role
+// changes no schema.
 func Migrate(ctx context.Context, url string) ([]MigrationApplied, error) {
+	if err := waitForServer(ctx, url); err != nil {
+		return nil, err
+	}
 	config, err := pgx.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("read the database's address: %w", err)

@@ -106,9 +106,9 @@ it. The CLI's other commands are clients of that API. All three read the same co
 `serve` and `worker run` each take `--config <path>` to read another.
 
 The store is a Postgres database, 16 or newer, which five variables name: `POSTGRES_HOST`,
-`POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USERNAME` and `POSTGRES_PASSWORD`. `ingestion store
-migrate` applies each schema migration that the database lacks, logged in as the role that owns
-it. `serve` logs in as a role that reads and writes rows, and refuses a database that lacks a
+`POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USERNAME` and `POSTGRES_PASSWORD`. `POSTGRES_PORT` may
+be left out, for 5432. `ingestion store migrate` applies each schema migration that the database
+lacks, logged in as the role that owns it. Each waits a minute for a server that is not up yet. `serve` logs in as a role that reads and writes rows, and refuses a database that lacks a
 migration of its release, naming `store migrate`. An upgrade runs `store migrate` from the new
 release before its `serve` starts. A migration leaves the schema readable and writable by the
 release before it, so the old `serve` runs on while it applies.
@@ -2525,7 +2525,8 @@ by default, `worker run` when given those arguments, and `store migrate` the sam
 is read from `/etc/ingestion/config.toml`. The image runs as uid and gid 10600.
 
 `deploy/` holds the Kubernetes manifests: a Deployment of one for `serve`, which Recreate
-replaces so one runs at a time, and a Deployment for `worker run`. `deploy/migrate/` holds the
+replaces, and a Deployment for `worker run`. `serve` holds a Postgres advisory lock while it
+runs, so a second one waits until the first exits. `deploy/migrate/` holds the
 Job that runs `store migrate`, a path of its own to apply and finish before the rest. Each
 release publishes them as the OCI artifact `ghcr.io/datapointchris/ingestion/manifests:<version>`,
 with the image pinned by digest. Both are signed with cosign by the release workflow. The header

@@ -45,10 +45,11 @@ spec:
       port: 8080
       targetPort: http
 ---
-# One serve at a time. Recreate stops the old pod before the new one starts,
-# so one process runs the scheduler, the outbox and the cheap stages. The
-# store's writes would stay in order under two, because each write holds the
-# database's advisory lock.
+# One serve at a time, because one process runs the scheduler, the outbox
+# and the cheap stages. serve holds the store's server lock, a Postgres
+# advisory lock, from before it opens the store until it exits. So the
+# replacement of a pod deleted by hand waits on it while the old pod stops.
+# Recreate stops the old pod before a rollout starts the new one.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
