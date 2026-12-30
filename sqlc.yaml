@@ -1,0 +1,86 @@
+# sqlc generates store/queries from the queries beside it, checking each one
+# against the goose migrations in store/migrations, which are the schema's one
+# copy. Each JSON column is text that a record decodes, so it reads as raw JSON,
+# and each row's JSON names are its columns, as the store's records name them.
+# `go -C tools tool sqlc generate` writes the package, and the sqlc-diff hook
+# fails a commit whose generated code differs from what the queries make.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: store/migrations
+    queries: store/queries
+    gen:
+      go:
+        package: queries
+        out: store/queries
+        sql_package: pgx/v5
+        emit_json_tags: true
+        json_tags_case_style: none
+        emit_pointers_for_null_types: true
+        overrides:
+          - column: "sightings.tags"
+            go_type: "encoding/json.RawMessage"
+          - column: "sightings.fields"
+            go_type: "encoding/json.RawMessage"
+          - column: "sightings.metrics"
+            go_type: "encoding/json.RawMessage"
+          - column: "sightings.context"
+            go_type: "encoding/json.RawMessage"
+          - column: "outputs.tokens"
+            go_type: "encoding/json.RawMessage"
+          - column: "outputs.findings"
+            go_type: "encoding/json.RawMessage"
+          - column: "outputs.units"
+            go_type: "encoding/json.RawMessage"
+          - column: "outputs.spans"
+            go_type: "encoding/json.RawMessage"
+          - column: "outputs.answer"
+            go_type: "encoding/json.RawMessage"
+          - column: "output_replacements.tokens"
+            go_type: "encoding/json.RawMessage"
+          - column: "output_replacements.findings"
+            go_type: "encoding/json.RawMessage"
+          - column: "output_replacements.units"
+            go_type: "encoding/json.RawMessage"
+          - column: "output_replacements.spans"
+            go_type: "encoding/json.RawMessage"
+          - column: "output_replacements.answer"
+            go_type: "encoding/json.RawMessage"
+          - column: "decisions.presented"
+            go_type: "encoding/json.RawMessage"
+          - column: "decisions.liked_match"
+            go_type: "encoding/json.RawMessage"
+          - column: "decisions.marks"
+            go_type: "encoding/json.RawMessage"
+          - column: "deliveries.context"
+            go_type: "encoding/json.RawMessage"
+          - column: "tasks.declined_by"
+            go_type: "encoding/json.RawMessage"
+          - column: "workers.capabilities"
+            go_type: "encoding/json.RawMessage"
+          - column: "declarations.connectors"
+            go_type: "encoding/json.RawMessage"
+          - column: "declarations.routing_rules"
+            go_type: "encoding/json.RawMessage"
+          - column: "declarations.destinations"
+            go_type: "encoding/json.RawMessage"
+          - column: "declarations.marks"
+            go_type: "encoding/json.RawMessage"
+          - column: "keyed_requests.answer"
+            go_type: "encoding/json.RawMessage"
+          - column: "marks.families"
+            go_type: "encoding/json.RawMessage"
+          - column: "prompt_proposals.misses"
+            go_type: "encoding/json.RawMessage"
+          - column: "prompt_proposals.tokens"
+            go_type: "encoding/json.RawMessage"
+          - column: "prompt_proposals.answer"
+            go_type: "encoding/json.RawMessage"
+          - column: "routing_rules.match_values"
+            go_type: "encoding/json.RawMessage"
+          - column: "kind_templates.inputs"
+            go_type: "encoding/json.RawMessage"
+          - column: "kind_templates.sections"
+            go_type: "encoding/json.RawMessage"
+          - column: "kind_templates.read_commands"
+            go_type: "encoding/json.RawMessage"

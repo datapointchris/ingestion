@@ -19,6 +19,7 @@ import (
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/store/storetest"
 )
 
 // items list --keys prints the newest keys alone up to its limit, items show
@@ -28,11 +29,7 @@ import (
 func TestItemsListAndShowReadTheServiceAndUnpairedExits3OnAStrayBlob(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t)
 	blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))
 	if err != nil {
 		t.Fatal(err)

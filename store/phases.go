@@ -2,13 +2,16 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/datapointchris/ingestion/store/queries"
 )
 
-// phaseBatch bounds how many items one read settles, well under SQLite's limit
-// on a statement's parameters.
+// phaseBatch bounds how many items one read settles.
 const phaseBatch = 500
 
 // itemColumn is a logged table's column that joins its rows to items, the
@@ -21,71 +24,58 @@ type itemColumn struct {
 	blob bool
 }
 
-// itemColumns reads how each logged table joins its rows to items, from db's
-// columns: items by its key, blobs by its SHA-256, and every other table by
-// its item_key column, or by its blob_sha256 where it has none. When a stage
-// adds a table with either column, this finds it unchanged.
-func itemColumns(ctx context.Context, db *sql.DB) ([]itemColumn, error) {
+// itemColumns is how each logged table joins its rows to items, from the
+// schema's columns: items by its key, blobs by its SHA-256, and every other
+// table by its item_key column, or by its blob_sha256 where it has none. When
+// a stage adds a table with either column, this finds it unchanged.
+func itemColumns(columns []queries.TableColumnsRow) []itemColumn {
+	names := map[string]map[string]bool{}
+	for _, c := range columns {
+		if names[c.TableName] == nil {
+			names[c.TableName] = map[string]bool{}
+		}
+		names[c.TableName][c.ColumnName] = true
+	}
 	var out []itemColumn
 	for _, t := range Tables {
-		switch t.Name {
-		case "items":
-			out = append(out, itemColumn{table: t, column: "key"})
-			continue
-		case "blobs":
-			out = append(out, itemColumn{table: t, column: "sha256", blob: true})
-			continue
-		}
-		columns, err := tableColumns(ctx, db, t.Name)
-		if err != nil {
-			return nil, err
-		}
-		names := map[string]bool{}
-		for _, c := range columns {
-			names[c.name] = true
-		}
 		switch {
-		case names["item_key"]:
+		case t.Name == "items":
+			out = append(out, itemColumn{table: t, column: "key"})
+		case t.Name == "blobs":
+			out = append(out, itemColumn{table: t, column: "sha256", blob: true})
+		case names[t.Name]["item_key"]:
 			out = append(out, itemColumn{table: t, column: "item_key"})
-		case names["blob_sha256"]:
+		case names[t.Name]["blob_sha256"]:
 			out = append(out, itemColumn{table: t, column: "blob_sha256", blob: true})
 		}
 	}
-	return out, nil
+	return out
 }
 
 // settleTouched settles the phase of each item that a row this write stamped
 // joins to. The guard refuses a row stamped other than by the write in flight,
 // so the stamp finds each row that the write added or changed, by put or by
-// SQL. The store deletes no row, so no change goes unstamped.
+// SQL. The store deletes no row, so no change goes unstamped. It names each
+// table that Tables declares, so it is not a sqlc query.
 func (s *Store) settleTouched(ctx context.Context, tx *Tx) error {
 	selects := make([]string, len(s.itemColumns))
-	args := make([]any, len(s.itemColumns))
 	for i, ic := range s.itemColumns {
 		touched := `SELECT ` + quote(ic.column) + ` FROM ` + ic.table.Name +
-			` WHERE ` + ic.table.StampSQL("") + ` = ? AND ` + quote(ic.column) + ` IS NOT NULL`
+			` WHERE ` + ic.table.StampSQL("") + ` = $1 AND ` + quote(ic.column) + ` IS NOT NULL`
 		if ic.blob {
 			touched = `SELECT key FROM items WHERE blob_sha256 IN (` + touched + `)`
 		}
 		selects[i] = touched
-		args[i] = tx.stamp()
 	}
-	rows, err := tx.tx.QueryContext(ctx, strings.Join(selects, ` UNION `), args...)
+	rows, err := tx.tx.Query(ctx, strings.Join(selects, ` UNION `), tx.stamp())
 	if err != nil {
 		return fmt.Errorf("read the items a write touched: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	var keys []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return err
-		}
-		keys = append(keys, key)
+	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("read the items a write touched: %w", err)
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
+	slices.Sort(keys)
 	_, err = tx.settlePhases(ctx, keys, true)
 	return err
 }
@@ -110,15 +100,11 @@ func (t *Tx) settlePhases(ctx context.Context, keys []string, touched bool) (int
 	moved := 0
 	for start := 0; start < len(keys); start += phaseBatch {
 		batch := keys[start:min(start+phaseBatch, len(keys))]
-		args := make([]any, len(batch))
-		for i, k := range batch {
-			args[i] = k
-		}
-		items, err := readInto[Item](ctx, t.tx, table("items"), `key IN (?`+strings.Repeat(", ?", len(batch)-1)+`)`, args...)
+		items, err := fromRows[Item](t.q.ItemsByKeys(ctx, batch))
 		if err != nil {
 			return moved, err
 		}
-		records, err := recordsOf(ctx, t.tx, items)
+		records, err := recordsOf(ctx, t.q, items)
 		if err != nil {
 			return moved, err
 		}
@@ -126,8 +112,7 @@ func (t *Tx) settlePhases(ctx context.Context, keys []string, touched bool) (int
 			phase := r.Phase()
 			moves := r.Item.Phase == nil || *r.Item.Phase != phase
 			if moves {
-				if _, err := t.tx.ExecContext(ctx, `UPDATE items SET phase = ?, updated_ts = ? WHERE key = ?`,
-					phase, t.stamp(), r.Item.Key); err != nil {
+				if err := t.q.SetItemPhase(ctx, queries.SetItemPhaseParams{Phase: &phase, UpdatedTs: t.stamp(), Key: r.Item.Key}); err != nil {
 					return moved, fmt.Errorf("keep %s's phase: %w", r.Item.Key, err)
 				}
 				if t.phaseMove != nil {
@@ -160,19 +145,9 @@ func (s *Store) SettlePhases(ctx context.Context) (items, moved int, err error) 
 		var keys []string
 		var n int
 		err := s.Update(ctx, func(tx *Tx) error {
-			rows, err := tx.tx.QueryContext(ctx, `SELECT key FROM items WHERE key > ? ORDER BY key LIMIT ?`, after, phaseBatch)
+			var err error
+			keys, err = tx.q.ItemKeysAfter(ctx, queries.ItemKeysAfterParams{After: after, RowLimit: phaseBatch})
 			if err != nil {
-				return err
-			}
-			defer func() { _ = rows.Close() }()
-			for rows.Next() {
-				var key string
-				if err := rows.Scan(&key); err != nil {
-					return err
-				}
-				keys = append(keys, key)
-			}
-			if err := rows.Err(); err != nil {
 				return err
 			}
 			n, err = tx.settlePhases(ctx, keys, false)

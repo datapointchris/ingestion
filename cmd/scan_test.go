@@ -91,7 +91,7 @@ func TestAParsedPostIsQueuedAScanWhoseFindingsReadThroughTheRoutesAndAReplay(t *
 		t.Fatalf("the parse queued %d scans, want 1", n)
 	}
 	var key string
-	if err := p.st.Reader().QueryRowContext(ctx, `SELECT key FROM items WHERE media_type = ?`, redditexport.MediaTypeSave).Scan(&key); err != nil {
+	if err := p.st.Reader().QueryRow(ctx, `SELECT key FROM items WHERE media_type = $1`, redditexport.MediaTypeSave).Scan(&key); err != nil {
 		t.Fatal(err)
 	}
 	if all, _, _ := p.decisions(t, key); len(all) != 0 {
@@ -164,18 +164,18 @@ func TestTheStoredRedditExportsScanEndToEndAndCountFindingsPerRule(t *testing.T)
 	}
 	p.parse(t, extractors)
 	p.run(t, scanner)
-	saves := p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, redditexport.MediaTypeSave)
+	saves := p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, redditexport.MediaTypeSave)
 	scanned := p.count(t, `SELECT count(DISTINCT item_key) FROM outputs WHERE stage = 'scan' AND state = 'done'`)
 	if failed := p.count(t, `SELECT count(*) FROM tasks WHERE stage = 'scan' AND state <> 'done'`); scanned != saves || failed != 0 {
 		t.Fatalf("%d of %d saves hold a done scan, and %d scan tasks are not done", scanned, saves, failed)
 	}
-	rows, err := p.st.Reader().QueryContext(ctx, `SELECT json_extract(f.value, '$.rule'), count(DISTINCT o.item_key), count(*)
-		FROM outputs o, json_each(o.findings) f WHERE o.stage = 'scan' AND o.state = 'done'
+	rows, err := p.st.Reader().Query(ctx, `SELECT f->>'rule', count(DISTINCT o.item_key), count(*)
+		FROM outputs o, jsonb_array_elements(o.findings::jsonb) f WHERE o.stage = 'scan' AND o.state = 'done'
 		GROUP BY 1 ORDER BY 2 DESC, 1`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 	t.Logf("%d saves scanned", saves)
 	for rows.Next() {
 		var rule string

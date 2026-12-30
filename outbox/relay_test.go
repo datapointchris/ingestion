@@ -24,6 +24,7 @@ import (
 
 	"github.com/datapointchris/ingestion/qualitygate"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/store/storetest"
 )
 
 // An item put in by hand gains each stage's record, and its phase follows.
@@ -372,7 +373,7 @@ func TestAWriteThatMovesAnItemsPhaseShipsTheItemWithIt(t *testing.T) {
 // kind, id and version into what it already holds.
 func TestARestartShipsFromItsMarksAndAResendFoldsOnKindIDAndVersion(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "ingestion.db")
+	path := storetest.URL(t)
 	st, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
@@ -437,11 +438,7 @@ func TestARestartShipsFromItsMarksAndAResendFoldsOnKindIDAndVersion(t *testing.T
 
 func openStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "ingestion.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t)
 	return st
 }
 

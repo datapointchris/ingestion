@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 )
 
@@ -53,45 +52,38 @@ type RuleMatch struct {
 // AddRoutingRule appends r as its name's newest version, numbered after the
 // name's last, and answers it as written.
 func (t *Tx) AddRoutingRule(ctx context.Context, r RoutingRule) (RoutingRule, error) {
-	var last sql.NullInt64
-	if err := t.tx.QueryRowContext(ctx, `SELECT max(sequence) FROM routing_rules WHERE name = ?`, r.Name).Scan(&last); err != nil {
+	last, err := t.q.LastRoutingRuleSequence(ctx, r.Name)
+	if err != nil {
 		return r, fmt.Errorf("number a version of routing rule %s: %w", r.Name, err)
 	}
 	if r.MatchValues == nil {
 		r.MatchValues = []string{}
 	}
-	r.Sequence = int(last.Int64) + 1
+	r.Sequence = int(last) + 1
 	r.DecidedTS = t.stamp()
-	return r, t.put(ctx, table("routing_rules"), r)
+	return r, put(ctx, "routing_rules", r, t.q.InsertRoutingRule)
 }
 
 // NewestRoutingRule reads the newest version of the rule called name as this
 // write sees it, and false where none was accepted.
 func (t *Tx) NewestRoutingRule(ctx context.Context, name string) (RoutingRule, bool, error) {
-	return first[RoutingRule](ctx, t.tx, table("routing_rules"), `name = ? ORDER BY sequence DESC`, name)
+	return fromRow[RoutingRule](t.q.NewestRoutingRule(ctx, name))
 }
-
-// newestRuleVersion selects the newest version of each name.
-const newestRuleVersion = `sequence = (SELECT max(x.sequence) FROM routing_rules x WHERE x.name = routing_rules.name)`
 
 // RoutingRulesInForce reads the newest version of each rule that is not
 // retired, by name, as this write sees them.
 func (t *Tx) RoutingRulesInForce(ctx context.Context) ([]RoutingRule, error) {
-	return readInto[RoutingRule](ctx, t.tx, table("routing_rules"), newestRuleVersion+` AND retired = 0 ORDER BY name`)
+	return fromRows[RoutingRule](t.q.NewestRoutingRules(ctx, true))
 }
-
-// newestRuleVersions selects the newest version of every rule, each retired
-// one included, by name.
-const newestRuleVersions = newestRuleVersion + ` ORDER BY name`
 
 // RoutingRules reads the newest version of every rule, each retired one
 // included, by name.
 func (s *Store) RoutingRules(ctx context.Context) ([]RoutingRule, error) {
-	return readInto[RoutingRule](ctx, s.read, table("routing_rules"), newestRuleVersions)
+	return fromRows[RoutingRule](s.q.NewestRoutingRules(ctx, false))
 }
 
 // RoutingRules reads the newest version of every rule, each retired one
 // included, by name, as this write sees them.
 func (t *Tx) RoutingRules(ctx context.Context) ([]RoutingRule, error) {
-	return readInto[RoutingRule](ctx, t.tx, table("routing_rules"), newestRuleVersions)
+	return fromRows[RoutingRule](t.q.NewestRoutingRules(ctx, false))
 }

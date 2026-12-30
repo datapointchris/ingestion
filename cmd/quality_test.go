@@ -761,7 +761,7 @@ func TestTheQualityGateKeepsTheFitToTheCurrentWork(t *testing.T) {
 	if len(starts) != 1 || !strings.Contains(stand.prompt(starts[0].Key), currentWork) {
 		t.Fatalf("the gate started %d runs, the first quoting %q, want one quoting the current work", len(starts), stand.prompt(starts[0].Key))
 	}
-	if n := p.count(t, `SELECT count(*) FROM outputs WHERE item_key = ? AND stage = ? AND fit = 8`, "reddit/t3_ff1", store.StageQuality); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM outputs WHERE item_key = $1 AND stage = $2 AND fit = 8`, "reddit/t3_ff1", store.StageQuality); n != 1 {
 		t.Errorf("the store keeps %d quality outputs with the fit of 8, want one", n)
 	}
 }
@@ -819,7 +819,7 @@ func TestAGateAnswerOverAnOlderParseIsDueAgain(t *testing.T) {
 	answer := func() (state, read string) {
 		t.Helper()
 		var extractor, version string
-		if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT state, input_producer, input_version FROM outputs WHERE item_key = ? AND stage = ?`,
+		if err := p.st.Reader().QueryRow(t.Context(), `SELECT state, input_producer, input_version FROM outputs WHERE item_key = $1 AND stage = $2`,
 			key, store.StageQuality).Scan(&state, &extractor, &version); err != nil {
 			t.Fatal(err)
 		}

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,9 +58,12 @@ const (
 var serveCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "Run the service: the store, its API, the connectors' scheduler, and the outbox",
-	Long: "serve is the one writer of the store. It holds the SQLite file and the blob\n" +
-		"volume under state_dir, answers the API on listen, and ships every change in\n" +
-		"the store to records_otlp_url as OTLP log records. Workers lease tasks and move\n" +
+	Long: "serve is the one writer of the store. It keeps the store's rows in the\n" +
+		"Postgres database that POSTGRES_HOST, POSTGRES_PORT and POSTGRES_DB name, and\n" +
+		"logs in as POSTGRES_USERNAME with POSTGRES_PASSWORD. It refuses a database that\n" +
+		"lacks a migration of this build, which `ingestion store migrate` applies as the\n" +
+		"database's owner. It answers the API on listen, and ships every change in the\n" +
+		"store to records_otlp_url as OTLP log records. Workers lease tasks and move\n" +
 		"bytes through the API. Its scheduler makes each applied poll connector's task\n" +
 		"when it falls due, and scans each folder connector's folder itself.\n" +
 		"\n" +
@@ -70,7 +72,8 @@ var serveCmd = &cobra.Command{
 		"  issuer            the OIDC provider whose tokens the API accepts (required)\n" +
 		"  [serve]\n" +
 		"  listen            the address the API answers on (default " + defaultListen + ")\n" +
-		"  state_dir         where the store lives (default $XDG_STATE_HOME/" + product + ")\n" +
+		"  state_dir         where blobs live on a volume, where [serve.blobs] names no\n" +
+		"                    bucket (default $XDG_STATE_HOME/" + product + ")\n" +
 		"  public_url        where callers reach the API, served as RFC 9728 metadata\n" +
 		"  records_otlp_url  the OTLP/HTTP logs URL the outbox ships to (none ships\n" +
 		"                    nothing)\n" +
@@ -282,15 +285,16 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	version := buildVersion()
 
-	st, err := store.Open(ctx, filepath.Join(stateDir(cfg), "ingestion.db"), store.WithPhaseMove(critique.AfterPhaseMove),
+	address, err := postgresURL()
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(ctx, address, store.WithPhaseMove(critique.AfterPhaseMove),
 		store.WithSettled(handover.Reconcile))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = st.Close() }()
-	if named := st.InputsNamedAtOpen(); named > 0 {
-		log.Info("named the parse that each stored model answer read, where it named none", "outputs", named)
-	}
 	blobs, err := openBlobs(ctx, cfg, log)
 	if err != nil {
 		return fmt.Errorf("%s: [serve.blobs] %w", path, err)
@@ -351,7 +355,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 
 	served := make(chan error, 1)
 	go func() { served <- srv.ListenAndServe() }()
-	log.Info("ingestion serves", "listen", listen, "store", stateDir(cfg), "issuer", cfg.Issuer, "version", version)
+	log.Info("ingestion serves", "listen", listen, "store", os.Getenv("POSTGRES_HOST")+"/"+os.Getenv("POSTGRES_DB"), "issuer", cfg.Issuer, "version", version)
 	if watchDefault == "" {
 		log.Warn("[watch] names no default_playlist, so a watch is refused unless its sort picks a playlist")
 	} else {

@@ -172,8 +172,8 @@ func (r *Relay) shipBatch(ctx context.Context, ts *tableState) (bool, error) {
 	t := ts.table
 	stamp := t.StampSQL("")
 	rows, err := store.ReadRows(ctx, r.store.Reader(), t,
-		`(`+stamp+` > ? OR (`+stamp+` = ? AND rowid > ?)) ORDER BY `+stamp+`, rowid LIMIT ?`,
-		mark.ThroughStamp, mark.ThroughStamp, mark.ThroughRowID, batchRows)
+		`(`+stamp+`, stored_order) > ($1, $2) ORDER BY `+stamp+`, stored_order LIMIT $3`,
+		mark.ThroughStamp, mark.ThroughOrder, batchRows)
 	if err != nil {
 		return false, err
 	}
@@ -199,7 +199,7 @@ func (r *Relay) shipBatch(ctx context.Context, ts *tableState) (bool, error) {
 	}
 	last := rows[through-1]
 	moved := mark
-	moved.ThroughStamp, moved.ThroughRowID = stampOf(t, last), last.RowID
+	moved.ThroughStamp, moved.ThroughOrder = stampOf(t, last), last.Order
 	moved.Shipped += int64(len(records))
 	r.mu.Lock()
 	ts.mark = moved
@@ -208,7 +208,7 @@ func (r *Relay) shipBatch(ctx context.Context, ts *tableState) (bool, error) {
 		r.log.Warn("keep an outbox mark, so a restart sends its rows again", "table", t.Name, "error", err)
 	}
 	r.log.Info("shipped ingestion's records", "table", t.Name, "rows", through, "records", len(records), "bytes", size,
-		"through_stamp", moved.ThroughStamp, "through_rowid", moved.ThroughRowID)
+		"through_stamp", moved.ThroughStamp, "through_stored_order", moved.ThroughOrder)
 	return through < len(rows) || len(rows) == batchRows, nil
 }
 

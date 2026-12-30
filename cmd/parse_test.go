@@ -38,6 +38,7 @@ import (
 	"github.com/datapointchris/ingestion/schemas"
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/store/storetest"
 	"github.com/datapointchris/ingestion/worker"
 )
 
@@ -48,14 +49,12 @@ const redditExportsEnv = "INGESTION_REDDIT_EXPORTS_DIR"
 // pipeline is the service's store, landing and routes, a worker's client, and
 // a CLI config that reaches them.
 type pipeline struct {
-	st *store.Store
-	// storePath is the store's SQLite file.
-	storePath string
-	lander    *landing.Lander
-	api       *httptest.Server
-	provider  *authtest.Provider
-	config    string
-	person    *http.Client
+	st       *store.Store
+	lander   *landing.Lander
+	api      *httptest.Server
+	provider *authtest.Provider
+	config   string
+	person   *http.Client
 	// service is the worker's own client, under its service token.
 	service *http.Client
 	worker  *worker.Client
@@ -80,14 +79,9 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 	ctx := t.Context()
 	dir := t.TempDir()
 	ahead := &atomic.Int64{}
-	storePath := filepath.Join(dir, "ingestion.db")
-	st, err := store.Open(ctx, storePath,
+	st := storetest.Open(t,
 		store.WithClock(func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }), store.WithPhaseMove(critique.AfterPhaseMove),
 		store.WithSettled(handover.Reconcile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
 	blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +126,7 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 		Scopes: []string{server.ScopeTasksClaim},
 	}).Client(ctx)
 	return &pipeline{
-		st: st, storePath: storePath, lander: lander, api: api, provider: provider, config: config, service: service, ahead: ahead,
+		st: st, lander: lander, api: api, provider: provider, config: config, service: service, ahead: ahead,
 		worker: worker.NewClient(api.URL, service),
 		person: oauth2.NewClient(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: person})),
 	}
@@ -187,7 +181,7 @@ func (p *pipeline) run(t *testing.T, workers ...worker.Handler) int {
 func (p *pipeline) count(t *testing.T, query string, args ...any) int {
 	t.Helper()
 	var n int
-	if err := p.st.Reader().QueryRowContext(t.Context(), query, args...).Scan(&n); err != nil {
+	if err := p.st.Reader().QueryRow(t.Context(), query, args...).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -287,13 +281,13 @@ func parsedThenReplayed(t *testing.T, exports map[string][]byte) (saves, units i
 			t.Fatalf("an export failed to land: %v", errorClass(err))
 		}
 	}
-	saves = p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, redditexport.MediaTypeSave)
+	saves = p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, redditexport.MediaTypeSave)
 	if queued := p.count(t, `SELECT count(*) FROM tasks WHERE stage = 'parse'`); queued != saves {
 		t.Fatalf("landing %d saves queued %d parses, want one each", saves, queued)
 	}
 	p.parse(t, v1)
 	parsed := func(version string) int {
-		return p.count(t, `SELECT count(*) FROM outputs o WHERE stage = 'parse' AND producer = 'thread-text' AND producer_version = ? AND state = 'done'
+		return p.count(t, `SELECT count(*) FROM outputs o WHERE stage = 'parse' AND producer = 'thread-text' AND producer_version = $1 AND state = 'done'
 			AND EXISTS (SELECT 1 FROM parse_units u WHERE u.item_key = o.item_key AND u.extractor = o.producer AND u.extractor_version = o.producer_version)`, version)
 	}
 	if n := parsed("1"); n != saves {
@@ -317,7 +311,7 @@ func parsedThenReplayed(t *testing.T, exports map[string][]byte) (saves, units i
 	}
 
 	var key string
-	if err := p.st.Reader().QueryRowContext(ctx, `SELECT key FROM items WHERE media_type = ? ORDER BY key LIMIT 1`,
+	if err := p.st.Reader().QueryRow(ctx, `SELECT key FROM items WHERE media_type = $1 ORDER BY key LIMIT 1`,
 		redditexport.MediaTypeSave).Scan(&key); err != nil {
 		t.Fatal(err)
 	}

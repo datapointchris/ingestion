@@ -13,6 +13,7 @@ import (
 	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/landing"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/store/storetest"
 )
 
 // A folder connector over a temporary folder lands each new file once when it
@@ -40,11 +41,7 @@ func TestTheSchedulerLandsEachNewFileOnceMakesOnePollTaskAndKeepsAFailedScan(t *
 	}
 	write("a.epub", "an epub")
 	write("b.md", "# notes")
-	st, err := store.Open(ctx, filepath.Join(dir, "ingestion.db"), store.WithClock(clock))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t, store.WithClock(clock))
 	blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))
 	if err != nil {
 		t.Fatal(err)

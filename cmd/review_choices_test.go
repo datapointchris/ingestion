@@ -141,11 +141,11 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 	}
 	tasks := func(key, stage string) int {
 		t.Helper()
-		return p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = ? AND state IN ('queued', 'leased')`, "youtube/"+key, stage)
+		return p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = $2 AND state IN ('queued', 'leased')`, "youtube/"+key, stage)
 	}
 	marks := func(key, mark string) int {
 		t.Helper()
-		return p.count(t, `SELECT count(*) FROM marks WHERE item_key = ? AND mark = ? AND decided_by = ?`, "youtube/"+key, mark, route.ByPerson("person"))
+		return p.count(t, `SELECT count(*) FROM marks WHERE item_key = $1 AND mark = $2 AND decided_by = $3`, "youtube/"+key, mark, route.ByPerson("person"))
 	}
 
 	place("articlevid1", route.ChoiceArticles)
@@ -203,11 +203,11 @@ func TestEachReviewChoiceReachesWhatItNames(t *testing.T) {
 		t.Errorf("a placement on the watch destination printed %q, want it refused, because only the watch choice picks a playlist", out)
 	}
 	place("watchvid001", route.ChoiceWatch, "--playlist", "Later")
-	if n := p.count(t, `SELECT count(*) FROM deliveries WHERE item_key = ? AND destination = 'watch' AND playlist = 'Later'`, "youtube/watchvid001"); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM deliveries WHERE item_key = $1 AND destination = 'watch' AND playlist = 'Later'`, "youtube/watchvid001"); n != 1 {
 		t.Fatalf("watch queued %d deliveries to the watch destination's picked playlist, want one", n)
 	}
 	p.run(t, watch)
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = 'deliver' AND attempts = 0 AND waiting_since_ts IS NOT NULL`,
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = 'deliver' AND attempts = 0 AND waiting_since_ts IS NOT NULL`,
 		"youtube/watchvid001"); n != 1 || len(stand.inserts) != 0 {
 		t.Errorf("a spent quota left %d waiting deliver tasks with no attempt spent and %d inserts, want one and none", n, len(stand.inserts))
 	}

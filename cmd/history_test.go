@@ -137,7 +137,7 @@ func TestTheHistoryTabListsAGateDropAndAPlacementThereOverrulesTheGate(t *testin
 	runKey(t, m, letter('A'))
 	runKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	p.run(t)
-	if n := p.count(t, `SELECT count(*) FROM gate_trust_decisions WHERE family = ? AND item_key = ? AND kind = ? AND agreement = ? AND decided_by = ?`,
+	if n := p.count(t, `SELECT count(*) FROM gate_trust_decisions WHERE family = $1 AND item_key = $2 AND kind = $3 AND agreement = $4 AND decided_by = $5`,
 		family, hidden, gatetrust.KindPlacement, gatetrust.Disagreed, route.ByPerson("person")); n != 1 {
 		t.Errorf("gate trust holds %d of the person's disagreements on %s, want 1", n, hidden)
 	}

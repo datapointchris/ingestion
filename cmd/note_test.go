@@ -295,7 +295,7 @@ func TestOnlyARulesUnclearDraftWaitsOnAPersonAndAPersonsPlacementIsReadAtOnce(t 
 		t.Errorf("the person's save is %s, want read from its draft below the floor", shown.Item.Phase)
 	}
 
-	if n := p.count(t, `SELECT count(*) FROM decisions WHERE note IS NOT NULL AND note != ?`, own); n != 0 {
+	if n := p.count(t, `SELECT count(*) FROM decisions WHERE note IS NOT NULL AND note != $1`, own); n != 0 {
 		t.Errorf("%d decisions carry a note other than the person's, want no draft in any decision", n)
 	}
 	out, err = runCLI(t, "gates", "agreement", "--json", "--config", p.config)
@@ -370,7 +370,7 @@ func TestASaveThatAPersonPlacesBeforeItsParseIsDraftedOnlyOnceAParseIsDone(t *te
 	}
 	drafts := func(key string) int {
 		t.Helper()
-		return p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = ? AND state = ?`, key, store.StageNote, store.TaskQueued)
+		return p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = $2 AND state = $3`, key, store.StageNote, store.TaskQueued)
 	}
 	if n := drafts("reddit/t3_bb2") + drafts("reddit/t3_cc3"); n != 0 {
 		t.Fatalf("placing two saves before their parse queued %d drafts, want none", n)
@@ -386,7 +386,7 @@ func TestASaveThatAPersonPlacesBeforeItsParseIsDraftedOnlyOnceAParseIsDone(t *te
 		p.advance(2 * time.Minute)
 	}
 	var failed string
-	if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT item_key FROM tasks WHERE capability = ? AND state = ?`, parse, store.TaskFailed).
+	if err := p.st.Reader().QueryRow(t.Context(), `SELECT item_key FROM tasks WHERE capability = $1 AND state = $2`, parse, store.TaskFailed).
 		Scan(&failed); err != nil {
 		t.Fatalf("no parse failed after its leases lapsed: %v", err)
 	}

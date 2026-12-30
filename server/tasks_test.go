@@ -18,6 +18,7 @@ import (
 
 	"github.com/datapointchris/ingestion/server"
 	"github.com/datapointchris/ingestion/store"
+	"github.com/datapointchris/ingestion/store/storetest"
 	"github.com/datapointchris/ingestion/worker"
 )
 
@@ -30,11 +31,7 @@ func TestTwoWorkersRaceOneTaskALapsedLeaseReturnsItAndTheStaleReportIsRefused(t 
 	var mu sync.Mutex
 	now := time.Now()
 	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "ingestion.db"), store.WithClock(clock))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t, store.WithClock(clock))
 
 	provider := authtest.NewProvider(t)
 	provider.Register("ingestion-svc-worker", "worker-secret", server.ScopeTasksClaim)
@@ -55,6 +52,7 @@ func TestTwoWorkersRaceOneTaskALapsedLeaseReturnsItAndTheStaleReportIsRefused(t 
 		if err := tx.PutItem(ctx, store.Item{Key: key, MediaType: "text/html", Zone: store.Outside}); err != nil {
 			return err
 		}
+		var err error
 		task, err = tx.Enqueue(ctx, store.Task{ItemKey: &key, Stage: store.StageParse, Capability: "html"})
 		return err
 	}); err != nil {
@@ -102,7 +100,7 @@ func TestTwoWorkersRaceOneTaskALapsedLeaseReturnsItAndTheStaleReportIsRefused(t 
 		Outcome: server.OutcomeDone,
 		Outputs: []server.ReportOutput{{Producer: "html", ProducerVersion: "1", State: store.OutputDone, Units: units}},
 	}
-	err = winner.Report(ctx, stale.ID, server.ReportRequest{Token: stale.LeaseToken, TaskResult: done})
+	err := winner.Report(ctx, stale.ID, server.ReportRequest{Token: stale.LeaseToken, TaskResult: done})
 	if !errors.Is(err, worker.ErrStaleLease) {
 		t.Errorf("a report under the stale token answered %v, want the stale lease refused", err)
 	}

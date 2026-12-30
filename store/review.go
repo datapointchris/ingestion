@@ -4,7 +4,8 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strings"
+
+	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // Why an item waits on a person where no side or read decision sent it to
@@ -69,19 +70,6 @@ func (r ItemRecords) WaitsOnPerson() (reason, since string, ok bool) {
 	return "", "", false
 }
 
-// reviewCandidates selects every item that may wait on a person, as a superset
-// that WaitsOnPerson narrows: each one that a side or read decision sent to
-// review or a read put on the shelf, and each one that holds no side decision.
-// It leaves out a book's chapter, as ReviewQueue's PlacedThroughParent check
-// does, so the queue never loads a book's chapters.
-const reviewCandidates = `
-SELECT DISTINCT d.item_key FROM decisions d
-WHERE ((d.gate IN ('side', 'read') AND d.verdict = '` + VerdictReview + `') OR (d.gate = 'read' AND d.verdict = '` + VerdictShelf + `'))
-	AND d.item_key NOT IN (SELECT c.key FROM items c WHERE c.media_type = '` + MediaTypeChapter + `')
-UNION
-SELECT i.key FROM items i WHERE i.media_type != '` + MediaTypeChapter + `'
-	AND NOT EXISTS (SELECT 1 FROM decisions x WHERE x.item_key = i.key AND x.gate = 'side')`
-
 // ReviewQueue reads every item that waits on a person's placement, the
 // longest waiting first.
 func (s *Store) ReviewQueue(ctx context.Context) ([]Waiting, error) {
@@ -96,12 +84,13 @@ func (s *Store) ReviewQueue(ctx context.Context) ([]Waiting, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	items, err := readInto[Item](ctx, tx, table("items"), `key IN (?`+strings.Repeat(", ?", len(keys)-1)+`)`, keys...)
+	defer rollback(ctx, tx)
+	q := queries.New(tx)
+	items, err := fromRows[Item](q.ItemsByKeys(ctx, keys))
 	if err != nil {
 		return nil, err
 	}
-	records, err := recordsOf(ctx, tx, items)
+	records, err := recordsOf(ctx, q, items)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +100,7 @@ func (s *Store) ReviewQueue(ctx context.Context) ([]Waiting, error) {
 			parts = append(parts, it.Key)
 		}
 	}
-	topics, err := topicsOfParts(ctx, tx, parts)
+	topics, err := topicsOfParts(ctx, q, parts)
 	if err != nil {
 		return nil, err
 	}
@@ -137,31 +126,14 @@ func (s *Store) ReviewQueue(ctx context.Context) ([]Waiting, error) {
 	return out, nil
 }
 
-// reviewPlaced selects every item whose newest side decision a person made
-// and that holds a review, as a superset that ReviewPlacement narrows.
-const reviewPlaced = `
-SELECT d.item_key FROM decisions d
-WHERE d.gate = 'side' AND d.decided_by LIKE 'person:%'
-	AND d.sequence = (SELECT max(x.sequence) FROM decisions x WHERE x.item_key = d.item_key AND x.gate = 'side')
-	AND EXISTS (SELECT 1 FROM decisions r WHERE r.item_key = d.item_key AND r.verdict = 'review')`
-
 // ReviewPlacedItems reads every labeled item, each one that a person placed
 // after the gates sent it to review, with its records, oldest first.
 func (s *Store) ReviewPlacedItems(ctx context.Context) ([]ItemRecords, error) {
-	keys, err := s.selectKeys(ctx, reviewPlaced, "select the items a person placed from review")
-	if err != nil || len(keys) == 0 {
-		return []ItemRecords{}, err
-	}
-	tx, err := s.snapshot(ctx)
+	keys, err := s.q.ReviewPlacedKeys(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("select the items a person placed from review: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }()
-	items, err := readInto[Item](ctx, tx, table("items"), `key IN (?`+strings.Repeat(", ?", len(keys)-1)+`) ORDER BY created_ts, key`, keys...)
-	if err != nil {
-		return nil, err
-	}
-	records, err := recordsOf(ctx, tx, items)
+	records, err := s.oldestFirst(ctx, keys)
 	if err != nil {
 		return nil, err
 	}
@@ -174,48 +146,42 @@ func (s *Store) ReviewPlacedItems(ctx context.Context) ([]ItemRecords, error) {
 	return labeled, nil
 }
 
-// drafted selects every item that holds a done note draft.
-const drafted = `SELECT DISTINCT item_key FROM outputs WHERE stage = '` + StageNote + `' AND state = '` + OutputDone + `'`
-
 // DraftedItems reads every item that holds a done note draft, with its
 // records, oldest first.
 func (s *Store) DraftedItems(ctx context.Context) ([]ItemRecords, error) {
-	keys, err := s.selectKeys(ctx, drafted, "select the items holding a note draft")
-	if err != nil || len(keys) == 0 {
-		return []ItemRecords{}, err
+	keys, err := s.q.DraftedKeys(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("select the items holding a note draft: %w", err)
+	}
+	return s.oldestFirst(ctx, keys)
+}
+
+// oldestFirst reads the items under keys with their records, oldest first, in
+// one snapshot.
+func (s *Store) oldestFirst(ctx context.Context, keys []string) ([]ItemRecords, error) {
+	if len(keys) == 0 {
+		return []ItemRecords{}, nil
 	}
 	tx, err := s.snapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	items, err := readInto[Item](ctx, tx, table("items"), `key IN (?`+strings.Repeat(", ?", len(keys)-1)+`) ORDER BY created_ts, key`, keys...)
+	defer rollback(ctx, tx)
+	q := queries.New(tx)
+	items, err := fromRows[Item](q.ItemsByKeysOldestFirst(ctx, keys))
 	if err != nil {
 		return nil, err
 	}
-	return recordsOf(ctx, tx, items)
+	return recordsOf(ctx, q, items)
 }
 
 // reviewCandidateKeys reads the key of each item that may wait in review.
-func (s *Store) reviewCandidateKeys(ctx context.Context) ([]any, error) {
-	return s.selectKeys(ctx, reviewCandidates, "select the items waiting in review")
-}
-
-// selectKeys reads the item key in each row that query answers, and wraps an
-// error in what.
-func (s *Store) selectKeys(ctx context.Context, query, what string) ([]any, error) {
-	rows, err := s.read.QueryContext(ctx, query)
+func (s *Store) reviewCandidateKeys(ctx context.Context) ([]string, error) {
+	keys, err := s.q.ReviewCandidateKeys(ctx, queries.ReviewCandidateKeysParams{
+		Review: VerdictReview, Shelf: VerdictShelf, ChapterMediaType: MediaTypeChapter,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
+		return nil, fmt.Errorf("select the items waiting in review: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	var keys []any
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		keys = append(keys, key)
-	}
-	return keys, rows.Err()
+	return keys, nil
 }

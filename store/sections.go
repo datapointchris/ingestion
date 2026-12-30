@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // Producers of an item's sections.
@@ -63,9 +65,10 @@ func (t *Tx) PutSections(ctx context.Context, sections []Section) (bool, error) 
 		return false, nil
 	}
 	first := sections[0]
-	var held int
-	if err := t.tx.QueryRowContext(ctx, `SELECT count(*) FROM sections WHERE item_key = ? AND producer = ? AND producer_version = ?`,
-		first.ItemKey, first.Producer, first.ProducerVersion).Scan(&held); err != nil {
+	held, err := t.q.CountSections(ctx, queries.CountSectionsParams{
+		ItemKey: first.ItemKey, Producer: first.Producer, ProducerVersion: first.ProducerVersion,
+	})
+	if err != nil {
 		return false, fmt.Errorf("count %s's sections from %s %s: %w", first.ItemKey, first.Producer, first.ProducerVersion, err)
 	}
 	if held > 0 {
@@ -77,7 +80,7 @@ func (t *Tx) PutSections(ctx context.Context, sections []Section) (bool, error) 
 				s.ItemKey, s.Producer, s.ProducerVersion, s.N)
 		}
 		s.CreatedTS = t.stamp()
-		if err := t.put(ctx, table("sections"), s); err != nil {
+		if err := put(ctx, "sections", s, t.q.InsertSection); err != nil {
 			return false, err
 		}
 	}
@@ -87,7 +90,7 @@ func (t *Tx) PutSections(ctx context.Context, sections []Section) (bool, error) 
 // Sections reads every section of the item under key, each version's in
 // order.
 func (t *Tx) Sections(ctx context.Context, key string) ([]Section, error) {
-	return readInto[Section](ctx, t.tx, table("sections"), `item_key = ? ORDER BY created_ts, producer, producer_version, n`, key)
+	return fromRows[Section](t.q.SectionsOfItems(ctx, []string{key}))
 }
 
 // Chapters reads the chapter items made from the book under key.
@@ -102,7 +105,7 @@ func (t *Tx) Chapters(ctx context.Context, key string) ([]Item, error) {
 // ChapterSection reads the newest section that names the chapter item under
 // key, and false where none does.
 func (t *Tx) ChapterSection(ctx context.Context, key string) (Section, bool, error) {
-	return first[Section](ctx, t.tx, table("sections"), `child_key = ? AND kind = ? ORDER BY created_ts DESC, rowid DESC`, key, SectionChapter)
+	return fromRow[Section](t.q.ChapterSection(ctx, queries.ChapterSectionParams{ChildKey: &key, Kind: SectionChapter}))
 }
 
 // ChapterOutline is one chapter of a book as the book's newest sections hold
@@ -171,5 +174,5 @@ func ChapterOutlinesOf(key string, all []Section) []ChapterOutline {
 // units, as this write sees it. It answers ErrNoItem and ErrNoParse as
 // Store.Parse does.
 func (t *Tx) Parse(ctx context.Context, key string, pick ParsePick) (Parse, error) {
-	return parseOf(ctx, t.tx, key, pick)
+	return parseOf(ctx, t.q, key, pick)
 }

@@ -95,7 +95,7 @@ func TestARecordingWaitsForADeskAndTheK3sWorkerTakesItAfterClaimAfter(t *testing
 		}, crashing.Handlers(desk, noPages, quiet)...)
 	}()
 	for deadline := time.Now().Add(20 * time.Second); p.count(t,
-		`SELECT count(*) FROM tasks WHERE item_key = ? AND capability = ? AND declined_by != '[]'`, key, capability) == 0; {
+		`SELECT count(*) FROM tasks WHERE item_key = $1 AND capability = $2 AND declined_by != '[]'`, key, capability) == 0; {
 		if time.Now().After(deadline) {
 			t.Fatal("the desk's worker did not hand its failed transcription back")
 		}
@@ -213,7 +213,7 @@ func TestADesksWorkerSignsInWithItsSecretFileAndLeasesTheListedCapabilityAlone(t
 	go func() { ran <- workerRun(ctx, config, quiet) }()
 	version := "1+mlx-whisper-0.4.3-whisper-large-v3-turbo-0123456789ab-ffmpeg-8.0.1"
 	for deadline := time.Now().Add(20 * time.Second); p.count(t,
-		`SELECT count(*) FROM outputs WHERE item_key = ? AND stage = 'parse' AND producer_version = ? AND state = 'done'`, key, version) == 0; {
+		`SELECT count(*) FROM outputs WHERE item_key = $1 AND stage = 'parse' AND producer_version = $2 AND state = 'done'`, key, version) == 0; {
 		if time.Now().After(deadline) {
 			stop()
 			t.Fatalf("the desk's worker wrote no parse of version %s, and it ended %v", version, <-ran)

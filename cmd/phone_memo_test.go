@@ -87,11 +87,11 @@ func TestAPhonesMemoLandsAsTheOwnersAudioUnderItsHash(t *testing.T) {
 	key := pushedKey(t, first)
 	sum := sha256.Sum256(memo)
 	if n := p.count(t, `SELECT count(*) FROM items i JOIN blobs b ON b.sha256 = i.blob_sha256 JOIN sightings s ON s.item_key = i.key
-		WHERE i.key = ? AND i.key LIKE 'memo/%' AND i.zone = 'owner' AND i.media_type = ? AND b.sha256 = ? AND s.connector = 'phone'`,
+		WHERE i.key = $1 AND i.key LIKE 'memo/%' AND i.zone = 'owner' AND i.media_type = $2 AND b.sha256 = $3 AND s.connector = 'phone'`,
 		key, store.MediaTypeAudioMP4, hex.EncodeToString(sum[:])); n != 1 {
 		t.Errorf("%d owner memos under %s hold the audio's SHA-256, want 1", n, key)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = 'parse' AND capability = ?`,
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = 'parse' AND capability = $2`,
 		key, extract.Capability(extract.AudioWhisper)); n != 1 {
 		t.Errorf("the memo holds %d audio-whisper parse tasks, want 1", n)
 	}
@@ -168,8 +168,8 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 	if ran := p.scanFindingNothing(t); ran != 1 {
 		t.Fatalf("%d scans ran, want the memo's", ran)
 	}
-	if topicsTasks, quality := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = 'topics'`, key),
-		p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = 'quality'`, key); topicsTasks != 1 || quality != 0 {
+	if topicsTasks, quality := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = 'topics'`, key),
+		p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = 'quality'`, key); topicsTasks != 1 || quality != 0 {
 		t.Errorf("the memo's scan queued %d topics and %d quality tasks, want 1 and none", topicsTasks, quality)
 	}
 	if status, raw := send(t, p.person, http.MethodPost, p.api.URL+"/api/v1/items", "link-1", []byte(`{"connector": "phone", "url": "https://youtu.be/phonevid002"}`)); status != http.StatusCreated {
@@ -210,8 +210,8 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 		t.Helper()
 		p.run(t, splitter)
 		var id string
-		if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT t.id FROM tasks t JOIN outputs o ON o.item_key = t.item_key AND o.stage = t.stage
-			WHERE t.item_key = ? AND t.stage = 'topics' AND t.state = 'failed' AND o.state = 'failed'`, key).Scan(&id); err != nil {
+		if err := p.st.Reader().QueryRow(t.Context(), `SELECT t.id FROM tasks t JOIN outputs o ON o.item_key = t.item_key AND o.stage = t.stage
+			WHERE t.item_key = $1 AND t.stage = 'topics' AND t.state = 'failed' AND o.state = 'failed'`, key).Scan(&id); err != nil {
 			t.Fatalf("the answer with %s left no failed topics task (%v)", refusal, err)
 		}
 		return id
@@ -236,8 +236,8 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 	} {
 		child := fmt.Sprintf("%s#%d", key, n+1)
 		var title, zone, mediaType, parent, connector, source string
-		if err := p.st.Reader().QueryRowContext(t.Context(), `SELECT i.title, i.zone, i.media_type, i.parent_key, s.connector, i.source_ts
-			FROM items i JOIN sightings s ON s.item_key = i.key WHERE i.key = ?`, child).Scan(&title, &zone, &mediaType, &parent, &connector, &source); err != nil {
+		if err := p.st.Reader().QueryRow(t.Context(), `SELECT i.title, i.zone, i.media_type, i.parent_key, s.connector, i.source_ts
+			FROM items i JOIN sightings s ON s.item_key = i.key WHERE i.key = $1`, child).Scan(&title, &zone, &mediaType, &parent, &connector, &source); err != nil {
 			t.Fatalf("topic %d: %v", n+1, err)
 		}
 		at, _ := time.Parse(time.RFC3339Nano, source)
@@ -249,7 +249,7 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 			t.Errorf("topic %d's parse holds %q, want %q", n+1, got, want.units)
 		}
 	}
-	if n := p.count(t, `SELECT count(*) FROM topics WHERE item_key = ?`, key); n != 2 {
+	if n := p.count(t, `SELECT count(*) FROM topics WHERE item_key = $1`, key); n != 2 {
 		t.Errorf("the memo holds %d topics rows, want 2", n)
 	}
 	if got, want := decisionLines(t, p, key), []string{"side split topics gate"}; !slices.Equal(got, want) {
@@ -258,8 +258,8 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 	if rec, err := p.st.Item(t.Context(), key); err != nil || rec.Phase() != store.PhaseSplit {
 		t.Errorf("the memo's phase is %q (%v), want %s", rec.Phase(), err, store.PhaseSplit)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage NOT IN ('parse', 'scan', 'topics')`, key) +
-		p.count(t, `SELECT count(*) FROM deliveries WHERE item_key = ?`, key); n != 0 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage NOT IN ('parse', 'scan', 'topics')`, key) +
+		p.count(t, `SELECT count(*) FROM deliveries WHERE item_key = $1`, key); n != 0 {
 		t.Errorf("the memo holds %d tasks past its topics or deliveries, want none", n)
 	}
 
@@ -268,14 +268,14 @@ func TestAMemoSplitsIntoOneItemPerTopic(t *testing.T) {
 	}
 	first, second := key+"#1", key+"#2"
 	for _, child := range []string{first, second} {
-		if !inReview(t, p, child, route.CauseOwnersWords) || p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = 'quality'`, child) != 0 {
+		if !inReview(t, p, child, route.CauseOwnersWords) || p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = 'quality'`, child) != 0 {
 			t.Errorf("%s holds decisions %q, want a wait in review as owners-words and no quality task", child, decisionLines(t, p, child))
 		}
 	}
 	if _, err := runCLI(t, "review", "place", first, route.ChoiceSuggestion, "--config", p.config); err != nil {
 		t.Fatal(err)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = ? AND stage = 'note' AND held_by IS NULL`, first); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE item_key = $1 AND stage = 'note' AND held_by IS NULL`, first); n != 1 {
 		t.Errorf("suggestion queued %d unheld note tasks on the topic, want 1, because a push connector's first fill starts released", n)
 	}
 	for _, choice := range [][]string{{route.ChoiceLearning}, {route.ChoiceWatch, "--playlist", "Later"}} {
@@ -315,12 +315,12 @@ func TestATopicsAnswerCoversEachUnitOnceInOrder(t *testing.T) {
 // who decided, by gate and in order.
 func decisionLines(t *testing.T, p *pipeline, key string) []string {
 	t.Helper()
-	rows, err := p.st.Reader().QueryContext(t.Context(),
-		`SELECT gate || ' ' || verdict || ' ' || cause || ' ' || decided_by FROM decisions WHERE item_key = ? ORDER BY gate DESC, sequence`, key)
+	rows, err := p.st.Reader().Query(t.Context(),
+		`SELECT gate || ' ' || verdict || ' ' || cause || ' ' || decided_by FROM decisions WHERE item_key = $1 ORDER BY gate DESC, sequence`, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var d string

@@ -87,7 +87,7 @@ func TestABookWithNoOutlineTakesItsSectionsFromItsPrintedContents(t *testing.T) 
 	if n := p.run(t, structure); n != 2 {
 		t.Fatalf("ran %d structure tasks, want 2", n)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ? AND held_by = 'books-folder'`, store.StageContents); n != 1 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1 AND held_by = 'books-folder'`, store.StageContents); n != 1 {
 		t.Fatalf("the first fill holds %d contents tasks, want every book's but the first", n)
 	}
 
@@ -145,7 +145,7 @@ func TestABookWithNoOutlineTakesItsSectionsFromItsPrintedContents(t *testing.T) 
 	if got := strings.Join(placed, ", "); got != want {
 		t.Errorf("the book's contents sections are %s, want %s", got, want)
 	}
-	if n := p.count(t, `SELECT count(*) FROM items WHERE parent_key = ? AND media_type = ?`, book, store.MediaTypeChapter); n != 3 {
+	if n := p.count(t, `SELECT count(*) FROM items WHERE parent_key = $1 AND media_type = $2`, book, store.MediaTypeChapter); n != 3 {
 		t.Errorf("the book holds %d chapter items, want 3", n)
 	}
 
@@ -160,10 +160,10 @@ func TestABookWithNoOutlineTakesItsSectionsFromItsPrintedContents(t *testing.T) 
 	}
 	stays := func(when string) {
 		t.Helper()
-		if n := p.count(t, `SELECT count(*) FROM sections WHERE item_key != ?`, book); n != 0 {
+		if n := p.count(t, `SELECT count(*) FROM sections WHERE item_key != $1`, book); n != 0 {
 			t.Errorf("%s, the second book holds %d sections, want none from an answer that left out a third of its chapters", when, n)
 		}
-		if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = ?`, store.MediaTypeChapter); n != 3 {
+		if n := p.count(t, `SELECT count(*) FROM items WHERE media_type = $1`, store.MediaTypeChapter); n != 3 {
 			t.Errorf("%s, the books hold %d chapter items, want the first book's 3", when, n)
 		}
 	}
@@ -183,7 +183,7 @@ func TestABookWithNoOutlineTakesItsSectionsFromItsPrintedContents(t *testing.T) 
 	if n := p.run(t, structure); n != 2 {
 		t.Fatalf("the structure replay ran %d tasks, want 2", n)
 	}
-	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = ?`, store.StageContents); n != 2 || len(stand.starts()) != 2 {
+	if n := p.count(t, `SELECT count(*) FROM tasks WHERE stage = $1`, store.StageContents); n != 2 || len(stand.starts()) != 2 {
 		t.Errorf("after the structure replay the books hold %d contents tasks and %d calls, want each book's first alone", n, len(stand.starts()))
 	}
 	stays("after the structure replay")

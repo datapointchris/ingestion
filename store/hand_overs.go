@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/datapointchris/ingestion/store/queries"
 )
 
 // StageHandOver sends a finished item whole to the content library, a dropped
@@ -36,23 +39,18 @@ func WithSettled(settled Settled) Option {
 // HandOver reads the item's row of hand_overs, and false where no hand-over
 // of it was ever queued.
 func (t *Tx) HandOver(ctx context.Context, key string) (HandOver, bool, error) {
-	return handOverOf(ctx, t.tx, key)
+	return handOverOf(ctx, t.q, key)
 }
 
-func handOverOf(ctx context.Context, db interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, key string,
-) (HandOver, bool, error) {
-	h := HandOver{ItemKey: key}
-	err := db.QueryRowContext(ctx, `SELECT revision, digest, queued_ts FROM hand_overs WHERE item_key = ?`, key).
-		Scan(&h.Revision, &h.Digest, &h.QueuedTS)
+func handOverOf(ctx context.Context, q *queries.Queries, key string) (HandOver, bool, error) {
+	row, err := q.HandOverOf(ctx, key)
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, pgx.ErrNoRows):
 		return HandOver{}, false, nil
 	case err != nil:
 		return HandOver{}, false, fmt.Errorf("read %s's hand-over: %w", key, err)
 	}
-	return h, true, nil
+	return HandOver{ItemKey: key, Revision: int(row.Revision), Digest: row.Digest, QueuedTS: row.QueuedTs}, true, nil
 }
 
 // QueueHandOver records digest as the item's next revision, queues the task
@@ -68,12 +66,12 @@ func (t *Tx) QueueHandOver(ctx context.Context, key, digest string) (int, error)
 	if ok {
 		revision = held.Revision + 1
 	}
-	if _, err := t.tx.ExecContext(ctx, `INSERT INTO hand_overs (item_key, revision, digest, queued_ts) VALUES (?, ?, ?, ?)
-		ON CONFLICT (item_key) DO UPDATE SET revision = excluded.revision, digest = excluded.digest, queued_ts = excluded.queued_ts`,
-		key, revision, digest, t.stamp()); err != nil {
+	if err := t.q.PutHandOver(ctx, queries.PutHandOverParams{
+		ItemKey: key, Revision: int64(revision), Digest: digest, QueuedTs: t.stamp(),
+	}); err != nil {
 		return 0, fmt.Errorf("keep %s's hand-over: %w", key, err)
 	}
-	_, waiting, err := first[Task](ctx, t.tx, table("tasks"), `item_key = ? AND stage = ? AND state = ?`, key, StageHandOver, TaskQueued)
+	_, waiting, err := fromRow[Task](t.q.TaskInState(ctx, queries.TaskInStateParams{ItemKey: &key, Stage: StageHandOver, State: TaskQueued}))
 	if err != nil || waiting {
 		return revision, err
 	}
@@ -86,53 +84,34 @@ func (t *Tx) QueueHandOver(ctx context.Context, key, digest string) (int, error)
 // chapter, and no item that waits in review or split into topics. The caller
 // reads each one's records to know.
 func (t *Tx) NeverHandedOver(ctx context.Context, after string, limit int) ([]string, error) {
-	rows, err := t.tx.QueryContext(ctx, `SELECT key FROM items
-		WHERE key > ? AND media_type <> ? AND coalesce(phase, '') NOT IN (?, ?)
-			AND NOT EXISTS (SELECT 1 FROM hand_overs WHERE item_key = items.key)
-		ORDER BY key LIMIT ?`, after, MediaTypeChapter, PhaseReview, PhaseSplit, limit)
+	keys, err := t.q.NeverHandedOver(ctx, queries.NeverHandedOverParams{
+		After: after, ChapterMediaType: MediaTypeChapter, UnfinishedPhases: []string{PhaseReview, PhaseSplit}, RowLimit: int64(limit),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("read the items never handed over: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	var keys []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		keys = append(keys, key)
-	}
-	return keys, rows.Err()
+	return keys, nil
 }
 
 // HandedOver reads up to limit keys after after, in key order, of items that
 // a hand-over was queued for.
 func (t *Tx) HandedOver(ctx context.Context, after string, limit int) ([]string, error) {
-	rows, err := t.tx.QueryContext(ctx, `SELECT item_key FROM hand_overs WHERE item_key > ? ORDER BY item_key LIMIT ?`, after, limit)
+	keys, err := t.q.HandedOver(ctx, queries.HandedOverParams{After: after, RowLimit: int64(limit)})
 	if err != nil {
 		return nil, fmt.Errorf("read the items handed over: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	var keys []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		keys = append(keys, key)
-	}
-	return keys, rows.Err()
+	return keys, nil
 }
 
 // HandOverRead is what one hand-over of an item reads, in one snapshot: the
 // item's records and the revision it sends, and through EachUnit the units of
-// a parse, a row at a time.
+// a parse, a page at a time.
 type HandOverRead struct {
 	Records ItemRecords
 	// Revision is the revision that the item's newest queued hand-over
 	// recorded, and 0 where none was queued.
 	Revision int
-	tx       *sql.Tx
+	q        *queries.Queries
 }
 
 // ReadHandOver reads the item under key for its hand-over in one snapshot,
@@ -143,39 +122,43 @@ func (s *Store) ReadHandOver(ctx context.Context, key string, read func(HandOver
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
-	records, err := itemRecords(ctx, tx, key)
+	defer rollback(ctx, tx)
+	q := queries.New(tx)
+	records, err := itemRecords(ctx, q, key)
 	if err != nil {
 		return err
 	}
-	held, _, err := handOverOf(ctx, tx, key)
+	held, _, err := handOverOf(ctx, q, key)
 	if err != nil {
 		return err
 	}
-	return read(HandOverRead{Records: records, Revision: held.Revision, tx: tx})
+	return read(HandOverRead{Records: records, Revision: held.Revision, q: q})
 }
 
-// EachUnit hands each unit of parse to each, in order, one row at a time, and
-// stops once each answers false. No unit is held once each returns, so a
-// parse of any length reads in the memory of its longest unit.
+// unitPage bounds how many units EachUnit holds at once.
+const unitPage = 32
+
+// EachUnit hands each unit of parse to each, in order, and stops once each
+// answers false. It reads unitPage units at a time, so a parse of any length
+// reads in the memory of that many units.
 func (h HandOverRead) EachUnit(ctx context.Context, parse Output, each func(Unit) (more bool, err error)) error {
-	rows, err := h.tx.QueryContext(ctx, `SELECT n, label, text FROM parse_units
-		WHERE item_key = ? AND extractor = ? AND extractor_version = ? ORDER BY n`, parse.ItemKey, parse.Producer, parse.ProducerVersion)
-	if err != nil {
-		return fmt.Errorf("read %s's units: %w", parse.ItemKey, err)
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var u Unit
-		var label sql.NullString
-		if err := rows.Scan(&u.N, &label, &u.Text); err != nil {
+	var after int64
+	for {
+		page, err := h.q.ParseUnitsAfter(ctx, queries.ParseUnitsAfterParams{
+			ItemKey: parse.ItemKey, Extractor: parse.Producer, ExtractorVersion: parse.ProducerVersion, After: after, RowLimit: unitPage,
+		})
+		if err != nil {
 			return fmt.Errorf("read %s's units: %w", parse.ItemKey, err)
 		}
-		u.Label = nullable(label)
-		more, err := each(u)
-		if err != nil || !more {
-			return err
+		for _, u := range page {
+			more, err := each(Unit{N: int(u.N), Label: u.Label, Text: u.Text})
+			if err != nil || !more {
+				return err
+			}
+			after = u.N
+		}
+		if len(page) < unitPage {
+			return nil
 		}
 	}
-	return rows.Err()
 }

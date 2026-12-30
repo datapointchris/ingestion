@@ -1,6 +1,11 @@
-# ingestion's service: the one writer of the SQLite store, behind a Service.
+# ingestion's service: the one writer of the store, behind a Service.
 #
 # The cluster supplies what this directory does not create:
+#
+# - A Secret named postgres-app, holding POSTGRES_HOST, POSTGRES_PORT,
+#   POSTGRES_USERNAME, POSTGRES_PASSWORD and POSTGRES_DB for the role that
+#   serve logs in to the store's database as. It reads and writes rows and
+#   changes no schema, which migrate/'s Job changes as the database's owner.
 #
 # - A ConfigMap named ingestion-config, whose config.toml key is the config
 #   file. serve reads its issuer and its [serve] table. records_otlp_url names
@@ -11,10 +16,10 @@
 #   bucket names the bucket that keeps every blob.
 # - A Secret named object-store, holding the S3 client's AWS_* settings and
 #   ca.crt, the certificate that the store's listener is issued from.
-# - Node placement, by a patch on this StatefulSet.
+# - Node placement, where the cluster wants one.
 # - A route to the Service for each caller outside the namespace.
-# - A NetworkPolicy for each egress: the identity provider, the collector and
-#   the object store.
+# - A NetworkPolicy for each egress: the identity provider, the collector, the
+#   object store and the database.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -40,31 +45,27 @@ spec:
       port: 8080
       targetPort: http
 ---
-# A StatefulSet of one, because a SQLite file takes one writer. A Deployment
-# replaces a deleted pod while the old one is still terminating, and
-# ReadWriteOnce lets both mount the volume on one node.
+# One serve at a time. Recreate stops the old pod before the new one starts,
+# so one process runs the scheduler, the outbox and the cheap stages. The
+# store's writes would stay in order under two, because each write holds the
+# database's advisory lock.
 apiVersion: apps/v1
-kind: StatefulSet
+kind: Deployment
 metadata:
   name: ingestion-serve
   labels:
     app.kubernetes.io/instance: ingestion-serve
     app.kubernetes.io/component: serve
   annotations:
-    kubernetes.io/description: ingestion's service, holding each item's records in SQLite, leasing tasks to workers and shipping every change
+    kubernetes.io/description: ingestion's service, holding each item's records in Postgres, leasing tasks to workers and shipping every change
 spec:
   replicas: 1
-  serviceName: ingestion-serve
-  # The default, OrderedReady, holds a rollout until the current pod is Ready,
-  # so a release whose service crashes at start would block the next release.
-  podManagementPolicy: Parallel
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: ingestion
       app.kubernetes.io/instance: ingestion-serve
-  persistentVolumeClaimRetentionPolicy:
-    whenDeleted: Retain
-    whenScaled: Retain
   template:
     metadata:
       labels:
@@ -78,8 +79,6 @@ spec:
         runAsNonRoot: true
         runAsUser: 10600
         runAsGroup: 10600
-        fsGroup: 10600
-        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       # Above shutdownGrace in cmd/serve.go, so serve finishes its requests
@@ -93,10 +92,13 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-          # The S3 client's endpoint, region and key, for [serve.blobs] bucket.
+          # The S3 client's endpoint, region and key, for [serve.blobs] bucket,
+          # and the store's database and login.
           envFrom:
             - secretRef:
                 name: object-store
+            - secretRef:
+                name: postgres-app
           env:
             # The outbox names the node in each record's resource.
             - name: NODE_NAME
@@ -112,11 +114,10 @@ spec:
               path: /ready
               port: http
             periodSeconds: 10
-          # serve opens the store before it listens, and opening it may back
-          # the database up and rebuild tables to reach the current schema.
-          # That can run for minutes, so liveness waits until /health first
-          # answers, for up to 10 minutes, rather than killing the container
-          # and canceling the schema change partway.
+          # serve opens the store before it listens. The first open after a
+          # load of the store's rows rebuilds sorted_parts from the sorts, so
+          # liveness waits until /health first answers, for up to 10 minutes,
+          # rather than killing the container partway.
           startupProbe:
             httpGet:
               path: /health
@@ -141,8 +142,6 @@ spec:
             capabilities:
               drop: [ALL]
           volumeMounts:
-            - name: state
-              mountPath: /var/lib/ingestion
             - name: config
               mountPath: /etc/ingestion
               readOnly: true
@@ -165,16 +164,3 @@ spec:
             items:
               - key: ca.crt
                 path: ca.crt
-  volumeClaimTemplates:
-    - metadata:
-        name: state
-        labels:
-          app.kubernetes.io/name: ingestion
-          app.kubernetes.io/instance: ingestion-serve
-          app.kubernetes.io/component: serve
-          app.kubernetes.io/part-of: ingestion
-      spec:
-        accessModes: [ReadWriteOnce]
-        resources:
-          requests:
-            storage: 10Gi
