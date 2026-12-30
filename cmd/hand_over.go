@@ -129,6 +129,12 @@ func init() {
 	rootCmd.AddCommand(handOverCmd)
 }
 
+// handOverSendDeadline bounds a send's tries. The server answers once it has
+// compared every past item's hand-over with what it would send now. A pass
+// over 7,916 items with nothing to queue took 39.5 s on 2026-12-30, timed
+// around the CLI. So answerDeadline is too short for it.
+const handOverSendDeadline = 5 * time.Minute
+
 func runHandOverSend(cmd *cobra.Command, _ []string) error {
 	settled, _ := cmd.Flags().GetBool("settled")
 	changed, _ := cmd.Flags().GetBool("changed")
@@ -143,7 +149,12 @@ func runHandOverSend(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	var answer handover.SendAnswer
-	raw, err := sendJSON(cmd.Context(), configPath(cmd), api, server.RouteHandOvers, server.RouteHandOvers.Target(), body, &answer)
+	_, raw, err := callJSON(cmd.Context(), configPath(cmd), api, call{
+		Route: server.RouteHandOvers, Target: server.RouteHandOvers.Target(),
+		Header:   http.Header{"Content-Type": {"application/json"}},
+		Body:     body,
+		Deadline: handOverSendDeadline,
+	}, &answer)
 	if err != nil {
 		return err
 	}
