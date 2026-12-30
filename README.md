@@ -447,11 +447,14 @@ A destination's `capture_label` offers it as a label for a person's capture:
 destinations:
   - name: patterns
     side: personal
-    capture_label: {name: pattern, key: t, help: a note on the day, list: patterns}
+    capture_label: {name: pattern, key: p, help: a note on the day, list: patterns, glyph: "\U000F07F7", color: yellow}
 marks:
   - name: psyche
-    key: m
+    key: s
+    help: psyche reads it too
     list: psyche
+    glyph: "\U000F09D1"
+    color: magenta
 ```
 
 - **A label's `name` places a capture as one of the destination's tags would.** A push lands the
@@ -462,6 +465,9 @@ marks:
   line. `list` names the content library list that an item placed here goes on, and the hand-over
   puts it there. A destination that names no `list` keeps the list its name gives: `life-articles`
   goes on `articles`, and `psyche` on `psyche`.
+- **`glyph` and `color` draw the label's row on the capture card.** The glyph is a Nerd Font
+  character, and the color is one of red, green, yellow, blue, magenta, cyan or white. A label
+  that names neither draws plain. A mark takes both too, with a `help` line of its own.
 - **A mark is a word added beside the label.** `marks:` sits beside `destinations:` in the same
   file. A mark lands as one more tag and places nothing, so no tag or label may be its name. No
   two labels or marks share a key.
@@ -2342,16 +2348,28 @@ $ ingestion captures stop
 sent take <id> as memo/<hash>
 ```
 
-- **`captures open --moment <dir>` is the capture window.** It reads the label list within a few
-  seconds, or the list it last read, and asks for a label by its key, each mark toggled by its
-  own. Enter picks no label, so the capture waits in review. A `fleet` capture asks fleet's
-  intent next, from `fleet inbox capture-intents --json`, by the `key` that fleet's answer gives
-  each intent. Shift with that key marks it now. Then `t`
-  types a note in `$VISUAL` or `$EDITOR`, `l` reads a link, and `r` starts a take. A note that
-  is one URL alone is pushed as a link. The moment's directory holds `context.json`, what
-  `fleet inbox capture --print-context` printed, and `screen.png`, which only a `fleet` capture
-  keeps. open removes both once the capture is held. open exits 130 where the person left the
-  window with nothing captured, such as esc at a menu, an empty note or an empty URL.
+- **`captures open --moment <dir>` is the capture window: one card, where each key picks a row.**
+  fleet's rows come from `fleet inbox capture-intents --json`, keyed and drawn as fleet answers
+  each intent, and Shift with one marks it now. The `fleet` label gives way to them. Every other
+  row is a label from ingestion's list, in the glyph and color that its declaration names.
+  Enter picks no label, so the capture waits in review.
+- **The card draws from the lists that the last window kept**, in `capture-labels.json` and
+  `capture-intents.json` beside the held captures. Each window reads both again in the
+  background and keeps them for the next one, so a new label shows one window later. A desk's
+  first window waits a few seconds for each.
+- **`r` and each mark's key are prefixes, typed before a row's key.** `r p` records a take
+  that becomes a pattern, `s p` adds the psyche mark, and `r s p` does both. Marks skip fleet's
+  rows. `r` skips the link row. Typing a prefix twice drops it. Esc drops every pending prefix
+  first, then closes the window. After `r`, the take starts and the window closes, and one
+  click on the desk's pill stops it.
+- **The link row reads a URL on the card's last line.** Every other row opens `$VISUAL` or
+  `$EDITOR` on a note. Everything from the note's scissors line down is left out, so a markdown
+  heading stays. A note that is one URL alone is pushed as a link.
+- **The launcher writes two files into the moment's directory before open runs.**
+  `context.json` holds what `fleet inbox capture --print-context` printed. `screen.jpg` is the
+  screenshot, and only a fleet capture keeps it. open removes both once the capture is held.
+  open exits 130 where the person left the window with nothing captured, such as esc at the
+  card or an empty note.
 - **Every capture is held on the desk before its push**, in
   `$XDG_STATE_HOME/ingestion/captures/<id>/` under the Idempotency-Key that each push of it
   carries. A push whose answer is lost stays held, and the next capture or `captures held send`

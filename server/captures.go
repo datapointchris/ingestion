@@ -38,16 +38,25 @@ type CaptureLabelView struct {
 	// List is the content library list that the label's capture_label
 	// declares, and absent where it declares none.
 	List string `json:"list,omitempty"`
+	// Glyph and Color are how a client's menu draws the label, each absent
+	// where the declaration names none.
+	Glyph string `json:"glyph,omitempty"`
+	Color string `json:"color,omitempty"`
 }
 
 // CaptureMarkView is one mark that a push may carry beside its label.
 type CaptureMarkView struct {
 	Name string `json:"name"`
-	// Key is the one letter that toggles the mark in a client's menu.
+	// Key is the one letter that adds the mark in a client's menu.
 	Key string `json:"key"`
+	// Help is the menu's one line on what the mark adds, and absent where the
+	// declaration names none.
+	Help string `json:"help,omitempty"`
 	// List is the content library list that the mark declares, and absent
 	// where it declares none.
-	List string `json:"list,omitempty"`
+	List  string `json:"list,omitempty"`
+	Glyph string `json:"glyph,omitempty"`
+	Color string `json:"color,omitempty"`
 }
 
 // captureLabels answers each capture label and mark of the set in force, and
@@ -70,7 +79,7 @@ func (h connectorHandlers) captureLabels(w http.ResponseWriter, r *http.Request)
 func captureMarkViews(set connectors.Set) []CaptureMarkView {
 	marks := []CaptureMarkView{}
 	for _, m := range set.Marks {
-		marks = append(marks, CaptureMarkView{Name: m.Name, Key: m.Key, List: m.List})
+		marks = append(marks, CaptureMarkView{Name: m.Name, Key: m.Key, Help: m.Help, List: m.List, Glyph: m.Glyph, Color: m.Color})
 	}
 	return marks
 }
@@ -83,6 +92,7 @@ func captureLabelViews(set connectors.Set) []CaptureLabelView {
 		if label := d.CaptureLabel; label != nil {
 			labels = append(labels, CaptureLabelView{
 				Name: label.Name, Key: label.Key, Help: label.Help, Destination: d.Name, Side: d.Side, List: label.List,
+				Glyph: label.Glyph, Color: label.Color,
 			})
 		}
 	}

@@ -71,6 +71,14 @@
           "list": {
             "type": "string",
             "description": "List names the content library list that an item placed here goes on,\nas route.ListOf reads it, and is empty for the list that the\ndestination's name gives."
+          },
+          "glyph": {
+            "type": "string",
+            "description": "Glyph is the Nerd Font glyph a client's menu draws beside the label,\nand empty for none."
+          },
+          "color": {
+            "type": "string",
+            "description": "Color names one of the terminal's sixteen colors, which the label's\nglyph, key and name draw in, and is empty for the terminal's own."
           }
         },
         "additionalProperties": false,
@@ -106,6 +114,13 @@
           "list": {
             "type": "string",
             "description": "List is the content library list that the label's capture_label\ndeclares, and absent where it declares none."
+          },
+          "glyph": {
+            "type": "string",
+            "description": "Glyph and Color are how a client's menu draws the label, each absent\nwhere the declaration names none."
+          },
+          "color": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -180,9 +195,19 @@
           "key": {
             "type": "string"
           },
+          "help": {
+            "type": "string",
+            "description": "Help is a client menu's one line on what the mark adds."
+          },
           "list": {
             "type": "string",
             "description": "List names the content library list that a placed item carrying the\nmark goes on, beside its destination's own, and is empty for none."
+          },
+          "glyph": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -200,11 +225,21 @@
           },
           "key": {
             "type": "string",
-            "description": "Key is the one letter that toggles the mark in a client's menu."
+            "description": "Key is the one letter that adds the mark in a client's menu."
+          },
+          "help": {
+            "type": "string",
+            "description": "Help is the menu's one line on what the mark adds, and absent where the\ndeclaration names none."
           },
           "list": {
             "type": "string",
             "description": "List is the content library list that the mark declares, and absent\nwhere it declares none."
+          },
+          "glyph": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

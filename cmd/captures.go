@@ -42,7 +42,7 @@ var capturesCmd = &cobra.Command{
 		"the window that started it, in five-minute parts, until `captures stop` joins\n" +
 		"them into one M4A and pushes it. The take's state file is\n" +
 		"$XDG_RUNTIME_DIR/ingestion/recording.json, or $TMPDIR/ingestion/ on macOS.",
-	Example: "  # the capture window: a label, then type, record or a link\n" +
+	Example: "  # the capture window: one card, where a key picks a row and r first records it\n" +
 		"  ingestion captures open --moment \"$moment\"\n" +
 		"\n" +
 		"  # a take in the background, and its end\n" +
@@ -70,20 +70,28 @@ var capturesHeldCmd = &cobra.Command{
 
 var capturesOpenCmd = &cobra.Command{
 	Use:   "open --moment <dir>",
-	Short: "Open the capture window: pick a label and marks, then type, record or give a link",
-	Long: "open first starts a send of what the desk already holds, in the background. It\n" +
-		"reads the label list from ingestion within a few seconds, or shows the one it\n" +
-		"last read. A label's key picks it, a mark's key turns the mark on first, and\n" +
-		"Enter picks no label, so the capture waits in review for its place. A fleet\n" +
-		"capture then asks fleet's intent, `fleet inbox capture-intents --json`, by the\n" +
-		"key that fleet's answer gives each intent. Shift with the key marks it now. A\n" +
-		"fleet capture keeps the moment's screenshot, and any other label drops it.\n" +
+	Short: "Open the capture window: one card of fleet's intents, the labels, and the record and mark prefixes",
+	Long: "open first starts a send of what the desk already holds, in the background. Its\n" +
+		"one card draws from the label list and fleet's intents that the last window kept,\n" +
+		"beside the held captures. It reads both again in the background for the next\n" +
+		"window. A desk's first window waits a few seconds for each.\n" +
 		"\n" +
-		"t opens $VISUAL or $EDITOR on a note, and a note whose whole text is one URL is\n" +
-		"pushed as a link. l reads a URL, which is pushed with the label's destination.\n" +
-		"r starts a take in the background, as `captures record` does. The note or link\n" +
-		"is held on the desk, then sent in the background, so the window closes at save.\n" +
-		"A send that fails posts a notification that outlives the window.\n" +
+		"Each row's key picks it. fleet's rows come from `fleet inbox capture-intents\n" +
+		"--json`, and Shift with one marks it now. Every other row is a capture label.\n" +
+		"Enter picks no label, so the capture waits in review for its place. A fleet\n" +
+		"capture keeps the moment's screenshot, and any other row drops it.\n" +
+		"\n" +
+		"r and each mark's key are prefixes, typed before a row's key. After r, the\n" +
+		"take starts in the background, as `captures record` does, and the window\n" +
+		"closes. s p adds the psyche mark to a pattern. Marks skip fleet's rows, and r\n" +
+		"skips the link row. Typing a prefix twice drops it. Esc drops every pending\n" +
+		"prefix, then closes the window.\n" +
+		"\n" +
+		"The link row reads a URL on the card's last line. Every other row opens\n" +
+		"$VISUAL or $EDITOR on a note. The note's scissors line and everything under it\n" +
+		"are left out. A note whose whole text is one URL is pushed as a link. The note\n" +
+		"or link is held on the desk, then sent in the background, so the window\n" +
+		"closes at save. A send that fails posts a notification that outlives the window.\n" +
 		"\n" +
 		"--moment names the directory that the window's launcher wrote before it\n" +
 		"opened: " + deskcapture.MomentContextFile + ", what `fleet inbox capture --print-context` printed, and\n" +
@@ -91,8 +99,8 @@ var capturesOpenCmd = &cobra.Command{
 		"empty, when the capture is held or abandoned.\n" +
 		"\n" +
 		"It exits 0 once the capture is held or its take started, 130 where the person\n" +
-		"left the window with nothing captured, such as esc at a menu, an empty note or\n" +
-		"an empty URL, and 1 where nothing could be held.",
+		"left the window with nothing captured, such as esc at the card or an empty\n" +
+		"note, and 1 where nothing could be held.",
 	Example: "  ingestion captures open --moment \"$XDG_RUNTIME_DIR/ingestion/moment\"",
 	Args:    cobra.NoArgs,
 	RunE:    runCapturesOpen,
@@ -241,8 +249,10 @@ func runCapturesOpen(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	window := deskcapture.Window{
-		Store: held, Recorder: deskcapture.DefaultRecorder(held), In: cmd.InOrStdin(), Out: cmd.ErrOrStderr(),
-		LabelsFile: filepath.Join(filepath.Dir(held.Dir), "capture-labels.json"), API: captureAPI(cmd),
+		Store: held, Recorder: deskcapture.DefaultRecorder(held), Out: cmd.ErrOrStderr(),
+		LabelsFile:  filepath.Join(filepath.Dir(held.Dir), "capture-labels.json"),
+		IntentsFile: filepath.Join(filepath.Dir(held.Dir), "capture-intents.json"),
+		API:         captureAPI(cmd),
 		Labels: func(ctx context.Context) (server.CaptureLabelsAnswer, error) {
 			var answer server.CaptureLabelsAnswer
 			_, _, err := callJSON(ctx, config, api, call{Route: server.RouteCaptureLabels, Target: server.RouteCaptureLabels.Target(), Deadline: labelsDeadline}, &answer)

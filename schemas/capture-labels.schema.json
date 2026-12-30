@@ -22,7 +22,9 @@
           "help": {"description": "The menu's one line on what the label is for.", "type": "string"},
           "destination": {"description": "The destination that the label places a capture on. A link pushed under the label names it as the push's destination, so the placement is the person's.", "type": "string"},
           "side": {"description": "The side that the destination takes. Absent where it takes neither.", "enum": ["personal", "fleet"]},
-          "list": {"description": "The content library list that the label's capture_label declares. Absent where it declares none.", "type": "string"}
+          "list": {"description": "The content library list that the label's capture_label declares. Absent where it declares none.", "type": "string"},
+          "glyph": {"description": "The Nerd Font glyph that a client's menu draws beside the label. Absent where the declaration names none.", "type": "string"},
+          "color": {"description": "One of the terminal's sixteen colors, which the label's glyph, key and name draw in. Absent where the declaration names none.", "enum": ["red", "green", "yellow", "blue", "magenta", "cyan", "white"]}
         }
       }
     },
@@ -35,8 +37,11 @@
         "required": ["name", "key"],
         "properties": {
           "name": {"description": "The word that a push sends as a mark, which lands as a tag on the capture's sighting.", "type": "string"},
-          "key": {"description": "The one letter that toggles the mark in a client's menu.", "type": "string", "pattern": "^[a-z]$"},
-          "list": {"description": "The content library list that the mark declares. Absent where it declares none.", "type": "string"}
+          "key": {"description": "The one letter that adds the mark in a client's menu.", "type": "string", "pattern": "^[a-z]$"},
+          "help": {"description": "The menu's one line on what the mark adds. Absent where the declaration names none.", "type": "string"},
+          "list": {"description": "The content library list that the mark declares. Absent where it declares none.", "type": "string"},
+          "glyph": {"description": "The Nerd Font glyph that a client's menu draws beside the mark. Absent where the declaration names none.", "type": "string"},
+          "color": {"description": "One of the terminal's sixteen colors, which the mark's glyph, key and name draw in. Absent where the declaration names none.", "enum": ["red", "green", "yellow", "blue", "magenta", "cyan", "white"]}
         }
       }
     }

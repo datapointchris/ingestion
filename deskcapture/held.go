@@ -39,7 +39,7 @@ const FleetLabel = "fleet"
 // The files of one held capture's directory.
 const (
 	captureFile = "capture.json"
-	screenFile  = "screen.png"
+	screenFile  = "screen.jpg"
 	shipFile    = "screen-ship.json"
 	refusedFile = "refused.json"
 	attemptFile = "attempt.json"

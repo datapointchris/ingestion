@@ -319,7 +319,7 @@ func TestAHeldFleetCaptureNamesItsScreenshotOnlyWhereTheShipSentIt(t *testing.T)
 			}
 			calls, _ := os.ReadFile(filepath.Join(answers, "calls"))
 			lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
-			want := "inbox capture-screens ship --file " + filepath.Join(h.Dir, "screen.png") + " --blob-owner capture/" + h.ID + " --json"
+			want := "inbox capture-screens ship --file " + filepath.Join(h.Dir, "screen.jpg") + " --blob-owner capture/" + h.ID + " --json"
 			if lines[len(lines)-1] != want {
 				t.Errorf("fleet ran as %q, want %q", lines[len(lines)-1], want)
 			}

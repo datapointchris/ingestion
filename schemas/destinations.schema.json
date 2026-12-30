@@ -12,6 +12,8 @@
   "$defs": {
     "menu_key": {"description": "The one lowercase letter that picks the entry in a capture client's menu. No two labels or marks share one.", "type": "string", "pattern": "^[a-z]$"},
     "library_list": {"description": "A content library list that the set assigns to a capture, such as patterns. ingestion stores it and serves it in the label list.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "menu_glyph": {"description": "The Nerd Font glyph that a capture client's menu draws beside the entry.", "type": "string", "minLength": 1, "maxLength": 8},
+    "menu_color": {"description": "One of the terminal's sixteen colors, which the entry's glyph, key and name draw in, so a client follows the terminal's theme.", "type": "string", "enum": ["red", "green", "yellow", "blue", "magenta", "cyan", "white"]},
     "capture_label": {
       "description": "The label that a capture client offers for this destination. A push lands the label's name as a tag on the capture's sighting, so the name places the capture here as one of the destination's tags would, and no other destination's tag may be the name.",
       "type": "object",
@@ -21,7 +23,9 @@
         "name": {"$ref": "connector.schema.json#/$defs/tag"},
         "key": {"$ref": "#/$defs/menu_key"},
         "help": {"description": "The menu's one line on what the label is for.", "type": "string", "minLength": 1, "maxLength": 120},
-        "list": {"$ref": "#/$defs/library_list"}
+        "list": {"$ref": "#/$defs/library_list"},
+        "glyph": {"$ref": "#/$defs/menu_glyph"},
+        "color": {"$ref": "#/$defs/menu_color"}
       }
     },
     "mark": {
@@ -31,7 +35,10 @@
       "properties": {
         "name": {"description": "The mark's word, which lands as a tag. No destination's tag or label may be the word.", "$ref": "connector.schema.json#/$defs/tag"},
         "key": {"$ref": "#/$defs/menu_key"},
-        "list": {"$ref": "#/$defs/library_list"}
+        "help": {"description": "The menu's one line on what the mark adds.", "type": "string", "minLength": 1, "maxLength": 120},
+        "list": {"$ref": "#/$defs/library_list"},
+        "glyph": {"$ref": "#/$defs/menu_glyph"},
+        "color": {"$ref": "#/$defs/menu_color"}
       }
     },
     "destination": {

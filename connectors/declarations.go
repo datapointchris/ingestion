@@ -178,6 +178,12 @@ type CaptureLabel struct {
 	// as route.ListOf reads it, and is empty for the list that the
 	// destination's name gives.
 	List string `json:"list,omitempty" yaml:"list"`
+	// Glyph is the Nerd Font glyph a client's menu draws beside the label,
+	// and empty for none.
+	Glyph string `json:"glyph,omitempty" yaml:"glyph"`
+	// Color names one of the terminal's sixteen colors, which the label's
+	// glyph, key and name draw in, and is empty for the terminal's own.
+	Color string `json:"color,omitempty" yaml:"color"`
 }
 
 // CaptureMark is a word that a person adds to a capture beside its label, such as
@@ -185,9 +191,13 @@ type CaptureLabel struct {
 type CaptureMark struct {
 	Name string `json:"name" yaml:"name"`
 	Key  string `json:"key" yaml:"key"`
+	// Help is a client menu's one line on what the mark adds.
+	Help string `json:"help,omitempty" yaml:"help"`
 	// List names the content library list that a placed item carrying the
 	// mark goes on, beside its destination's own, and is empty for none.
-	List string `json:"list,omitempty" yaml:"list"`
+	List  string `json:"list,omitempty" yaml:"list"`
+	Glyph string `json:"glyph,omitempty" yaml:"glyph"`
+	Color string `json:"color,omitempty" yaml:"color"`
 }
 
 // Set is every declaration applied together. destinations.yml declares the

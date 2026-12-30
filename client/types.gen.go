@@ -93,7 +93,14 @@ type BlobAnswer struct {
 
 // CaptureLabel CaptureLabel is a destination as a capture client offers it, and GET /api/v1/captures/labels answers each one.
 type CaptureLabel struct {
-	Help string `json:"help"`
+	// Color Color names one of the terminal's sixteen colors, which the label's
+	// glyph, key and name draw in, and is empty for the terminal's own.
+	Color *string `json:"color,omitempty"`
+
+	// Glyph Glyph is the Nerd Font glyph a client's menu draws beside the label,
+	// and empty for none.
+	Glyph *string `json:"glyph,omitempty"`
+	Help  string  `json:"help"`
 
 	// Key Key is the one letter that picks the label in a client's menu.
 	Key string `json:"key"`
@@ -107,11 +114,17 @@ type CaptureLabel struct {
 
 // CaptureLabelView CaptureLabelView is one label that a push may carry, and the destination that it places a capture on.
 type CaptureLabelView struct {
+	Color *string `json:"color,omitempty"`
+
 	// Destination Destination is the destination that the label places a capture on. A
 	// link pushed under the label names it as its destination, so the
 	// placement is the person's.
 	Destination string `json:"destination"`
-	Help        string `json:"help"`
+
+	// Glyph Glyph and Color are how a client's menu draws the label, each absent
+	// where the declaration names none.
+	Glyph *string `json:"glyph,omitempty"`
+	Help  string  `json:"help"`
 
 	// Key Key is the one letter that picks the label in a client's menu.
 	Key string `json:"key"`
@@ -143,7 +156,12 @@ type CaptureLabelsAnswer struct {
 
 // CaptureMark CaptureMark is a word that a person adds to a capture beside its label, such as psyche.
 type CaptureMark struct {
-	Key string `json:"key"`
+	Color *string `json:"color,omitempty"`
+	Glyph *string `json:"glyph,omitempty"`
+
+	// Help Help is a client menu's one line on what the mark adds.
+	Help *string `json:"help,omitempty"`
+	Key  string  `json:"key"`
 
 	// List List names the content library list that a placed item carrying the
 	// mark goes on, beside its destination's own, and is empty for none.
@@ -153,7 +171,14 @@ type CaptureMark struct {
 
 // CaptureMarkView CaptureMarkView is one mark that a push may carry beside its label.
 type CaptureMarkView struct {
-	// Key Key is the one letter that toggles the mark in a client's menu.
+	Color *string `json:"color,omitempty"`
+	Glyph *string `json:"glyph,omitempty"`
+
+	// Help Help is the menu's one line on what the mark adds, and absent where the
+	// declaration names none.
+	Help *string `json:"help,omitempty"`
+
+	// Key Key is the one letter that adds the mark in a client's menu.
 	Key string `json:"key"`
 
 	// List List is the content library list that the mark declares, and absent

@@ -15,7 +15,7 @@ import (
 // and the screenshot it took.
 const (
 	MomentContextFile = "context.json"
-	MomentScreenFile  = "screen.png"
+	MomentScreenFile  = "screen.jpg"
 )
 
 // Moment is the moment that a capture was made in, as its launcher wrote it
