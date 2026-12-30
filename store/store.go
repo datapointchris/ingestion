@@ -121,7 +121,9 @@ func Open(ctx context.Context, url string, options ...Option) (*Store, error) {
 // the schema lacks, a key or a guard that differs from the declaration, and a
 // table that neither Tables, unlogged nor derived names, which would sit
 // unguarded and never ship. A migration newer than this build is allowed, so a
-// release reverted after a later one migrated the store keeps its columns.
+// release reverted after a later one migrated the store keeps its columns and
+// its tables. Such a store's undeclared tables are the later release's, which
+// guards and ships them, so this build leaves them as they are.
 func (s *Store) check(ctx context.Context) error {
 	holds, err := s.q.HoldsMigrations(ctx)
 	if err != nil {
@@ -144,7 +146,7 @@ func (s *Store) check(ctx context.Context) error {
 	for _, name := range tables {
 		_, logged := TableNamed(name)
 		isDerived := slices.ContainsFunc(derived, func(d derivedIndex) bool { return d.name == name })
-		if !logged && !isDerived && !slices.Contains(unlogged, name) {
+		if !logged && !isDerived && !slices.Contains(unlogged, name) && applied == newest {
 			return fmt.Errorf("the store holds table %s, which store.Tables does not declare and unlogged does not name", name)
 		}
 	}

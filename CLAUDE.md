@@ -66,7 +66,8 @@ release's migrate Job, and serve logs in as a role that changes no schema. A mig
 down section, because one run by mistake would drop rows. A migration leaves the schema readable
 and writable by the release before it, because that release serves until the new one replaces
 it. `Open` refuses a database that lacks a migration of this build, and allows a newer one, so a
-reverted release keeps a later one's columns.
+reverted release keeps a later one's columns and tables. Under a newer migration, `Open` leaves
+each table that this build does not declare as it is.
 
 `store/queries/` holds each query as SQL, and sqlc generates its Go beside it, reading the
 migrations as the schema. So a query that names a column no migration makes fails `sqlc

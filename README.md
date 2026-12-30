@@ -2537,9 +2537,10 @@ role's login, node placement, routes and egress. `deploy/migrate/migration.yaml`
 the config table that calls for it, the key that holds its value, and what the worker does
 without it.
 
-**A rollback keeps the newer release's columns.** `serve` allows a database that holds a
-migration newer than its own, so a release reverted after a later one migrated runs on the later
-schema. Each migration leaves the schema readable and writable by the release before it.
+**A rollback keeps the newer release's columns and tables.** `serve` allows a database that
+holds a migration newer than its own, so a release reverted after a later one migrated runs on
+the later schema. It leaves alone each table that it does not declare, which the later release
+guards and ships. Each migration leaves the schema readable and writable by the release before it.
 
 ### Every change leaves through the outbox
 
