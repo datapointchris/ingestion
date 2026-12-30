@@ -244,6 +244,12 @@ Docling, and the newest done parse otherwise.
   item goes on no list. The hand-over types a `note/` item, and each of its parts, as a note.
   Where an item's parse failed and none is done, the hand-over sends a `text-not-read`
   annotation that says why.
+- **serve alone decides whether a home's file goes to the library whole.** An original with no
+  home always goes as bytes. One below a root that `[serve] homes_handed_over_whole` names goes
+  as bytes too, and the body still names its home, because the library's decoder refuses an
+  unknown field. serve answers that body with `Hand-Over-Original: bytes`, and the worker reads
+  that header rather than a list of its own. `handover.Digest` covers the choice, so a root that
+  joins the list makes each item below it due to `hand-over send --changed`.
 - **`ingestion push` starts no model stage.** A push of an item that the service holds starts no
   stage. A push of a new link lands it as the person's, placed at psyche, or with `--to articles`
   on the articles destination, and read as is, so only its parse, its scan and its hand-over run.

@@ -76,7 +76,11 @@ type fileConfig struct {
 		// Homes maps each named root to the directory it names, where a file
 		// already lives and is referenced rather than copied.
 		Homes map[string]string `toml:"homes"`
-		Blobs blobsTable        `toml:"blobs"`
+		// HomesHandedOverWhole names each root of Homes whose files the
+		// hand-over puts in the content library, beside each item's home.
+		// A root it leaves out goes by its place alone.
+		HomesHandedOverWhole []string   `toml:"homes_handed_over_whole"`
+		Blobs                blobsTable `toml:"blobs"`
 	} `toml:"serve"`
 	Worker struct {
 		Slots int `toml:"slots"`

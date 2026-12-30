@@ -295,8 +295,12 @@ func runServe(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	defer func() { _ = lock.Release(context.WithoutCancel(ctx)) }()
+	whole, err := homesHandedOverWhole(cfg)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
 	st, err := store.Open(ctx, address, store.WithPhaseMove(critique.AfterPhaseMove),
-		store.WithSettled(handover.Reconcile))
+		store.WithSettled(handover.Reconciler(whole)))
 	if err != nil {
 		return err
 	}
@@ -345,7 +349,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 		}),
 		server.ReplayRoutes(st, replayableStages(st, extractors), log),
 		server.ReviewRoutes(st, comments.StateOf, critique.StateOf, watchDefault, log), server.TrustRoutes(st, log), server.RoutingRuleRoutes(st, log), accuracy.Routes(st, noteFloor, log),
-		promptproposal.Routes(st, log), comments.Routes(st, log), critique.Routes(st, log), handover.Routes(st, log))
+		promptproposal.Routes(st, log), comments.Routes(st, log), critique.Routes(st, log), handover.Routes(st, whole, log))
 	srv := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 
 	var wg sync.WaitGroup
@@ -361,7 +365,8 @@ func runServe(cmd *cobra.Command, _ []string) error {
 
 	served := make(chan error, 1)
 	go func() { served <- srv.ListenAndServe() }()
-	log.Info("ingestion serves", "listen", listen, "store", os.Getenv("POSTGRES_HOST")+"/"+os.Getenv("POSTGRES_DB"), "issuer", cfg.Issuer, "version", version)
+	log.Info("ingestion serves", "listen", listen, "store", os.Getenv("POSTGRES_HOST")+"/"+os.Getenv("POSTGRES_DB"), "issuer", cfg.Issuer, "version", version,
+		"homes_handed_over_whole", []string(whole))
 	if watchDefault == "" {
 		log.Warn("[watch] names no default_playlist, so a watch is refused unless its sort picks a playlist")
 	} else {
@@ -388,6 +393,17 @@ func runServe(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	return nil
+}
+
+// homesHandedOverWhole is [serve] homes_handed_over_whole, refusing a root
+// that [serve.homes] does not name.
+func homesHandedOverWhole(cfg fileConfig) (handover.WholeHomes, error) {
+	for _, root := range cfg.Serve.HomesHandedOverWhole {
+		if _, ok := cfg.Serve.Homes[root]; !ok {
+			return nil, fmt.Errorf("[serve] homes_handed_over_whole names root %s, which [serve.homes] does not name", root)
+		}
+	}
+	return handover.WholeHomes(cfg.Serve.HomesHandedOverWhole), nil
 }
 
 // setDelivererRoots names the root of each [deliver.<name>] table that names

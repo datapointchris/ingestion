@@ -139,6 +139,11 @@ public_url = "https://ingestion.example.com"
 # version. Once the collector accepts a record, the
 # outbox moves past it, so a record filed elsewhere first never ships again.
 records_otlp_url = "http://collector.example.com:4318/v1/logs"
+# Optional: each [serve.homes] root whose files the hand-over puts in the
+# content library, beside each item's place there. A root left out goes by its
+# place alone. serve refuses to start where it names a root that [serve.homes]
+# does not.
+homes_handed_over_whole = ["books"]
 
 # Each named root's directory. A file under a root lands by reference, as
 # <root>:<path below it>, rather than as a copy in the blob store.
@@ -2460,7 +2465,14 @@ Queued the hand-over of 10 items.
     before the service held the stage.
   - `--changed` queues each item handed over before whose hand-over now sends something else with
     no write since, at its next revision. A release that sends a new field leaves every past item
-    so, because no write touched it.
+    so, because no write touched it. So does a root that joins `[serve] homes_handed_over_whole`,
+    for each item below it.
+- **An original goes to the content library as bytes, or by its place below a home.** The worker
+  puts the bytes of an original with no home before the item. Below a root that
+  `homes_handed_over_whole` names, it puts them too, read from the home through serve, and the item
+  still names its home. serve says which on the body's answer, as `Hand-Over-Original: bytes`, so
+  the list has one owner. A home's file whose bytes differ from the ones that landed fails its
+  hand-over, because serve refuses to read it.
 - **A hand-over that the content library refuses for a field, a key or an item type it does not
   read waits for the library's release that reads it.** The library and this service release
   apart, so a new field, key kind or type can reach the library before the release that reads it. The task tries again with the worker's

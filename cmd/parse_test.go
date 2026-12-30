@@ -73,15 +73,16 @@ func newPipeline(t *testing.T, extractors *extract.Registry, after func(*landing
 	return newPipelineOver(t, extractors, after, nil)
 }
 
-// newPipelineOver is newPipeline whose lander reads homes as [serve.homes].
-func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*landing.Lander) server.AfterStage, homes map[string]string) *pipeline {
+// newPipelineOver is newPipeline whose lander reads homes as [serve.homes],
+// and whose hand-over puts the files of each home in whole whole.
+func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*landing.Lander) server.AfterStage, homes map[string]string, whole ...string) *pipeline {
 	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
 	ahead := &atomic.Int64{}
 	st := storetest.Open(t,
 		store.WithClock(func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }), store.WithPhaseMove(critique.AfterPhaseMove),
-		store.WithSettled(handover.Reconcile))
+		store.WithSettled(handover.Reconciler(whole)))
 	blobs, err := landing.OpenBlobs(filepath.Join(dir, "blobs"))
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +109,7 @@ func newPipelineOver(t *testing.T, extractors *extract.Registry, after func(*lan
 			AfterApply: route.AfterApply(log), Links: extractors, Log: log,
 		}),
 		server.ReplayRoutes(st, replayableStages(st, extractors), log), accuracy.Routes(st, route.DefaultNoteFloor, log), promptproposal.Routes(st, log),
-		comments.Routes(st, log), critique.Routes(st, log), handover.Routes(st, log))))
+		comments.Routes(st, log), critique.Routes(st, log), handover.Routes(st, whole, log))))
 	t.Cleanup(api.Close)
 	person := provider.Person(t, "ingestion-cli-test", "person")
 	tokenFile, config := filepath.Join(dir, "token.json"), filepath.Join(dir, "config.toml")

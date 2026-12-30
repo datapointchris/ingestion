@@ -86,8 +86,8 @@ type Finding struct {
 }
 
 // Original is the file that the item came from. Home is where it lives in a
-// synced folder, and the library holds the bytes of every other one before it
-// takes the item.
+// synced folder. The library holds the bytes of every other one before it
+// takes the item, and of each one under a home that WholeHomes names.
 type Original struct {
 	SHA256    string `json:"sha256"`
 	MediaType string `json:"media_type"`
@@ -99,6 +99,20 @@ type Original struct {
 type Home struct {
 	Root string `json:"root"`
 	Path string `json:"path"`
+}
+
+// WholeHomes is each root of serve's homes whose files the hand-over puts
+// whole, as serve's homes_handed_over_whole lists them. The body still names
+// each such original's home.
+type WholeHomes []string
+
+// SendsBytes says whether a hand-over puts o's bytes before its item: o has no
+// home, or its home's root is one of w and the library keeps a file its size.
+func (w WholeHomes) SendsBytes(o *Original) bool {
+	if o == nil {
+		return false
+	}
+	return o.Home == nil || (slices.Contains(w, o.Home.Root) && o.SizeBytes <= MaxOriginalBytes)
 }
 
 // Annotation is one critique of the item, by the version of the prompt that
@@ -200,15 +214,20 @@ func HeadOf(r store.ItemRecords, declared SetInForce) (Head, *store.Output) {
 	return h, parse
 }
 
-// Digest names what a hand-over of r sends: its head and the parse whose text
-// it carries. Two reads that digest alike send the same body.
-func Digest(r store.ItemRecords, declared SetInForce) (string, error) {
+// Digest names what a hand-over of r sends: its head, the parse whose text it
+// carries, and whether the bytes of an original with a home go too. Two reads
+// that digest alike send the same body and the same bytes.
+func Digest(r store.ItemRecords, declared SetInForce, whole WholeHomes) (string, error) {
 	h, parse := HeadOf(r, declared)
 	var ref struct {
 		Head  Head    `json:"head"`
 		Parse *string `json:"parse"`
+		// HomeSentWhole is left out where false, so a digest moves only for
+		// an item under a home whose files travel whole.
+		HomeSentWhole bool `json:"home_sent_whole,omitempty"`
 	}
 	ref.Head = h
+	ref.HomeSentWhole = h.Original != nil && h.Original.Home != nil && whole.SendsBytes(h.Original)
 	if parse != nil {
 		named := parse.Producer + "@" + parse.ProducerVersion + "@" + parse.UpdatedTS
 		ref.Parse = &named

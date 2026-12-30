@@ -20,6 +20,7 @@ import (
 	"github.com/datapointchris/goapiauth/authtest"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/datapointchris/ingestion/connectors"
 	"github.com/datapointchris/ingestion/extract"
 	"github.com/datapointchris/ingestion/handover"
 	"github.com/datapointchris/ingestion/itemkey"
@@ -211,6 +212,53 @@ func TestADroppedItemHasARowWithItsCauseAndIsOnNoList(t *testing.T) {
 	}
 	if held, _ := library.held(key); held.Revision != 2 || held.Outcome != "placed" || !slices.Equal(held.Lists, []string{"articles"}) {
 		t.Errorf("after the placement the library holds %s as %s, want revision 2 placed on articles", key, jsonOf(held))
+	}
+}
+
+// A book below a home that homes_handed_over_whole names is handed over with
+// its bytes, read from its home through serve's blob route, and its item still
+// names its home. serve says so on the body's answer, so the worker reads no
+// list of its own.
+func TestABookBelowAHomeHandedOverWholeIsKeptWithItsBytes(t *testing.T) {
+	books := t.TempDir()
+	const name, body = "shelf/whole.pdf", "a book whose bytes travel"
+	path := filepath.Join(books, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(body))
+	key, err := itemkey.FromFileSHA256(hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	extractors := standInBookExtractors(t)
+	p := newPipelineOver(t, extractors, afterStage(quiet), map[string]string{"books": books}, "books")
+	declarations := exampleSetWith(t, sideDefaults+"  - name: learning\n    side: personal\n    tags: [book]\n    deliverer: learning-resources\n")
+	p.apply(t, declarations)
+	library := newStandInLibrary(t, p.provider)
+	set, err := connectors.Read(declarations, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, _ := set.Connector("books-folder")
+	if _, err := connectors.ScanFolder(t.Context(), p.lander, folder, time.Now().Add(time.Minute), time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p.parse(t, extractors)
+	p.scanFindingNothing(t)
+
+	if ran := p.run(t, p.handOverSender(t, library)); ran != 1 {
+		t.Fatalf("the worker ran %d hand-overs after the book was placed, want 1", ran)
+	}
+	held, ok := library.held(key)
+	if !ok || held.Original == nil || held.Original.Home == nil || *held.Original.Home != (handover.Home{Root: "books", Path: name}) {
+		t.Fatalf("the library holds %s as %s, want its original at books:%s", key, jsonOf(held), name)
+	}
+	if kept := library.originals[held.Original.SHA256]; kept != int64(len(body)) {
+		t.Errorf("the library keeps %d bytes of the book's original, want its %d", kept, len(body))
 	}
 }
 
