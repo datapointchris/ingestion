@@ -612,8 +612,8 @@ that a user reaches and no other test already pins.
 A test that opens a store takes it from `storetest`, on a database of its own. That database is
 a copy of one template that the owner role migrated, and the test logs in as the app role with
 the cluster's grants. The server is the one `TEST_DATABASE_URL` names, logged in as its
-superuser. Without it, testcontainers starts `postgres:16-alpine`, and a short run skips each such
-test instead.
+superuser. Without it, testcontainers starts the cluster's `postgres:16.16-alpine`, pinned by
+digest, and a short run skips each such test instead.
 
 A test that runs `yr` carries the `yr` build tag, and `validate.yml` runs those tests with the
 pinned `yr` over the ATR-shaped rules in `scan/testdata/atr`. Its `image` job builds the

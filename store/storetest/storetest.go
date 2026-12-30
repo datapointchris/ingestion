@@ -39,7 +39,9 @@ const (
 	appRole       = "ingestion_app"
 	ownerPassword = "ingestion-owner"
 	appPassword   = "ingestion-app"
-	image         = "postgres:16-alpine"
+	// image is the Postgres that the cluster runs, as homelab's
+	// k3s-cluster/postgres/server.yaml pins it.
+	image = "postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93"
 )
 
 // createRoles creates the owner and app roles where the server lacks them, and
