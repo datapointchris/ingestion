@@ -411,7 +411,7 @@ repos:
       # sqlc generates store/queries' Go from its .sql beside it and the schema
       # in store/migrations. This fails on a query or a migration committed
       # without `go -C tools tool sqlc generate -f ../sqlc.yaml`. The version
-      # is the tool directive tools/go.mod pins, which CI's hooks job runs too.
+      # is the tool directive that tools/go.mod pins.
       - id: sqlc-diff
         name: the store's generated queries match their SQL and the migrations
         entry: go -C tools tool sqlc diff -f ../sqlc.yaml
