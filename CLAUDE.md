@@ -6,9 +6,8 @@ typed at a desk, each under the label that places it. It lands each item once un
 parses and scans it. It gates the item by quality and by side, and delivers it to the one place it belongs. It is a
 Go service on Postgres with a leasing worker, and the same binary is the CLI that talks to it.
 
-ingestion runs only on the fleet's boxes, so this repo names the fleet's own tools freely. The
-critique's prompt names `learning`, for one. A deployment's connector declarations live outside
-this repo, because they name one person's sources.
+`fleet tools show ingestion` prints this tool's tier. A deployment's connector declarations live
+outside this repo, because they name one person's sources.
 
 ## Layout
 
